@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bharat Stock Co-Pilot — Sarvam AI</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --border: #232f44;
+      --text: #e8eef8;
+      --muted: #8fa1bc;
+      --accent: #f97316;
+      --ok: #22c55e;
+      --warn: #eab308;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 1.65rem; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 11px; border-radius: 999px; font-size: 0.78rem;
+      background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+    .dot.ok { background: var(--ok); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+    @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 18px; margin-bottom: 16px;
+    }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+    select, input[type="text"], textarea {
+      width: 100%; background: #0d131d; color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; font-size: 0.95rem;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    button {
+      cursor: pointer; border: none; border-radius: 10px;
+      padding: 10px 16px; font-weight: 600; font-size: 0.9rem;
+      background: var(--accent); color: #0b0f17;
+    }
+    button.secondary {
+      background: #1b2537; color: var(--text); border: 1px solid var(--border);
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .chip {
+      font-size: 0.8rem; padding: 6px 10px; border-radius: 8px;
+      background: #101724; border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent); color: var(--text); }
+    .answer { white-space: pre-wrap; font-size: 0.98rem; margin: 10px 0 14px; }
+    .cite {
+      background: #0d131d; border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; margin-top: 8px; font-size: 0.84rem; color: var(--muted);
+    }
+    .cite strong { color: var(--accent); }
+    .meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 0.8rem; color: var(--muted); margin-top: 10px; }
+    audio { width: 100%; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Bharat Stock Co-Pilot</h1>
+        <div class="sub">Vernacular Indian Equities &amp; Concall AI · Sarvam Vision · Sarvam 105B · Saaras v4 · Bulbul</div>
+      </div>
+      <div class="pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Checking API...</span></div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <label for="filingSelect">Nifty 50 Filing (Q2 FY27)</label>
+        <select id="filingSelect"></select>
+        <div class="row">
+          <input type="file" id="pdfUpload" accept="application/pdf" style="font-size:0.82rem;color:var(--muted)" />
+          <button class="secondary" id="uploadBtn">Upload PDF</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <label for="langSelect">Answer &amp; Voice Language</label>
+        <select id="langSelect">
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN" selected>Hindi / Hinglish</option>
+          <option value="ta-IN">Tamil (தமிழ்)</option>
+          <option value="te-IN">Telugu (తెలుగు)</option>
+          <option value="kn-IN">Kannada (ಕನ್ನಡ)</option>
+        </select>
+        <div class="row">
+          <button class="secondary" id="briefBtn">60s Vernacular Earnings Brief</button>
+          <button class="secondary" id="voiceBtn">Hold / Click to Ask by Voice</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <label for="questionInput">Ask Anything About This Filing</label>
+      <input type="text" id="questionInput" placeholder="e.g., Reliance ka Q2 FY27 revenue, EBITDA aur net debt kitna tha?" />
+      <div class="chips" id="sampleChips">
+        <span class="chip">What was consolidated gross revenue and PAT YoY growth?</span>
+        <span class="chip">Operating margin aur guidance kya raha?</span>
+        <span class="chip">Net debt, cash balance aur balance sheet highlights batao</span>
+      </div>
+      <div class="row">
+        <button id="askBtn">Ask Co-Pilot</button>
+      </div>
+    </div>
+
+    <div class="card" id="resultCard" style="display:none;">
+      <label>Grounded Answer</label>
+      <div class="answer" id="answerText"></div>
+      <audio id="audioPlayer" controls style="display:none;"></audio>
+      <div class="meta" id="metaRow"></div>
+      <div id="citationsBox"></div>
+    </div>
+  </div>
+
+  <script>
+    const filingSelect = document.getElementById("filingSelect");
+    const langSelect = document.getElementById("langSelect");
+    const questionInput = document.getElementById("questionInput");
+    const askBtn = document.getElementById("askBtn");
+    const briefBtn = document.getElementById("briefBtn");
+    const voiceBtn = document.getElementById("voiceBtn");
+    const uploadBtn = document.getElementById("uploadBtn");
+    const resultCard = document.getElementById("resultCard");
+    const answerText = document.getElementById("answerText");
+    const metaRow = document.getElementById("metaRow");
+    const citationsBox = document.getElementById("citationsBox");
+    const audioPlayer = document.getElementById("audioPlayer");
+
+    async function init() {
+      const [h, f] = await Promise.all([
+        fetch("/health").then(r => r.json()),
+        fetch("/api/filings").then(r => r.json())
+      ]);
+      const dot = document.getElementById("statusDot");
+      const st = document.getElementById("statusText");
+      if (h.sarvam_api_configured) {
+        dot.classList.add("ok");
+        st.textContent = "Live Sarvam Stack (" + h.models.llm + ")";
+      } else {
+        st.textContent = "Offline Extractive Mode (set SARVAM_API_KEY)";
+      }
+      filingSelect.innerHTML = "";
+      for (const item of f.filings) {
+        const opt = document.createElement("option");
+        opt.value = item.filing_id;
+        opt.textContent = item.title + " (" + item.size_kb + " KB)";
+        filingSelect.appendChild(opt);
+      }
+    }
+
+    function renderResponse(qa, audioB64) {
+      resultCard.style.display = "block";
+      answerText.textContent = qa.answer;
+      const g = qa.grounding || {};
+      const badge = g.hallucination_free ? "0 Hallucinated Figures" : ("Check numbers: " + (g.ungrounded_numbers || []).join(", "));
+      metaRow.innerHTML =
+        "<span class='pill'>Model: " + qa.model + "</span>" +
+        "<span class='pill'>Latency: " + qa.latency_ms + " ms</span>" +
+        "<span class='pill'>" + badge + "</span>";
+      citationsBox.innerHTML = (qa.citations || []).map(c =>
+        "<div class='cite'><strong>Page " + c.page + "</strong> (score " + c.score + ") — " + c.snippet + "</div>"
+      ).join("");
+      if (audioB64) {
+        audioPlayer.src = "data:audio/wav;base64," + audioB64;
+        audioPlayer.style.display = "block";
+      } else {
+        audioPlayer.style.display = "none";
+      }
+    }
+
+    askBtn.onclick = async () => {
+      const q = questionInput.value.trim();
+      if (!q) return;
+      askBtn.disabled = true;
+      try {
+        const res = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            filing_id: filingSelect.value,
+            question: q,
+            language_code: langSelect.value
+          })
+        });
+        const data = await res.json();
+        renderResponse(data, "");
+      } finally {
+        askBtn.disabled = false;
+      }
+    };
+
+    briefBtn.onclick = async () => {
+      briefBtn.disabled = true;
+      try {
+        const res = await fetch("/api/audio-brief", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            filing_id: filingSelect.value,
+            language_code: langSelect.value
+          })
+        });
+        const data = await res.json();
+        renderResponse(data.brief, data.audio_base64);
+      } finally {
+        briefBtn.disabled = false;
+      }
+    };
+
+    uploadBtn.onclick = async () => {
+      const file = document.getElementById("pdfUpload").files[0];
+      if (!file) return;
+      uploadBtn.disabled = true;
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        await fetch("/api/ingest", { method: "POST", body: fd });
+        await init();
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    };
+
+    let mediaRecorder = null;
+    let audioChunks = [];
+    voiceBtn.onclick = async () => {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        voiceBtn.textContent = "Processing voice...";
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunks = [];
+      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+      mediaRecorder.onstop = async () => {
+        const blob = new Blob(audioChunks, { type: "audio/webm" });
+        const fd = new FormData();
+        fd.append("audio", blob, "query.webm");
+        fd.append("filing_id", filingSelect.value);
+        fd.append("language_code", langSelect.value);
+        const res = await fetch("/api/voice-ask", { method: "POST", body: fd });
+        const data = await res.json();
+        if (res.ok) {
+          questionInput.value = data.transcript || "";
+          renderResponse(data.qa, data.audio_base64);
+        } else {
+          alert(data.detail || "Voice ask failed");
+        }
+        voiceBtn.textContent = "Hold / Click to Ask by Voice";
+      };
+      mediaRecorder.start();
+      voiceBtn.textContent = "Recording... Click to Stop";
+    };
+
+    document.querySelectorAll(".chip").forEach(el => {
+      el.onclick = () => { questionInput.value = el.textContent; askBtn.click(); };
+    });
+
+    init();
+  <\/script>
+</body>
+</html>

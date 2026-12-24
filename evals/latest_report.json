@@ -1,0 +1,302 @@
+{
+  "mode": "dry-run",
+  "total_cases": 15,
+  "summary": {
+    "numeric_accuracy": 0.8,
+    "citation_recall": 0.9333,
+    "hallucination_free_rate": 1.0,
+    "latency_p50_ms": 3.4,
+    "latency_p95_ms": 9.0,
+    "targets_met": {
+      "numeric_accuracy_ge_90": false,
+      "citation_recall_ge_90": true,
+      "zero_hallucinations": true,
+      "text_latency_p50_lt_2000ms": true
+    }
+  },
+  "cases": [
+    {
+      "id": "wipro_01",
+      "company": "Wipro",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        1,
+        4,
+        4
+      ],
+      "expected_pages": [
+        1
+      ],
+      "hallucination_free": true,
+      "latency_ms": 3.5,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "wipro_02",
+      "company": "Wipro",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        1,
+        2,
+        2,
+        1
+      ],
+      "expected_pages": [
+        1,
+        2
+      ],
+      "hallucination_free": true,
+      "latency_ms": 3.3,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "wipro_03",
+      "company": "Wipro",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        1,
+        4,
+        8
+      ],
+      "expected_pages": [
+        1
+      ],
+      "hallucination_free": true,
+      "latency_ms": 4.4,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "wipro_04",
+      "company": "Wipro",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        2,
+        1,
+        2,
+        1
+      ],
+      "expected_pages": [
+        1
+      ],
+      "hallucination_free": true,
+      "latency_ms": 3.3,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "wipro_05",
+      "company": "Wipro",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        1,
+        1,
+        4
+      ],
+      "expected_pages": [
+        1
+      ],
+      "hallucination_free": true,
+      "latency_ms": 3.4,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "ril_01",
+      "company": "Reliance Industries",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        5,
+        2,
+        10
+      ],
+      "expected_pages": [
+        1,
+        2
+      ],
+      "hallucination_free": true,
+      "latency_ms": 8.4,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "ril_02",
+      "company": "Reliance Industries",
+      "numeric_accuracy": 0.5,
+      "missing_numbers": [
+        17.2
+      ],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        5,
+        1,
+        2
+      ],
+      "expected_pages": [
+        1
+      ],
+      "hallucination_free": true,
+      "latency_ms": 9.0,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "ril_03",
+      "company": "Reliance Industries",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        5,
+        1,
+        3,
+        1
+      ],
+      "expected_pages": [
+        1
+      ],
+      "hallucination_free": true,
+      "latency_ms": 8.5,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "ril_04",
+      "company": "Reliance Industries",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        1,
+        1,
+        25,
+        36
+      ],
+      "expected_pages": [
+        1
+      ],
+      "hallucination_free": true,
+      "latency_ms": 9.5,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "ril_05",
+      "company": "Reliance Industries",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        2,
+        9,
+        5
+      ],
+      "expected_pages": [
+        2
+      ],
+      "hallucination_free": true,
+      "latency_ms": 8.8,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "hdfc_01",
+      "company": "HDFC Bank",
+      "numeric_accuracy": 0.0,
+      "missing_numbers": [
+        346.2,
+        9.7
+      ],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        3,
+        4,
+        13
+      ],
+      "expected_pages": [
+        4
+      ],
+      "hallucination_free": true,
+      "latency_ms": 3.1,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "hdfc_02",
+      "company": "HDFC Bank",
+      "numeric_accuracy": 0.5,
+      "missing_numbers": [
+        4.7
+      ],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        3,
+        4,
+        21
+      ],
+      "expected_pages": [
+        4
+      ],
+      "hallucination_free": true,
+      "latency_ms": 3.1,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "hdfc_03",
+      "company": "HDFC Bank",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        3,
+        23
+      ],
+      "expected_pages": [
+        3
+      ],
+      "hallucination_free": true,
+      "latency_ms": 3.1,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "hdfc_04",
+      "company": "HDFC Bank",
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "cited_pages": [
+        3,
+        42
+      ],
+      "expected_pages": [
+        3
+      ],
+      "hallucination_free": true,
+      "latency_ms": 2.7,
+      "model": "offline-extractive"
+    },
+    {
+      "id": "hdfc_05",
+      "company": "HDFC Bank",
+      "numeric_accuracy": 0.0,
+      "missing_numbers": [
+        31956,
+        33274
+      ],
+      "citation_recall": 0.0,
+      "cited_pages": [
+        3,
+        2
+      ],
+      "expected_pages": [
+        5
+      ],
+      "hallucination_free": true,
+      "latency_ms": 3.2,
+      "model": "offline-extractive"
+    }
+  ]
+}

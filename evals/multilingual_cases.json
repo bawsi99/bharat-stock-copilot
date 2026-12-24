@@ -1,0 +1,142 @@
+[
+  {
+    "id": "ml_hi_01",
+    "language_code": "hi-IN",
+    "language_label": "Hindi",
+    "filing_id": "reliance_q2_fy27",
+    "query": "रिलायंस इंडस्ट्रीज का Q2 FY27 में कुल रेवेन्यू और नेट प्रॉफिट कितना था?",
+    "expected_numbers": [
+      362268,
+      29550
+    ],
+    "expected_pages": [
+      1
+    ]
+  },
+  {
+    "id": "ml_hi_02",
+    "language_code": "hi-IN",
+    "language_label": "Hindi",
+    "filing_id": "hdfc_bank_q2_fy27",
+    "query": "HDFC बैंक का Q2 FY27 में नेट इंटरेस्ट मार्जिन और ग्रॉस NPA कितना रहा?",
+    "expected_numbers": [
+      3.16,
+      1.11
+    ],
+    "expected_pages": [
+      3
+    ]
+  },
+  {
+    "id": "ml_hinglish_01",
+    "language_code": "hi-IN",
+    "language_label": "Hinglish",
+    "filing_id": "wipro_q2_fy27",
+    "query": "Wipro ka Q2 FY27 operating margin kitna tha aur attrition rate kya raha?",
+    "expected_numbers": [
+      16.5,
+      13.8
+    ],
+    "expected_pages": [
+      1
+    ]
+  },
+  {
+    "id": "ml_hinglish_02",
+    "language_code": "hi-IN",
+    "language_label": "Hinglish",
+    "filing_id": "reliance_q2_fy27",
+    "query": "Reliance ka net debt kitna hai abhi aur cash balance kitna hai?",
+    "expected_numbers": [
+      117140,
+      267812
+    ],
+    "expected_pages": [
+      1
+    ]
+  },
+  {
+    "id": "ml_ta_01",
+    "language_code": "ta-IN",
+    "language_label": "Tamil",
+    "filing_id": "hdfc_bank_q2_fy27",
+    "query": "Q2 FY27 இல் HDFC வங்கியின் நிகர லாபம் (PAT) மற்றும் YoY வளர்ச்சி எவ்வளவு?",
+    "expected_numbers": [
+      195.1,
+      4.7
+    ],
+    "expected_pages": [
+      4
+    ]
+  },
+  {
+    "id": "ml_ta_02",
+    "language_code": "ta-IN",
+    "language_label": "Tamil",
+    "filing_id": "wipro_q2_fy27",
+    "query": "Q2 FY27 இல் Wipro நிறுவனத்தின் மொத்த வருவாய் மற்றும் EPS எவ்வளவு?",
+    "expected_numbers": [
+      247.5,
+      3.23
+    ],
+    "expected_pages": [
+      1
+    ]
+  },
+  {
+    "id": "ml_te_01",
+    "language_code": "te-IN",
+    "language_label": "Telugu",
+    "filing_id": "reliance_q2_fy27",
+    "query": "Q2 FY27 లో రిలయన్స్ ఇండస్ట్రీస్ EBITDA మరియు EBITDA మార్జిన్ ఎంత?",
+    "expected_numbers": [
+      62409,
+      17.2
+    ],
+    "expected_pages": [
+      1
+    ]
+  },
+  {
+    "id": "ml_te_02",
+    "language_code": "te-IN",
+    "language_label": "Telugu",
+    "filing_id": "hdfc_bank_q2_fy27",
+    "query": "సెప్టెంబర్ 2026 నాటికి HDFC బ్యాంక్ డిపాజిట్లు మరియు నెట్ అడ్వాన్సులు ఎంత?",
+    "expected_numbers": [
+      33274,
+      31956
+    ],
+    "expected_pages": [
+      5
+    ]
+  },
+  {
+    "id": "ml_kn_01",
+    "language_code": "kn-IN",
+    "language_label": "Kannada",
+    "filing_id": "wipro_q2_fy27",
+    "query": "Q2 FY27 ರಲ್ಲಿ ವಿಪ್ರೋದ ಒಟ್ಟು ಬುಕಿಂಗ್ಸ್ ಮತ್ತು ದೊಡ್ಡ ಡೀಲ್ ಬುಕಿಂಗ್ಸ್ ಎಷ್ಟು?",
+    "expected_numbers": [
+      2595,
+      674
+    ],
+    "expected_pages": [
+      1
+    ]
+  },
+  {
+    "id": "ml_kn_02",
+    "language_code": "kn-IN",
+    "language_label": "Kannada",
+    "filing_id": "reliance_q2_fy27",
+    "query": "Q2 FY27 ರಲ್ಲಿ ರಿಲಯನ್ಸ್ ರಿಟೇಲ್ (RRVL) ಆದಾಯ ಮತ್ತು EBITDA ಎಷ್ಟು?",
+    "expected_numbers": [
+      91716,
+      6228
+    ],
+    "expected_pages": [
+      2
+    ]
+  }
+]

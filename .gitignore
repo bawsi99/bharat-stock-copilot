@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Generated caches & temporary audio
+data/index_cache/
+*.wav
+*.mp3
+.DS_Store
