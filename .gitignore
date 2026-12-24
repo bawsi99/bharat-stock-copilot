@@ -16,3 +16,6 @@ data/page_images/
 *.wav
 *.mp3
 .DS_Store
+
+# Local UI screenshots (never committed)
+ui_previews/

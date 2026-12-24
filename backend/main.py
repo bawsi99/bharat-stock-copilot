@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import os
 import shutil
 import subprocess
@@ -376,21 +377,73 @@ async def voice_ask(
     }
 
 
+_BRIEF_MAX_CHARS = 820  # ~60 s of Bulbul speech across English and Indian languages
+_NO_GUIDANCE_RE = re.compile(
+    r"(no|not|n't)\b[^.]{0,80}\b(outlook|guidance)|कोई[^.।]{0,80}(आउटलुक|गाइडेंस|outlook|guidance)",
+    re.IGNORECASE,
+)
+
+
+def _trim_brief_answer(answer: str, max_chars: int = _BRIEF_MAX_CHARS) -> str:
+    """Keep the brief near 60 seconds: drop 'no guidance disclosed' filler and cut at a sentence end."""
+    text = (answer or "").strip()
+    sentences = [x for x in re.split(r"(?<=[.!?।])\s+", text) if x.strip()]
+    kept = [x for x in sentences if not _NO_GUIDANCE_RE.search(x)]
+    if not kept:
+        kept = sentences
+    out: list[str] = []
+    total = 0
+    for sent in kept:
+        if out and total + len(sent) + 1 > max_chars:
+            break
+        out.append(sent.strip())
+        total += len(sent) + 1
+    return " ".join(out).strip() or text
+
+
+def _brief_speech_text(answer: str) -> str:
+    """Turn a cited markdown answer into clean speakable prose for Bulbul TTS."""
+    text = re.sub(r"\[[^\]\n]{0,60}?Pages?\s*\d+[^\]\n]{0,30}\]", "", answer or "", flags=re.IGNORECASE)
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or set(stripped) <= set("|-: "):
+            continue
+        if stripped.startswith("|"):
+            cells = [c.strip() for c in stripped.strip("|").split("|") if c.strip()]
+            stripped = ", ".join(cells)
+        stripped = re.sub(r"^[#>*\-\s]+", "", stripped)
+        lines.append(stripped)
+    text = " ".join(lines)
+    text = re.sub(r"\s+([,.।])", r"\1", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
 @app.post("/api/audio-brief")
 async def audio_brief(req: AudioBriefRequest) -> dict[str, Any]:
     """Generate a 60-second vernacular Earnings Audio Brief (highlights + red flags)."""
     idx = await _get_index(req.filing_id)
     prompt = (
-        "Give a crisp 60-second investor earnings brief covering: "
+        "Give an investor earnings brief of about 110-130 words (about 60 seconds when read aloud) covering: "
         "(1) headline revenue, profit, and margin with YoY changes, "
-        "(2) one key growth driver, and (3) one key risk or watch-out, with exact page citations."
+        "(2) one or two key growth drivers, and (3) one or two key financial risks or watch-outs "
+        "(such as margin pressure, asset quality, provisions, debt, or attrition), "
+        "plus management outlook or guidance only if it is explicitly disclosed. "
+        "Do not list generic macro or geopolitical risk-factor disclosures. "
+        "Cite pages inline right after each figure, e.g. [Page 4]. "
+        "Write it as flowing prose for listening, not bullet points."
     )
     client = _get_sarvam_client()
     qa = await answer_question(idx, prompt, language_code=req.language_code, top_k=5, client=client)
+    # Voice the full cited brief (minus citation tags / markdown) so the brief is a
+    # substantive ~1-minute listen rather than the <=35-word voice summary used for Q&A.
+    qa.answer = _trim_brief_answer(qa.answer)
+    spoken_text = _brief_speech_text(qa.answer) or qa.spoken_summary
     audio_b64 = ""
     tts_ms = 0.0
     if client.is_configured:
-        tts = await client.text_to_speech(qa.spoken_summary, language_code=req.language_code)
+        tts = await client.text_to_speech(spoken_text, language_code=req.language_code)
         audio_b64 = tts.audio_base64
         tts_ms = tts.latency_ms
     return {
@@ -400,4 +453,5 @@ async def audio_brief(req: AudioBriefRequest) -> dict[str, Any]:
         "audio_base64": audio_b64,
         "audio_mime_type": "audio/wav",
         "tts_latency_ms": tts_ms,
+        "spoken_text": spoken_text,
     }

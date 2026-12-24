@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Bharat Stock Co-Pilot · Indian Equities Terminal</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f141d'/%3E%3Crect x='1' y='1' width='30' height='30' rx='6' fill='none' stroke='%2310b981' stroke-opacity='.5'/%3E%3Ctext x='16' y='21' font-family='monospace' font-size='13' font-weight='700' fill='%2310b981' text-anchor='middle'%3EBS%3C/text%3E%3C/svg%3E" />
   <style>
     :root {
       --bg-canvas: #090c11;
@@ -529,6 +530,13 @@
       word-break: break-word;
     }
 
+    .md-heading {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin: 2px 0 8px;
+    }
+
     .msg-body p { margin-bottom: 8px; }
     .msg-body p:last-child { margin-bottom: 0; }
 
@@ -607,6 +615,7 @@
       font-size: 11px;
       cursor: pointer;
       vertical-align: baseline;
+      white-space: nowrap;
     }
 
     .inline-cite:hover {
@@ -1019,6 +1028,28 @@
 
     @keyframes spin { to { transform: rotate(360deg); } }
 
+    @media (max-width: 720px) {
+      .topbar { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
+      .brand { width: 100%; }
+      .brand-title { overflow: hidden; text-overflow: ellipsis; }
+      .topbar-controls { width: 100%; display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+      #filingSelect { grid-column: 1 / -1; width: 100%; min-width: 0; }
+      #langSelect { width: 100%; min-width: 0; }
+      .kpi-strip { padding: 8px 12px; }
+      .kpi-delta { white-space: nowrap; }
+      .kpi-label-row { white-space: nowrap; }
+      .telemetry-bar { padding: 5px 12px; }
+      .tab-btn { padding: 8px 10px; white-space: nowrap; }
+      .empty-state { padding: 20px 14px; }
+      .empty-state .mono { white-space: nowrap; }
+      .composer { padding: 10px 12px; }
+      .inspector-header { flex-wrap: wrap; }
+      .inspector-toolbar { flex-wrap: wrap; }
+      .mini-btn, .seg-btn { white-space: nowrap; }
+      .inspector-body { padding: 10px; }
+      table.fin-table td, table.fin-table th { padding: 6px 8px; }
+    }
+
     @media (max-width: 1024px) {
       .app-shell { height: auto; overflow: visible; }
       .workspace { grid-template-columns: 1fr; overflow: visible; }
@@ -1142,12 +1173,12 @@
             <div style="font-size:12px;color:var(--text-secondary);font-weight:500;">Select 2–3 filings to compare side-by-side:</div>
             <div class="check-row" id="compareCheckboxes"></div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="prompt-chip cmp-preset" data-q="Compare Q2 FY27 Profit After Tax (PAT) and YoY PAT growth across the selected companies.">Compare PAT &amp; YoY Growth</button>
+              <button type="button" class="prompt-chip cmp-preset" data-q="Compare Q2 FY27 headline Profit After Tax and YoY PAT growth for each selected company.">Compare PAT &amp; YoY Growth</button>
               <button type="button" class="prompt-chip cmp-preset" data-q="Compare Q2 FY27 gross revenue and YoY revenue growth across the selected companies.">Compare Revenue Growth</button>
               <button type="button" class="prompt-chip cmp-preset" data-q="Compare profitability margins and balance sheet strength (debt, cash, deposits, or advances) across these filings.">Margins &amp; Balance Sheet</button>
             </div>
             <form id="compareForm" style="display:flex;gap:8px;">
-              <input type="text" id="compareInput" style="flex:1;background:var(--bg-canvas);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;color:var(--text-primary);font-size:13px;" placeholder="Ask a cross-company comparison question…" value="Compare Q2 FY27 Profit After Tax (PAT) and YoY PAT growth across the selected companies." />
+              <input type="text" id="compareInput" style="flex:1;background:var(--bg-canvas);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;color:var(--text-primary);font-size:13px;" placeholder="Ask a cross-company comparison question…" value="Compare Q2 FY27 headline Profit After Tax and YoY PAT growth for each selected company." />
               <button type="submit" id="compareBtn" class="ctrl-btn primary">Compare</button>
             </form>
           </div>
@@ -1280,7 +1311,17 @@
       return state.activeFilingId;
     }
 
+    // Matches multi-page citations such as [Page 3, Page 2], [Page 4, 5] or [Pages 4 & 5].
+    const MULTI_PAGE_CITE_RE = /\[Pages?\s+\d+(?:\s*(?:,|&|and)\s*(?:Pages?\s+)?\d+)+\]/gi;
+    function multiPageCiteButtons(match, filingId) {
+      const fid = escapeHtml(filingId);
+      return (match.match(/\d+/g) || [])
+        .map((pg) => `<button type="button" class="inline-cite" data-fid="${fid}" data-page="${pg}">Page ${pg}</button>`)
+        .join(" ");
+    }
+
     function renderRichMarkdown(mdText, defaultFilingId) {
+      state.tableFilingId = defaultFilingId || null;
       const lines = String(mdText || "").split("\n");
       let html = "";
       let i = 0;
@@ -1299,12 +1340,19 @@
           i++;
           continue;
         }
+        const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
+        if (headingMatch) {
+          html += `<div class="md-heading">${escapeHtml(headingMatch[2]).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</div>`;
+          i++;
+          continue;
+        }
         let formatted = escapeHtml(line)
           .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
           .replace(/\[([^\],]+),\s*Page\s+(\d+)\]/gi, (_, comp, pg) => {
             const fid = resolveFilingIdFromCompany(comp.trim());
             return `<button type="button" class="inline-cite" data-fid="${escapeHtml(fid)}" data-page="${pg}">${escapeHtml(comp.trim())}, p.${pg}</button>`;
           })
+          .replace(MULTI_PAGE_CITE_RE, (m) => multiPageCiteButtons(m, defaultFilingId || state.activeFilingId))
           .replace(/\[Page\s+(\d+)\]/gi, (_, pg) => {
             return `<button type="button" class="inline-cite" data-fid="${escapeHtml(defaultFilingId || state.activeFilingId)}" data-page="${pg}">Page ${pg}</button>`;
           });
@@ -1315,8 +1363,30 @@
     }
 
     function renderMarkdownTable(lines) {
-      const parseRow = (r) => r.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => escapeHtml(c.trim()));
-      const headers = parseRow(lines[0]);
+      const linkCell = (c, colFilingId) => escapeHtml(c.trim())
+        .replace(/\[([^\],]+),\s*Page\s+(\d+)\]/gi, (_, comp, pg) => {
+          const fid = resolveFilingIdFromCompany(comp.trim());
+          return `<button type="button" class="inline-cite" data-fid="${escapeHtml(fid)}" data-page="${pg}">${escapeHtml(comp.trim())}, p.${pg}</button>`;
+        })
+        .replace(MULTI_PAGE_CITE_RE, (m) => multiPageCiteButtons(m, colFilingId || state.tableFilingId || state.activeFilingId))
+        .replace(/\[Page\s+(\d+)\]/gi, (_, pg) => {
+          return `<button type="button" class="inline-cite" data-fid="${escapeHtml(colFilingId || state.tableFilingId || state.activeFilingId)}" data-page="${pg}">Page ${pg}</button>`;
+        });
+      const rawCells = (r) => r.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+      const rawHeaders = rawCells(lines[0]);
+      // Bare [Page N] citations inside a company column belong to that column's company.
+      const columnFiling = (idx) => {
+        const h = (rawHeaders[idx] || "").toLowerCase();
+        const hit = (state.filings || []).find((f) =>
+          (f.company && h.includes(f.company.toLowerCase())) ||
+          (h.includes("wipro") && f.filing_id.includes("wipro")) ||
+          (h.includes("reliance") && f.filing_id.includes("reliance")) ||
+          (h.includes("hdfc") && f.filing_id.includes("hdfc")));
+        return hit ? hit.filing_id : null;
+      };
+      const parseRow = (r) => rawCells(r).map((c, idx) => linkCell(c, columnFiling(idx)));
+      // Header cells are plain labels: drop citation tags the model may append to company names.
+      const headers = rawHeaders.map((h) => escapeHtml(h.replace(/\[[^\]]*Pages?\s*\d+[^\]]*\]/gi, "").replace(/\s{2,}/g, " ").trim()));
       const bodyRows = lines.slice(2).map(parseRow);
       let out = '<div class="md-table-wrap"><table class="fin-table"><thead><tr>';
       headers.forEach((h) => { out += `<th>${h}</th>`; });
@@ -1807,7 +1877,7 @@
             <div class="badge-row">${badges.join("")}</div>
           </div>
           <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;padding:8px 10px;background:var(--bg-canvas);border:1px solid var(--border-subtle);border-radius:6px;">
-            <strong style="color:var(--text-primary);">Spoken Script:</strong> ${escapeHtml(qa.spoken_summary)}
+            <strong style="color:var(--text-primary);">Spoken Script:</strong> ${escapeHtml(data.spoken_text || qa.spoken_summary)}
           </div>
           <div class="msg-body">${renderRichMarkdown(qa.answer, fid)}</div>
           ${citePills ? `<div class="citations-row">${citePills}</div>` : ""}
@@ -1854,7 +1924,7 @@
               <span class="badge info">${Math.round(data.latency_ms)} ms</span>
             </div>
           </div>
-          <div class="msg-body">${escapeHtml(data.spoken_summary)}</div>
+          <div class="msg-body">${renderRichMarkdown(data.spoken_summary, fid)}</div>
         `;
         out.appendChild(summary);
 
@@ -1929,7 +1999,15 @@
         card.className = "msg-card";
         const citePills = [];
         const seen = new Set();
-        (data.citations || []).forEach((c) => {
+        const answerText = String(data.answer || "");
+        const referenced = (data.citations || []).filter((c) => {
+          const company = String(c.company || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const re = new RegExp(String.fromCharCode(92) + '[' + company + ',\\s*Pages?\\s+' + c.page + '\\b', 'i');
+          const generic = new RegExp(String.fromCharCode(92) + '[Pages?' + String.fromCharCode(92) + 's+[' + String.fromCharCode(92) + 'd,' + String.fromCharCode(92) + 's&]*' + String.fromCharCode(92) + 'b' + c.page + String.fromCharCode(92) + 'b', 'i');
+          return re.test(answerText) || generic.test(answerText);
+        });
+        const pillSources = referenced.length ? referenced : (data.citations || []);
+        pillSources.forEach((c) => {
           const key = `${c.filing_id}:${c.page}`;
           if (seen.has(key)) return;
           seen.add(key);

@@ -323,6 +323,28 @@ def _build_grounding_messages(
     ]
 
 
+def _recover_answer_field(raw: str) -> str | None:
+    """Salvage the "answer" string when the model emits duplicated or truncated JSON."""
+    m = re.search(r'"answer"\s*:\s*"', raw)
+    if not m:
+        return None
+    i = m.end()
+    out: list[str] = []
+    while i < len(raw):
+        ch = raw[i]
+        if ch == "\\" and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            out.append({"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(nxt, nxt))
+            i += 2
+            continue
+        if ch == '"':
+            break
+        out.append(ch)
+        i += 1
+    text = "".join(out).strip()
+    return text or None
+
+
 def _parse_llm_json(raw: str) -> dict[str, Any]:
     raw = raw.strip()
     fence_re = re.compile(
@@ -347,8 +369,9 @@ def _parse_llm_json(raw: str) -> dict[str, Any]:
             except json.JSONDecodeError:
                 pass
     pages = sorted({int(p) for p in re.findall(r"\[Page\s+(\d+)\]", raw)})
+    recovered = _recover_answer_field(raw)
     return {
-        "answer": raw,
+        "answer": recovered or raw,
         "spoken_summary": raw[:320],
         "cited_pages": pages,
         "abstained": detect_abstention(raw),
@@ -565,7 +588,16 @@ async def compare_filings(
             "1. Compare ONLY using facts and numbers explicitly present in the provided excerpts.\n"
             "2. NEVER invent, estimate, calculate derived ratios/differences/percentages, convert currencies, or extrapolate any figure not explicitly printed in the excerpts.\n"
             "3. Cite every metric inline using exact company and page tags like [Wipro, Page 1], [Reliance Industries, Page 1], or [HDFC Bank, Page 4].\n"
-            "4. Include a clean Markdown comparison table covering EVERY requested metric for EACH company (do not omit any requested metric or sub-metric like NIM on total assets). Keep original units (₹ crore, ₹ billion, %, $ million) intact.\n"
+            "4. Include a clean Markdown comparison table (pipe-separated rows) covering EVERY requested metric for EACH company (do not omit any requested metric or sub-metric like NIM on total assets). Keep original units (\u20b9 crore, \u20b9 billion, %, $ million) intact.\n"
+            "4b. Put exactly ONE headline value per metric per company cell: never list two alternative figures for the same metric in one cell. "
+            "When a company reports both a headline consolidated figure (e.g. PAT including share of associates & JVs) and a subtotal (e.g. PAT before associates), use the headline consolidated figure and name the metric row accordingly (e.g. PAT incl. associates & JVs). "
+            "Use the same metric definition consistently for the value and its YoY growth.\n"
+            "4c. The table must include EVERY company being compared as its own column, in the order the excerpts are provided. "
+            "Only include rows for the metrics explicitly requested in the comparison question; do not add rows for alternative definitions (e.g. PAT before associates) unless asked. "
+            "For banks, use the bank's reported net revenue / total income when gross revenue is requested, and label the row accordingly.\n"
+            "4d. Preserve the direction of every change: if the filing says a figure decreased or declined YoY, write the growth as negative (e.g. -1.9%), never as a positive number. "
+            "Do not put citation tags in the table header row.\n"
+            "Write each currency symbol once per value (e.g. '₹ 484.5 bn', never '₹ 484.5 ₹ bn') and keep the unit printed in the filing.\n"
             f"5. Respond in {lang_label}.\n"
             "6. Return valid JSON with keys: "
             '{"answer": "markdown comparison with [Company, Page X] citations", "spoken_summary": "concise <=70-word voice takeaway", "citations_by_filing": {"filing_id": [1]}}.'
