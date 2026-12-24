@@ -1,12 +1,15 @@
-"""Automated financial extraction, citation recall, and latency eval harness."""
+"""Automated financial extraction, citation recall, multilingual, and voice latency eval harness."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import json
 import statistics
 import sys
+import time
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +22,7 @@ from backend.rag import FilingIndex, answer_question, extract_numbers
 from backend.sarvam_client import SarvamClient
 
 GOLDEN_PATH = ROOT_DIR / "evals" / "golden_qa.json"
+MULTILINGUAL_PATH = ROOT_DIR / "evals" / "multilingual_cases.json"
 REPORT_PATH = ROOT_DIR / "evals" / "latest_report.json"
 
 
@@ -54,6 +58,24 @@ def score_citation_recall(cited_pages: list[int], expected_pages: list[int]) -> 
     return 1.0 if hits >= 1 else 0.0
 
 
+async def _load_indices(
+    filing_ids: list[str],
+    use_live: bool,
+    eval_client: SarvamClient,
+) -> dict[str, FilingIndex]:
+    indices: dict[str, FilingIndex] = {}
+    for fid in sorted(set(filing_ids)):
+        pdf_path = SAMPLE_FILINGS_DIR / f"{fid}.pdf"
+        parsed = await ingest_pdf(
+            pdf_path,
+            filing_id=fid,
+            use_vision=use_live,
+            client=eval_client,
+        )
+        indices[fid] = FilingIndex(parsed)
+    return indices
+
+
 async def run_benchmark(mode: str = "dry-run") -> dict[str, Any]:
     cases = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
     client = SarvamClient()
@@ -62,23 +84,13 @@ async def run_benchmark(mode: str = "dry-run") -> dict[str, Any]:
 
     use_live = mode == "live"
     eval_client = client if use_live else SarvamClient(api_key="")
-    indices: dict[str, FilingIndex] = {}
+    indices = await _load_indices([c["filing_id"] for c in cases], use_live, eval_client)
 
     rows: list[dict[str, Any]] = []
     latencies: list[float] = []
 
     for case in cases:
         fid = case["filing_id"]
-        if fid not in indices:
-            pdf_path = SAMPLE_FILINGS_DIR / f"{fid}.pdf"
-            parsed = await ingest_pdf(
-                pdf_path,
-                filing_id=fid,
-                use_vision=use_live,
-                client=eval_client,
-            )
-            indices[fid] = FilingIndex(parsed)
-
         res = await answer_question(
             indices[fid],
             case["question"],
@@ -137,6 +149,147 @@ async def run_benchmark(mode: str = "dry-run") -> dict[str, Any]:
     return report
 
 
+async def run_multilingual_benchmark(mode: str = "live") -> dict[str, Any]:
+    cases = json.loads(MULTILINGUAL_PATH.read_text(encoding="utf-8"))
+    client = SarvamClient()
+    if mode == "live" and not client.is_configured:
+        raise RuntimeError("Cannot run --mode live without SARVAM_API_KEY in environment.")
+
+    use_live = mode == "live"
+    eval_client = client if use_live else SarvamClient(api_key="")
+    indices = await _load_indices([c["filing_id"] for c in cases], use_live, eval_client)
+
+    rows: list[dict[str, Any]] = []
+    latencies: list[float] = []
+
+    for case in cases:
+        res = await answer_question(
+            indices[case["filing_id"]],
+            case["query"],
+            language_code=case["language_code"],
+            top_k=4,
+            client=eval_client,
+            offline_fallback=not use_live,
+        )
+        num_eval = score_numeric_accuracy(res.answer, case["expected_numbers"])
+        cited_pages = [c.page for c in res.citations]
+        cite_recall = score_citation_recall(cited_pages, case["expected_pages"])
+        spoken_words = len(res.spoken_summary.split())
+        concise_ok = 3 <= spoken_words <= 90
+        latencies.append(res.latency_ms)
+
+        rows.append(
+            {
+                "id": case["id"],
+                "language": case["language_label"],
+                "language_code": case["language_code"],
+                "filing_id": case["filing_id"],
+                "numeric_accuracy": num_eval["score"],
+                "missing_numbers": num_eval["missing"],
+                "citation_recall": cite_recall,
+                "cited_pages": cited_pages,
+                "expected_pages": case["expected_pages"],
+                "hallucination_free": res.grounding.get("hallucination_free", True),
+                "ungrounded_numbers": res.grounding.get("ungrounded_numbers", []),
+                "spoken_words": spoken_words,
+                "concise_ok": concise_ok,
+                "latency_ms": res.latency_ms,
+                "spoken_summary": res.spoken_summary,
+                "answer_preview": res.answer[:240],
+            }
+        )
+
+    avg_num = round(statistics.mean(r["numeric_accuracy"] for r in rows), 4)
+    avg_cite = round(statistics.mean(r["citation_recall"] for r in rows), 4)
+    halluc_free_rate = round(sum(1 for r in rows if r["hallucination_free"]) / len(rows), 4)
+    concise_rate = round(sum(1 for r in rows if r["concise_ok"]) / len(rows), 4)
+    p50_ms = round(statistics.median(latencies), 1)
+
+    return {
+        "mode": mode,
+        "total_cases": len(rows),
+        "summary": {
+            "numeric_accuracy": avg_num,
+            "citation_recall": avg_cite,
+            "hallucination_free_rate": halluc_free_rate,
+            "concise_spoken_rate": concise_rate,
+            "latency_p50_ms": p50_ms,
+            "targets_met": {
+                "numeric_accuracy_ge_90": avg_num >= 0.90,
+                "citation_recall_ge_90": avg_cite >= 0.90,
+                "zero_hallucinations": halluc_free_rate == 1.0,
+                "concise_spoken_ge_90": concise_rate >= 0.90,
+            },
+        },
+        "cases": rows,
+    }
+
+
+async def run_voice_roundtrip_eval() -> dict[str, Any]:
+    """Live end-to-end Bulbul TTS -> Saaras v4 STT -> Sarvam 105B -> Bulbul TTS round-trip."""
+    client = SarvamClient()
+    if not client.is_configured:
+        raise RuntimeError("SARVAM_API_KEY is required for live voice round-trip eval.")
+
+    indices = await _load_indices(["reliance_q2_fy27"], True, client)
+    user_query = "Q2 FY27 mein Reliance Industries ka gross revenue aur PAT kitna tha?"
+    synth_q = await client.text_to_speech(user_query, language_code="hi-IN")
+    query_wav = client.decode_audio(synth_q.audio_base64)
+
+    t0 = time.perf_counter()
+    stt = await client.speech_to_text(
+        query_wav,
+        filename="query.wav",
+        content_type="audio/wav",
+        language_code="hi-IN",
+        mode="codemix",
+    )
+    qa = await answer_question(
+        indices["reliance_q2_fy27"],
+        stt.transcript,
+        language_code="hi-IN",
+        top_k=4,
+        client=client,
+        offline_fallback=False,
+    )
+    ans_tts = await client.text_to_speech(qa.spoken_summary, language_code="hi-IN")
+    total_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+    ans_wav = client.decode_audio(ans_tts.audio_base64)
+    with wave.open(io.BytesIO(ans_wav), "rb") as wf:
+        sample_rate = wf.getframerate()
+        channels = wf.getnchannels()
+        duration_s = round(wf.getnframes() / float(sample_rate), 2)
+
+    num_eval = score_numeric_accuracy(qa.answer, [362268, 29550])
+    return {
+        "input_query": user_query,
+        "setup_query_tts_ms": synth_q.latency_ms,
+        "stt_transcript": stt.transcript,
+        "detected_language": stt.language_code,
+        "spoken_summary": qa.spoken_summary,
+        "numeric_accuracy": num_eval["score"],
+        "matched_numbers": num_eval["matched"],
+        "missing_numbers": num_eval["missing"],
+        "hallucination_free": qa.grounding.get("hallucination_free", True),
+        "cited_pages": [c.page for c in qa.citations],
+        "latency_ms": {
+            "stt_ms": stt.latency_ms,
+            "rag_105b_ms": qa.latency_ms,
+            "tts_ms": ans_tts.latency_ms,
+            "total_roundtrip_ms": total_ms,
+        },
+        "audio_verification": {
+            "valid_wav": True,
+            "bytes": len(ans_wav),
+            "sample_rate_hz": sample_rate,
+            "channels": channels,
+            "duration_s": duration_s,
+        },
+        "target_lt_4000ms_met": total_ms < 4000.0,
+    }
+
+
 def print_markdown_table(report: dict[str, Any]) -> None:
     s = report["summary"]
     print(f"\n### Bharat Stock Co-Pilot Eval Report (mode={report['mode']})\n")
@@ -156,12 +309,54 @@ def print_markdown_table(report: dict[str, Any]) -> None:
     )
 
 
+def print_multilingual_table(report: dict[str, Any]) -> None:
+    s = report["summary"]
+    print(f"\n### Multilingual Eval Report (mode={report['mode']})\n")
+    print("| ID | Language | Numeric Acc | Citation Recall | Hallucination-Free | Words | Latency (ms) |")
+    print("| --- | --- | ---: | ---: | :---: | ---: | ---: |")
+    for r in report["cases"]:
+        hf = "PASS" if r["hallucination_free"] else "FAIL"
+        print(
+            f"| {r['id']} | {r['language']} | {r['numeric_accuracy']*100:.1f}% | "
+            f"{r['citation_recall']*100:.1f}% | {hf} | {r['spoken_words']} | {r['latency_ms']:.1f} |"
+        )
+    print(
+        f"\n**Summary:** Numeric Accuracy = **{s['numeric_accuracy']*100:.1f}%** | "
+        f"Citation Recall = **{s['citation_recall']*100:.1f}%** | "
+        f"Hallucination-Free = **{s['hallucination_free_rate']*100:.1f}%** | "
+        f"Concise Spoken = **{s['concise_spoken_rate']*100:.1f}%** | "
+        f"p50 Latency = **{s['latency_p50_ms']} ms**\n"
+    )
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run Bharat Stock Co-Pilot golden financial evals.")
+    parser = argparse.ArgumentParser(description="Run Bharat Stock Co-Pilot financial & voice evals.")
     parser.add_argument("--mode", choices=["dry-run", "live"], default="dry-run")
+    parser.add_argument(
+        "--suite",
+        choices=["golden", "multilingual", "voice", "all"],
+        default="golden",
+    )
     args = parser.parse_args()
-    report = asyncio.run(run_benchmark(mode=args.mode))
-    print_markdown_table(report)
+
+    if args.suite in {"golden", "all"}:
+        report = asyncio.run(run_benchmark(mode=args.mode))
+        print_markdown_table(report)
+    if args.suite in {"multilingual", "all"}:
+        ml_report = asyncio.run(run_multilingual_benchmark(mode=args.mode))
+        print_multilingual_table(ml_report)
+        (ROOT_DIR / "evals" / "latest_multilingual_report.json").write_text(
+            json.dumps(ml_report, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    if args.suite in {"voice", "all"}:
+        voice_report = asyncio.run(run_voice_roundtrip_eval())
+        print("\n### Live Voice Round-Trip Report\n")
+        print(json.dumps(voice_report, indent=2, ensure_ascii=False))
+        (ROOT_DIR / "evals" / "latest_voice_report.json").write_text(
+            json.dumps(voice_report, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,31 @@
+{
+  "input_query": "Q2 FY27 mein Reliance Industries ka gross revenue aur PAT kitna tha?",
+  "setup_query_tts_ms": 2359.7,
+  "stt_transcript": "Q2 FY27 में Reliance Industries का gross revenue और PAT कितना था?",
+  "detected_language": "hi-IN",
+  "spoken_summary": "Q2 FY27 में Reliance का gross revenue ₹ 362,268 crore और PAT ₹ 29,550 crore था, जो पिछले साल के मुकाबले काफी बढ़ा है।",
+  "numeric_accuracy": 1.0,
+  "matched_numbers": [
+    362268,
+    29550
+  ],
+  "missing_numbers": [],
+  "hallucination_free": true,
+  "cited_pages": [
+    1
+  ],
+  "latency_ms": {
+    "stt_ms": 923.3,
+    "rag_105b_ms": 775.9,
+    "tts_ms": 1708.5,
+    "total_roundtrip_ms": 3407.7
+  },
+  "audio_verification": {
+    "valid_wav": true,
+    "bytes": 508076,
+    "sample_rate_hz": 22050,
+    "channels": 1,
+    "duration_s": 11.52
+  },
+  "target_lt_4000ms_met": true
+}

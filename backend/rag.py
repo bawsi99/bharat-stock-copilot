@@ -21,13 +21,74 @@ FINANCIAL_TERMS = {
     "consolidated", "balance", "sheet", "assets", "liabilities",
 }
 
-NUMBER_RE = re.compile(r"(?<!\w)(?:₹|\$)?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*%?")
+# Vernacular (Hindi, Tamil, Telugu, Kannada) financial terms -> English filing tokens for BM25
+VERNACULAR_FIN_SYNONYMS: dict[str, list[str]] = {
+    # Hindi (Devanagari)
+    "राजस्व": ["revenue", "gross"],
+    "रेवेन्यू": ["revenue", "gross"],
+    "आय": ["income", "revenue"],
+    "मुनाफा": ["profit", "pat", "net", "income"],
+    "लाभ": ["profit", "pat", "net"],
+    "मार्जिन": ["margin", "operating"],
+    "कर्ज": ["debt", "outstanding"],
+    "नकद": ["cash", "equivalents"],
+    "डिपॉजिट": ["deposits", "balance", "sheet"],
+    "एडवांस": ["advances", "net", "balance", "sheet"],
+    "ब्याज": ["interest", "nii", "nim"],
+    "बुकिंग": ["bookings", "deal"],
+    "रिलायंस": ["reliance", "industries"],
+    "रिटेल": ["retail", "rrvl"],
+    "विप्रो": ["wipro"],
+    "बैंक": ["bank"],
+    # Tamil
+    "வருவாய்": ["revenue", "gross"],
+    "லாபம்": ["profit", "pat", "net", "income"],
+    "நிகர": ["net"],
+    "வட்டி": ["interest", "nii", "nim"],
+    "வருமானம்": ["income", "net"],
+    "டெபாசிட்": ["deposits", "balance", "sheet"],
+    "அட்வான்ஸ்": ["advances", "net"],
+    "மார்ஜின்": ["margin"],
+    "விப்ரோ": ["wipro"],
+    "ரிலையன்ஸ்": ["reliance"],
+    "வங்கி": ["bank"],
+    # Telugu
+    "ఆదాయం": ["revenue", "income"],
+    "లాభం": ["profit", "pat", "net"],
+    "మార్జిన్": ["margin", "ebitda"],
+    "డిపాజిట్లు": ["deposits", "balance", "sheet"],
+    "డిపాజిట్": ["deposits", "balance", "sheet"],
+    "అడ్వాన్సులు": ["advances", "net", "balance", "sheet"],
+    "అడ్వాన్స్": ["advances", "net"],
+    "నెట్": ["net"],
+    "సెప్టెంబర్": ["september", "sep"],
+    "రిలయన్స్": ["reliance", "industries"],
+    "విప్రో": ["wipro"],
+    "బ్యాంక్": ["bank"],
+    # Kannada
+    "ಆದಾಯ": ["revenue", "income"],
+    "ಲಾಭ": ["profit", "pat", "net"],
+    "ಬುಕಿಂಗ್ಸ್": ["bookings", "total", "large", "deal"],
+    "ಡೀಲ್": ["deal", "large", "bookings"],
+    "ದೊಡ್ಡ": ["large"],
+    "ಒಟ್ಟು": ["total"],
+    "ರಿಟೇಲ್": ["retail", "rrvl"],
+    "ರಿಲಯನ್ಸ್": ["reliance", "industries"],
+    "ವಿಪ್ರೋ": ["wipro"],
+    "ಬ್ಯಾಂಕ್": ["bank"],
+}
+
+NUMBER_RE = re.compile(r"(?<!\w)(?:₹|\$)?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d)\s*%?")
 PAGE_TAG_RE = re.compile(r"\[Page\s+\d+\]", re.IGNORECASE)
 FENCE_PREFIX = chr(96) * 3
 
 
 def _tokenize(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower())
+    tokens = re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower())
+    for term, expansions in VERNACULAR_FIN_SYNONYMS.items():
+        if term in text:
+            tokens.extend(expansions)
+    return tokens
 
 
 def extract_numbers(text: str) -> list[float]:
@@ -152,7 +213,7 @@ def _build_grounding_messages(
         "1. Answer ONLY using facts and numbers explicitly present in the provided filing excerpts.\n"
         "2. NEVER invent, estimate, or extrapolate any number not present in the context. "
         "If a figure is missing, explicitly say it is not reported in the retrieved pages.\n"
-        "3. Cite exact page numbers inline like [Page 1] or [Page 4].\n"
+        "3. Cite exact page numbers inline like [Page 1] or [Page 4]. When a filing reports both a headline figure (e.g. PAT including associates/JVs) and a subtotal, include both exact figures from the context.\n"
         f"4. Respond in {lang_label} (keep exact numeric digits and currency units like ₹ crore / ₹ billion / $ million intact).\n"
         "5. Return valid JSON with keys: "
         '{"answer": "detailed cited answer", "spoken_summary": "concise natural <=70-word voice summary in the target language", "cited_pages": [1]}.'

@@ -10,6 +10,7 @@ __pycache__/
 !.env.example
 
 # Generated caches & temporary audio
+data/cache/
 data/index_cache/
 *.wav
 *.mp3

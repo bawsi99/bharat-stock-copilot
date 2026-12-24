@@ -1,4 +1,4 @@
-"""PDF ingestion pipeline: Sarvam Vision primary + PyMuPDF offline fallback."""
+"""PDF ingestion pipeline: Sarvam Vision primary (with disk cache) + PyMuPDF offline fallback."""
 
 from __future__ import annotations
 
@@ -10,11 +10,12 @@ from typing import Any
 
 import pymupdf
 
-from backend.sarvam_client import SarvamClient
+from backend.sarvam_client import SarvamClient, extract_vision_pages
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SAMPLE_FILINGS_DIR = ROOT_DIR / "data" / "sample_filings"
 CACHE_DIR = ROOT_DIR / "data" / "index_cache"
+VISION_CACHE_DIR = ROOT_DIR / "data" / "cache"
 
 
 @dataclass
@@ -80,7 +81,7 @@ def _chunk_page_text(
     text: str,
     tables_md: list[str],
     parser: str,
-    max_chars: int = 1800,
+    max_chars: int = 2400,
     overlap: int = 250,
 ) -> list[DocumentChunk]:
     """Split long pages into overlapping page-indexed chunks while preserving tables."""
@@ -122,6 +123,32 @@ def _chunk_page_text(
     return chunks
 
 
+def _build_filing_from_vision_pages(
+    fid: str,
+    path: Path,
+    pages: list[dict[str, Any]],
+) -> ParsedFiling:
+    chunks: list[DocumentChunk] = []
+    for p in pages:
+        chunks.extend(
+            _chunk_page_text(
+                fid,
+                int(p["page"]),
+                str(p.get("text") or ""),
+                list(p.get("tables_md") or []),
+                parser="sarvam-vision",
+            )
+        )
+    return ParsedFiling(
+        filing_id=fid,
+        title=fid.replace("_", " ").title(),
+        source_path=str(path),
+        num_pages=max((int(p["page"]) for p in pages), default=0),
+        parser="sarvam-vision",
+        chunks=chunks,
+    )
+
+
 def parse_pdf_local(pdf_path: str | Path, filing_id: str | None = None) -> ParsedFiling:
     """Fast deterministic local PDF parser using PyMuPDF (offline/unit-test fallback)."""
     path = Path(pdf_path)
@@ -153,43 +180,44 @@ async def ingest_pdf(
     client: SarvamClient | None = None,
     force_refresh: bool = False,
 ) -> ParsedFiling:
-    """Ingest a PDF using Sarvam Vision when configured, with clean PyMuPDF fallback."""
+    """Ingest a PDF using Sarvam Vision when configured, with disk cache & PyMuPDF fallback."""
     path = Path(pdf_path)
     fid = filing_id or path.stem
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_file = CACHE_DIR / f"{fid}.json"
+    VISION_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+    sarvam = client if client is not None else SarvamClient()
+    want_vision = bool(use_vision and sarvam.is_configured)
+    parser_tag = "vision" if want_vision else "local"
+    cache_file = CACHE_DIR / f"{fid}_{parser_tag}.json"
+    vision_raw_file = VISION_CACHE_DIR / f"vision_raw_{fid}.json"
 
     if cache_file.exists() and not force_refresh:
-        return load_cached_filing(cache_file)
+        cached = load_cached_filing(cache_file)
+        if not want_vision or cached.parser == "sarvam-vision":
+            return cached
 
-    sarvam = client or SarvamClient()
     parsed: ParsedFiling | None = None
 
-    if use_vision and sarvam.is_configured:
-        try:
-            vision_res = await sarvam.parse_document_vision(path)
-            if vision_res.pages:
-                chunks: list[DocumentChunk] = []
-                for p in vision_res.pages:
-                    chunks.extend(
-                        _chunk_page_text(
-                            fid,
-                            int(p["page"]),
-                            str(p["text"]),
-                            list(p.get("tables_md") or []),
-                            parser="sarvam-vision",
-                        )
+    if want_vision:
+        # Reuse cached raw Vision JSON from disk so we never re-pay Vision credits
+        if vision_raw_file.exists() and not force_refresh:
+            raw_results = json.loads(vision_raw_file.read_text(encoding="utf-8"))
+            pages = extract_vision_pages(raw_results)
+            if pages:
+                parsed = _build_filing_from_vision_pages(fid, path, pages)
+        else:
+            try:
+                vision_res = await sarvam.parse_document_vision(path)
+                if vision_res.raw_results is not None:
+                    vision_raw_file.write_text(
+                        json.dumps(vision_res.raw_results, ensure_ascii=False),
+                        encoding="utf-8",
                     )
-                parsed = ParsedFiling(
-                    filing_id=fid,
-                    title=fid.replace("_", " ").title(),
-                    source_path=str(path),
-                    num_pages=max(p["page"] for p in vision_res.pages),
-                    parser="sarvam-vision",
-                    chunks=chunks,
-                )
-        except Exception:
-            parsed = None
+                if vision_res.pages:
+                    parsed = _build_filing_from_vision_pages(fid, path, vision_res.pages)
+            except Exception:
+                parsed = None
 
     if parsed is None:
         parsed = parse_pdf_local(path, filing_id=fid)
@@ -230,7 +258,11 @@ def list_available_filings() -> list[dict[str, Any]]:
     results = []
     for pdf in sorted(SAMPLE_FILINGS_DIR.glob("*.pdf")):
         fid = pdf.stem
-        cached = (CACHE_DIR / f"{fid}.json").exists()
+        cached = (
+            (CACHE_DIR / f"{fid}_vision.json").exists()
+            or (CACHE_DIR / f"{fid}_local.json").exists()
+            or (CACHE_DIR / f"{fid}.json").exists()
+        )
         results.append(
             {
                 "filing_id": fid,

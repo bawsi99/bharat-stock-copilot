@@ -1,14 +1,14 @@
 {
-  "mode": "dry-run",
+  "mode": "live",
   "total_cases": 15,
   "summary": {
-    "numeric_accuracy": 0.8,
-    "citation_recall": 0.9333,
+    "numeric_accuracy": 1.0,
+    "citation_recall": 1.0,
     "hallucination_free_rate": 1.0,
-    "latency_p50_ms": 3.4,
-    "latency_p95_ms": 9.0,
+    "latency_p50_ms": 749.8,
+    "latency_p95_ms": 1189.2,
     "targets_met": {
-      "numeric_accuracy_ge_90": false,
+      "numeric_accuracy_ge_90": true,
       "citation_recall_ge_90": true,
       "zero_hallucinations": true,
       "text_latency_p50_lt_2000ms": true
@@ -22,16 +22,14 @@
       "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        1,
-        4,
-        4
+        1
       ],
       "expected_pages": [
         1
       ],
       "hallucination_free": true,
-      "latency_ms": 3.5,
-      "model": "offline-extractive"
+      "latency_ms": 1318.2,
+      "model": "sarvam-105b"
     },
     {
       "id": "wipro_02",
@@ -42,16 +40,15 @@
       "cited_pages": [
         1,
         2,
-        2,
-        1
+        2
       ],
       "expected_pages": [
         1,
         2
       ],
       "hallucination_free": true,
-      "latency_ms": 3.3,
-      "model": "offline-extractive"
+      "latency_ms": 735.8,
+      "model": "sarvam-105b"
     },
     {
       "id": "wipro_03",
@@ -61,15 +58,14 @@
       "citation_recall": 1.0,
       "cited_pages": [
         1,
-        4,
         8
       ],
       "expected_pages": [
         1
       ],
       "hallucination_free": true,
-      "latency_ms": 4.4,
-      "model": "offline-extractive"
+      "latency_ms": 785.4,
+      "model": "sarvam-105b"
     },
     {
       "id": "wipro_04",
@@ -78,17 +74,14 @@
       "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        2,
-        1,
-        2,
         1
       ],
       "expected_pages": [
         1
       ],
       "hallucination_free": true,
-      "latency_ms": 3.3,
-      "model": "offline-extractive"
+      "latency_ms": 968.8,
+      "model": "sarvam-105b"
     },
     {
       "id": "wipro_05",
@@ -97,16 +90,14 @@
       "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        1,
-        1,
-        4
+        1
       ],
       "expected_pages": [
         1
       ],
       "hallucination_free": true,
-      "latency_ms": 3.4,
-      "model": "offline-extractive"
+      "latency_ms": 706.1,
+      "model": "sarvam-105b"
     },
     {
       "id": "ril_01",
@@ -116,36 +107,31 @@
       "citation_recall": 1.0,
       "cited_pages": [
         5,
-        2,
-        10
+        1
       ],
       "expected_pages": [
         1,
         2
       ],
       "hallucination_free": true,
-      "latency_ms": 8.4,
-      "model": "offline-extractive"
+      "latency_ms": 749.8,
+      "model": "sarvam-105b"
     },
     {
       "id": "ril_02",
       "company": "Reliance Industries",
-      "numeric_accuracy": 0.5,
-      "missing_numbers": [
-        17.2
-      ],
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        5,
-        1,
-        2
+        1
       ],
       "expected_pages": [
         1
       ],
       "hallucination_free": true,
-      "latency_ms": 9.0,
-      "model": "offline-extractive"
+      "latency_ms": 673.7,
+      "model": "sarvam-105b"
     },
     {
       "id": "ril_03",
@@ -155,16 +141,14 @@
       "citation_recall": 1.0,
       "cited_pages": [
         5,
-        1,
-        3,
         1
       ],
       "expected_pages": [
         1
       ],
       "hallucination_free": true,
-      "latency_ms": 8.5,
-      "model": "offline-extractive"
+      "latency_ms": 861.4,
+      "model": "sarvam-105b"
     },
     {
       "id": "ril_04",
@@ -173,17 +157,14 @@
       "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        1,
-        1,
-        25,
-        36
+        1
       ],
       "expected_pages": [
         1
       ],
       "hallucination_free": true,
-      "latency_ms": 9.5,
-      "model": "offline-extractive"
+      "latency_ms": 670.5,
+      "model": "sarvam-105b"
     },
     {
       "id": "ril_05",
@@ -193,56 +174,47 @@
       "citation_recall": 1.0,
       "cited_pages": [
         2,
-        9,
-        5
+        9
       ],
       "expected_pages": [
         2
       ],
       "hallucination_free": true,
-      "latency_ms": 8.8,
-      "model": "offline-extractive"
+      "latency_ms": 1189.2,
+      "model": "sarvam-105b"
     },
     {
       "id": "hdfc_01",
       "company": "HDFC Bank",
-      "numeric_accuracy": 0.0,
-      "missing_numbers": [
-        346.2,
-        9.7
-      ],
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        3,
-        4,
-        13
+        4
       ],
       "expected_pages": [
         4
       ],
       "hallucination_free": true,
-      "latency_ms": 3.1,
-      "model": "offline-extractive"
+      "latency_ms": 687.7,
+      "model": "sarvam-105b"
     },
     {
       "id": "hdfc_02",
       "company": "HDFC Bank",
-      "numeric_accuracy": 0.5,
-      "missing_numbers": [
-        4.7
-      ],
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        3,
         4,
-        21
+        3
       ],
       "expected_pages": [
         4
       ],
       "hallucination_free": true,
-      "latency_ms": 3.1,
-      "model": "offline-extractive"
+      "latency_ms": 739.3,
+      "model": "sarvam-105b"
     },
     {
       "id": "hdfc_03",
@@ -252,14 +224,14 @@
       "citation_recall": 1.0,
       "cited_pages": [
         3,
-        23
+        14
       ],
       "expected_pages": [
         3
       ],
       "hallucination_free": true,
-      "latency_ms": 3.1,
-      "model": "offline-extractive"
+      "latency_ms": 953.6,
+      "model": "sarvam-105b"
     },
     {
       "id": "hdfc_04",
@@ -269,34 +241,30 @@
       "citation_recall": 1.0,
       "cited_pages": [
         3,
-        42
+        2
       ],
       "expected_pages": [
         3
       ],
       "hallucination_free": true,
-      "latency_ms": 2.7,
-      "model": "offline-extractive"
+      "latency_ms": 641.4,
+      "model": "sarvam-105b"
     },
     {
       "id": "hdfc_05",
       "company": "HDFC Bank",
-      "numeric_accuracy": 0.0,
-      "missing_numbers": [
-        31956,
-        33274
-      ],
-      "citation_recall": 0.0,
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
       "cited_pages": [
-        3,
-        2
+        5
       ],
       "expected_pages": [
         5
       ],
       "hallucination_free": true,
-      "latency_ms": 3.2,
-      "model": "offline-extractive"
+      "latency_ms": 811.9,
+      "model": "sarvam-105b"
     }
   ]
 }

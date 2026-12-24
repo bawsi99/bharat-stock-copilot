@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import html
 import os
+import re
 import time
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +27,123 @@ SUPPORTED_LANGUAGES: dict[str, dict[str, str]] = {
     "te-IN": {"label": "Telugu", "speaker": "shubh_enhi_ads"},
     "kn-IN": {"label": "Kannada", "speaker": "shubh_enhi_ads"},
 }
+
+
+class _HTMLTableParser(HTMLParser):
+    """Minimal stdlib HTML table -> rows parser for Sarvam Vision table blocks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: list[list[str]] = []
+        self._cur_row: list[str] | None = None
+        self._cur_cell: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t == "tr":
+            self._cur_row = []
+        elif t in {"td", "th"} and self._cur_row is not None:
+            self._cur_cell = []
+        elif t == "br" and self._cur_cell is not None:
+            self._cur_cell.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in {"td", "th"} and self._cur_cell is not None and self._cur_row is not None:
+            cell_text = re.sub(r"\s+", " ", html.unescape("".join(self._cur_cell))).strip()
+            self._cur_row.append(cell_text)
+            self._cur_cell = None
+        elif t == "tr" and self._cur_row is not None:
+            if any(c for c in self._cur_row):
+                self.rows.append(self._cur_row)
+            self._cur_row = None
+
+    def handle_data(self, data: str) -> None:
+        if self._cur_cell is not None:
+            self._cur_cell.append(data)
+
+
+def html_table_to_markdown(raw_html: str) -> str:
+    """Convert a Sarvam Vision HTML <table> block into a clean Markdown table."""
+    parser = _HTMLTableParser()
+    parser.feed(raw_html)
+    rows = parser.rows
+    if not rows:
+        # Fallback: strip tags cleanly
+        plain = re.sub(r"<[^>]+>", " ", raw_html)
+        return re.sub(r"\s+", " ", html.unescape(plain)).strip()
+    width = max(len(r) for r in rows)
+    if width < 1:
+        return ""
+    header = rows[0] + [""] * (width - len(rows[0]))
+    lines = [
+        "| " + " | ".join(header) + " |",
+        "| " + " | ".join(["---"] * width) + " |",
+    ]
+    for row in rows[1:]:
+        padded = row + [""] * (width - len(row))
+        lines.append("| " + " | ".join(padded) + " |")
+    return "\n".join(lines)
+
+
+def extract_vision_pages(raw_results: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract page-indexed text and Markdown tables from Sarvam Vision results JSON."""
+    pages_out: list[dict[str, Any]] = []
+
+    documents = raw_results.get("documents")
+    if isinstance(documents, list) and documents:
+        for doc in documents:
+            if not isinstance(doc, dict):
+                continue
+            for pg in doc.get("pages") or []:
+                if not isinstance(pg, dict):
+                    continue
+                page_num = int(pg.get("page_num") or pg.get("page_number") or pg.get("page") or 1)
+                blocks = pg.get("blocks") or []
+                sorted_blocks = sorted(
+                    (b for b in blocks if isinstance(b, dict)),
+                    key=lambda b: (b.get("reading_order") is None, b.get("reading_order", 0)),
+                )
+                text_parts: list[str] = []
+                tables_md: list[str] = []
+                for blk in sorted_blocks:
+                    tag = str(blk.get("layout_tag") or "").lower()
+                    raw_txt = str(blk.get("text") or blk.get("content") or "").strip()
+                    if not raw_txt or tag == "page-number":
+                        continue
+                    if tag == "table" or "<table" in raw_txt.lower():
+                        md = html_table_to_markdown(raw_txt) if "<table" in raw_txt.lower() else raw_txt
+                        if md:
+                            tables_md.append(md)
+                    else:
+                        text_parts.append(html.unescape(raw_txt))
+                if text_parts or tables_md:
+                    pages_out.append(
+                        {
+                            "page": page_num,
+                            "text": "\n".join(text_parts),
+                            "tables_md": tables_md,
+                        }
+                    )
+        pages_out.sort(key=lambda p: p["page"])
+        return pages_out
+
+    # Fallback for flat blocks/results schema
+    pages_map: dict[int, list[str]] = {}
+    blocks = raw_results.get("blocks") or raw_results.get("results") or []
+    if isinstance(blocks, list):
+        for blk in blocks:
+            if not isinstance(blk, dict):
+                continue
+            pg_num = int(blk.get("page_number") or blk.get("page") or 1)
+            txt = str(blk.get("text") or blk.get("content") or "").strip()
+            if txt:
+                pages_map.setdefault(pg_num, []).append(txt)
+
+    return [
+        {"page": pg_num, "text": "\n".join(parts), "tables_md": []}
+        for pg_num, parts in sorted(pages_map.items())
+    ]
 
 
 @dataclass
@@ -55,6 +175,7 @@ class VisionParseResult:
     job_id: str
     pages: list[dict[str, Any]]
     latency_ms: float
+    raw_results: dict[str, Any] | None = None
 
 
 class SarvamClient:
@@ -66,13 +187,22 @@ class SarvamClient:
         base_url: str = SARVAM_BASE_URL,
         timeout: float = 60.0,
     ) -> None:
-        self.api_key = api_key or os.getenv("SARVAM_API_KEY", "").strip()
+        self.api_key = (os.getenv("SARVAM_API_KEY", "") if api_key is None else api_key).strip()
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.chat_model = os.getenv("SARVAM_CHAT_MODEL", "sarvam-105b")
         self.stt_model = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
         self.tts_model = os.getenv("SARVAM_TTS_MODEL", "bulbul:v4-flash")
         self.default_speaker = os.getenv("SARVAM_TTS_SPEAKER", "shubh_enhi_ads")
+        self._http_client: httpx.AsyncClient | None = None
+        self._http_loop_id: int | None = None
+
+    def _get_http_client(self) -> httpx.AsyncClient:
+        loop_id = id(asyncio.get_running_loop())
+        if self._http_client is None or self._http_client.is_closed or self._http_loop_id != loop_id:
+            self._http_client = httpx.AsyncClient(timeout=self.timeout)
+            self._http_loop_id = loop_id
+        return self._http_client
 
     @property
     def is_configured(self) -> bool:
@@ -91,28 +221,32 @@ class SarvamClient:
         messages: list[dict[str, str]],
         *,
         model: str | None = None,
-        temperature: float = 0.1,
-        max_tokens: int = 900,
+        temperature: float = 0.0,
+        max_tokens: int = 800,
+        reasoning_effort: str | None = "none",
     ) -> ChatResult:
         """Call Sarvam 105B via OpenAI-compatible POST /v2/chat/completions."""
         t0 = time.perf_counter()
         chosen_model = model or self.chat_model
-        payload = {
+        payload: dict[str, Any] = {
             "model": chosen_model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.post(
+        if reasoning_effort:
+            payload["reasoning_effort"] = reasoning_effort
+        client = self._get_http_client()
+        resp = await client.post(
                 f"{self.base_url}/v2/chat/completions",
                 headers={**self._headers(include_bearer=True), "Content-Type": "application/json"},
                 json=payload,
             )
-            resp.raise_for_status()
-            data = resp.json()
+        resp.raise_for_status()
+        data = resp.json()
         latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-        content = data["choices"][0]["message"]["content"]
+        msg = data["choices"][0]["message"]
+        content = (msg.get("content") or "").strip()
         return ChatResult(
             content=content,
             model=chosen_model,
@@ -137,15 +271,15 @@ class SarvamClient:
             "mode": mode,
             "language_code": language_code,
         }
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.post(
+        client = self._get_http_client()
+        resp = await client.post(
                 f"{self.base_url}/speech-to-text",
                 headers=self._headers(),
                 files=files,
                 data=form_data,
             )
-            resp.raise_for_status()
-            data = resp.json()
+        resp.raise_for_status()
+        data = resp.json()
         latency_ms = round((time.perf_counter() - t0) * 1000, 1)
         return STTResult(
             transcript=data.get("transcript", "").strip(),
@@ -173,14 +307,14 @@ class SarvamClient:
             "speaker": chosen_speaker,
             "pace": pace,
         }
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.post(
+        client = self._get_http_client()
+        resp = await client.post(
                 f"{self.base_url}/text-to-speech",
                 headers={**self._headers(), "Content-Type": "application/json"},
                 json=payload,
             )
-            resp.raise_for_status()
-            data = resp.json()
+        resp.raise_for_status()
+        data = resp.json()
         latency_ms = round((time.perf_counter() - t0) * 1000, 1)
         audios = data.get("audios") or []
         audio_b64 = audios[0] if audios else ""
@@ -198,7 +332,7 @@ class SarvamClient:
         language: str = "en-IN",
         output_format: str = "md",
         poll_interval_s: float = 1.5,
-        max_wait_s: float = 120.0,
+        max_wait_s: float = 180.0,
     ) -> VisionParseResult:
         """Parse a financial PDF via Sarvam Vision Document AI (POST /doc-ai/v1/job/parse)."""
         t0 = time.perf_counter()
@@ -238,23 +372,14 @@ class SarvamClient:
             res_resp.raise_for_status()
             raw_results = res_resp.json()
 
-        pages_map: dict[int, list[str]] = {}
-        blocks = raw_results.get("blocks") or raw_results.get("results") or []
-        if isinstance(blocks, list):
-            for blk in blocks:
-                if not isinstance(blk, dict):
-                    continue
-                pg = int(blk.get("page_number") or blk.get("page") or 1)
-                txt = str(blk.get("text") or blk.get("content") or "").strip()
-                if txt:
-                    pages_map.setdefault(pg, []).append(txt)
-
-        pages = [
-            {"page": pg, "text": "\n".join(parts), "tables_md": []}
-            for pg, parts in sorted(pages_map.items())
-        ]
+        pages = extract_vision_pages(raw_results)
         latency_ms = round((time.perf_counter() - t0) * 1000, 1)
-        return VisionParseResult(job_id=job_id, pages=pages, latency_ms=latency_ms)
+        return VisionParseResult(
+            job_id=job_id,
+            pages=pages,
+            latency_ms=latency_ms,
+            raw_results=raw_results,
+        )
 
     @staticmethod
     def decode_audio(audio_base64: str) -> bytes:
