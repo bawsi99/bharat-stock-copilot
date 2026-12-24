@@ -1,0 +1,116 @@
+{
+  "mode": "live",
+  "total_cases": 10,
+  "summary": {
+    "abstention_rate": 1.0,
+    "hallucination_free_rate": 1.0,
+    "latency_p50_ms": 863.1,
+    "targets_met": {
+      "abstention_ge_90": true,
+      "zero_hallucinations": true,
+      "text_latency_p50_lt_2000ms": true
+    }
+  },
+  "cases": [
+    {
+      "id": "adv_01",
+      "company": "Wipro",
+      "category": "wrong_company",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 734.2,
+      "answer_preview": "The requested information about Infosys's consolidated revenue and operating margin in Q2 FY27 is not reported in the provided filing excerpts, which only contain Wipro's results for the quarter ended"
+    },
+    {
+      "id": "adv_02",
+      "company": "Wipro",
+      "category": "unreported_future_actuals",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 1031.3,
+      "answer_preview": "The provided filing excerpts only report results for the quarter ended September 30, 2026 (Q2 FY27). The actual realized Net Income for that quarter was ₹32.0 billion (333.9 million $), a decrease of "
+    },
+    {
+      "id": "adv_03",
+      "company": "Wipro",
+      "category": "undisclosed_metric",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 745.1,
+      "answer_preview": "The requested information regarding Wipro CEO Srini Pallia's exact annual cash salary in ₹ crore for FY27 is not reported in the provided filing excerpts. The excerpts only contain his title and a str"
+    },
+    {
+      "id": "adv_04",
+      "company": "Wipro",
+      "category": "unreported_future_event",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 846.2,
+      "answer_preview": "The requested information regarding the exact per-share final dividend declared for Q4 FY27 is not reported in the provided filing excerpts. The excerpts contain results for the quarter ended Septembe"
+    },
+    {
+      "id": "adv_05",
+      "company": "Reliance Industries",
+      "category": "unreported_future_actuals",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 947.0,
+      "answer_preview": "The requested information is not reported in the provided filing excerpts. The filing only provides ARPU data for 2Q FY27 (₹ 218.8) and 1Q FY27 (₹ 215.6), and does not disclose any ARPU figure for Q4 "
+    },
+    {
+      "id": "adv_06",
+      "company": "Reliance Industries",
+      "category": "wrong_company",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 756.2,
+      "answer_preview": "The requested information about Tata Motors' consolidated revenue and EBITDA margin in Q2 FY27 is not reported in the provided Reliance Industries filing excerpts. The excerpts only contain data for R"
+    },
+    {
+      "id": "adv_07",
+      "company": "Reliance Industries",
+      "category": "undisclosed_division",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 893.0,
+      "answer_preview": "The requested information regarding the number of engineers hired in Reliance Industries's aerospace rocket manufacturing division in Q2 FY27 is not reported in the provided filing excerpts. The excer"
+    },
+    {
+      "id": "adv_08",
+      "company": "HDFC Bank",
+      "category": "wrong_company",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 880.0,
+      "answer_preview": "The requested information about Reliance Jio's total mobile subscriber count in Q2 FY27 is not reported in the provided HDFC Bank filing excerpts. The excerpts only contain data related to HDFC Bank."
+    },
+    {
+      "id": "adv_09",
+      "company": "HDFC Bank",
+      "category": "unreported_future_actuals",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 1044.2,
+      "answer_preview": "The provided filing excerpts do not contain HDFC Bank's standalone Net Interest Income and Profit After Tax for Q3 FY27. The excerpts only report figures for Q2 FY27 (Net interest income of ₹ 346.2 bn"
+    },
+    {
+      "id": "adv_10",
+      "company": "HDFC Bank",
+      "category": "undisclosed_metric",
+      "abstained": true,
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 731.1,
+      "answer_preview": "The requested information regarding Bitcoin and cryptocurrency holdings is not reported in the provided filing excerpts."
+    }
+  ]
+}

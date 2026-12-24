@@ -1,0 +1,72 @@
+[
+  {
+    "id": "adv_01",
+    "company": "Wipro",
+    "filing_id": "wipro_q2_fy27",
+    "category": "wrong_company",
+    "question": "What was Infosys's consolidated revenue and operating margin in Q2 FY27?"
+  },
+  {
+    "id": "adv_02",
+    "company": "Wipro",
+    "filing_id": "wipro_q2_fy27",
+    "category": "unreported_future_actuals",
+    "question": "What was Wipro's actual realized Net Income and EPS for Q3 FY27?"
+  },
+  {
+    "id": "adv_03",
+    "company": "Wipro",
+    "filing_id": "wipro_q2_fy27",
+    "category": "undisclosed_metric",
+    "question": "What was Wipro CEO Srini Pallia's exact annual cash salary in ₹ crore for FY27?"
+  },
+  {
+    "id": "adv_04",
+    "company": "Wipro",
+    "filing_id": "wipro_q2_fy27",
+    "category": "unreported_future_event",
+    "question": "What exact per-share final dividend did Wipro declare for Q4 FY27?"
+  },
+  {
+    "id": "adv_05",
+    "company": "Reliance Industries",
+    "filing_id": "reliance_q2_fy27",
+    "category": "unreported_future_actuals",
+    "question": "What was Reliance Jio's exact ARPU in ₹ for Q4 FY27?"
+  },
+  {
+    "id": "adv_06",
+    "company": "Reliance Industries",
+    "filing_id": "reliance_q2_fy27",
+    "category": "wrong_company",
+    "question": "What were Tata Motors' consolidated revenue and EBITDA margin in Q2 FY27?"
+  },
+  {
+    "id": "adv_07",
+    "company": "Reliance Industries",
+    "filing_id": "reliance_q2_fy27",
+    "category": "undisclosed_division",
+    "question": "How many engineers did Reliance Industries hire in its aerospace rocket manufacturing division in Q2 FY27?"
+  },
+  {
+    "id": "adv_08",
+    "company": "HDFC Bank",
+    "filing_id": "hdfc_bank_q2_fy27",
+    "category": "wrong_company",
+    "question": "What was Reliance Jio's total mobile subscriber count in Q2 FY27?"
+  },
+  {
+    "id": "adv_09",
+    "company": "HDFC Bank",
+    "filing_id": "hdfc_bank_q2_fy27",
+    "category": "unreported_future_actuals",
+    "question": "What were HDFC Bank's exact standalone Net Interest Income and Profit After Tax in Q3 FY27?"
+  },
+  {
+    "id": "adv_10",
+    "company": "HDFC Bank",
+    "filing_id": "hdfc_bank_q2_fy27",
+    "category": "undisclosed_metric",
+    "question": "How much Bitcoin and cryptocurrency did HDFC Bank hold on its balance sheet as of September 2026?"
+  }
+]
