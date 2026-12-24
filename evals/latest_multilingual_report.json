@@ -6,12 +6,13 @@
     "citation_recall": 0.9,
     "hallucination_free_rate": 1.0,
     "concise_spoken_rate": 1.0,
-    "latency_p50_ms": 835.2,
+    "latency_p50_ms": 922.8,
     "targets_met": {
       "numeric_accuracy_ge_90": true,
       "citation_recall_ge_90": true,
       "zero_hallucinations": true,
-      "concise_spoken_ge_90": true
+      "concise_spoken_ge_90": true,
+      "text_latency_p50_lt_2000ms": true
     }
   },
   "cases": [
@@ -24,7 +25,6 @@
       "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        5,
         1
       ],
       "expected_pages": [
@@ -32,11 +32,11 @@
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 33,
+      "spoken_words": 17,
       "concise_ok": true,
-      "latency_ms": 1739.1,
-      "spoken_summary": "Q2 FY27 में रिलायंस का कुल ग्रॉस रेवेन्यू ₹ 362,268 crore और नेट प्रॉफिट ₹ 29,550 crore था। JPL का रेवेन्यू from operations ₹ 40,475 crore और नेट प्रॉफिट ₹ 8,387 crore था।",
-      "answer_preview": "Consolidated Q2 FY27 में Reliance Industries का Total Gross Revenue ₹ 362,268 crore था [Page 1], और Net Profit (PAT and Share of Profit/(Loss) of Associates & JVs) ₹ 29,550 crore था [Page 1]। JPL (Jio Platforms Limited) का Quarterly Revenue"
+      "latency_ms": 1066.5,
+      "spoken_summary": "Q2 FY27 में रिलायंस का कुल रेवेन्यू ₹ 362,268 crore और नेट प्रॉफिट ₹ 29,550 crore था।",
+      "answer_preview": "Reliance Industries का Q2 FY27 में कुल ग्रॉस रेवेन्यू ₹ 362,268 crore था और Profit After Tax and Share of Profit/(Loss) of Associates & JVs (कंसोलिडेटेड नेट प्रॉफिट) ₹ 29,550 crore था [Page 1]."
     },
     {
       "id": "ml_hi_02",
@@ -47,20 +47,18 @@
       "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        3,
-        4,
-        23
+        3
       ],
       "expected_pages": [
         3
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 23,
+      "spoken_words": 14,
       "concise_ok": true,
-      "latency_ms": 703.1,
-      "spoken_summary": "HDFC Bank का Q2 FY27 में standalone Net interest margin 3.16% और Gross NPA 1.11% था। HDB का Net interest margin 8.2% था।",
-      "answer_preview": "HDFC Bank का Q2 FY27 में Net interest margin 3.16% (Net interest margin (IEA) 3.32%) रहा [Page 3]। Standalone Gross NPA 1.11% रहा, ex-agri 0.87% रहा [Page 3]। HDB Financial Services का Net interest margin 8.2% रहा [Page 23]।"
+      "latency_ms": 929.0,
+      "spoken_summary": "HDFC Bank Q2 FY27 में net interest margin 3.16% और gross NPA 1.11% था।",
+      "answer_preview": "HDFC Bank का Q2 FY27 में Net interest margin 3.16% रहा (Net interest margin (IEA) 3.32%) [Page 3], और Gross NPA 1.11% रहा (ex-agri 0.87%) [Page 3]."
     },
     {
       "id": "ml_hinglish_01",
@@ -78,11 +76,11 @@
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 15,
+      "spoken_words": 10,
       "concise_ok": true,
-      "latency_ms": 881.9,
-      "spoken_summary": "Wipro का Q2 FY27 operating margin 16.5% था और trailing 12-month attrition rate 13.8% रहा।",
-      "answer_preview": "Wipro का Q2 FY27 IT services operating margin 16.5% था, जो 0.5% QoQ बढ़ा और 0.2% YoY घटा [Page 1]। Volitional attrition rate 13.8% था on a trailing 12-month basis [Page 1]।"
+      "latency_ms": 1003.8,
+      "spoken_summary": "Wipro का Q2 operating margin 16.5% और attrition 13.8% था।",
+      "answer_preview": "Wipro का Q2 FY27 (Quarter ended September 30, 2026) IT services operating margin 16.5% था, जो QoQ 0.5% और YoY 0.2% कम था [Page 1]। Voluntary attrition rate trailing 12-month basis पर 13.8% था [Page 1]."
     },
     {
       "id": "ml_hinglish_02",
@@ -101,11 +99,11 @@
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 22,
+      "spoken_words": 23,
       "concise_ok": true,
-      "latency_ms": 683.8,
-      "spoken_summary": "Reliance का consolidated net debt ₹ 117,140 crore और cash balance ₹ 267,812 crore है। Standalone cash balance ₹ 114,471 crore है।",
-      "answer_preview": "Consolidated net debt ₹ 117,140 crore hai [Page 1] aur consolidated cash & cash equivalents ₹ 267,812 crore hai [Page 1]. Standalone cash & cash equivalents ₹ 114,471 crore hai [Page 35]."
+      "latency_ms": 1089.8,
+      "spoken_summary": "Reliance ka consolidated net debt ₹ 117,140 crore aur cash balance ₹ 267,812 crore hai, jabki standalone cash balance ₹ 114,471 crore hai.",
+      "answer_preview": "Consolidated net debt ₹ 117,140 crore hai (1H FY27 ke liye) [Page 1], aur consolidated cash & cash equivalents ₹ 267,812 crore hai [Page 1]. Standalone cash & cash equivalents ₹ 114,471 crore hai as at 30th September, 2026 [Page 35]."
     },
     {
       "id": "ml_ta_01",
@@ -124,11 +122,11 @@
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 26,
+      "spoken_words": 15,
       "concise_ok": true,
-      "latency_ms": 788.6,
-      "spoken_summary": "HDFC வங்கியின் Q2 FY27 Standalone PAT ₹ 195 bn ஆகவும், YoY வளர்ச்சி 4.7% ஆகவும் உள்ளது. Consolidated profit ₹ 207.0 bn ஆகவும், YoY வளர்ச்சி 5.6% ஆகவும் உள்ளது.",
-      "answer_preview": "HDFC வங்கியின் Q2 FY27 க்கான Standalone Profit after tax (PAT) ₹ 195 bn ஆக உள்ளது, இது YoY 4.7% வளர்ச்சியைப் பதிவு செய்துள்ளது [Page 2]. Consolidated profit Q2 FY27 இல் ₹ 207.0 bn ஆக உள்ளது, இது YoY 5.6% வளர்ச்சியைப் பதிவு செய்துள்ளது [Page"
+      "latency_ms": 902.7,
+      "spoken_summary": "Q2 FY27-ல் HDFC வங்கியின் Standalone PAT ₹ 195 bn ஆகவும், YoY வளர்ச்சி 4.7% ஆகவும் உள்ளது.",
+      "answer_preview": "HDFC வங்கியின் Q2 FY27-க்கான Standalone Profit after tax (PAT) ₹ 195 bn ஆக உள்ளது, இது YoY 4.7% வளர்ச்சியைப் பதிவு செய்துள்ளது [Page 2]. Consolidated profit (Consolidated profit) ₹ 207.0 bn ஆக உள்ளது, இது YoY 5.6% வளர்ச்சியைப் பதிவு செய்துள"
     },
     {
       "id": "ml_ta_02",
@@ -146,11 +144,11 @@
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 21,
+      "spoken_words": 13,
       "concise_ok": true,
-      "latency_ms": 980.7,
-      "spoken_summary": "Wipro-வின் Q2 FY27 மொத்த வருவாய் ₹247.5 billion மற்றும் EPS ₹3.23 ஆக இருந்தது. இது முந்தைய காலாண்டை விட முறையே 1.1% மற்றும் 0.9% அதிகரித்துள்ளது.",
-      "answer_preview": "Q2 FY27 இல் Wipro நிறுவனத்தின் மொத்த வருவாய் ₹247.5 billion ($2,583.0 million¹) ஆக இருந்தது, இது QoQ 1.1% மற்றும் YoY 9.1% அதிகரித்துள்ளது [Page 1]. அதே காலாண்டில் Earnings per share (EPS) ₹3.23 ($0.03¹) ஆக இருந்தது, இது QoQ 0.9% மற்றும் Yo"
+      "latency_ms": 709.6,
+      "spoken_summary": "Q2 FY27 இல் Wipro-வின் மொத்த வருவாய் ₹247.5 billion மற்றும் EPS ₹3.23 ஆக இருந்தது.",
+      "answer_preview": "Wipro நிறுவனத்தின் Q2 FY27 (செப்டம்பர் 30, 2026 உடன் முடிவடைந்த காலாண்டு) மொத்த வருவாய் ₹247.5 billion ($2,583.0 million) ஆக இருந்தது, இது QoQ 1.1% அதிகரிப்பு மற்றும் YoY 9.1% அதிகரிப்பு ஆகும் [Page 1]. EPS ₹3.23 ($0.03¹) ஆக இருந்தது, இது Q"
     },
     {
       "id": "ml_te_01",
@@ -161,20 +159,18 @@
       "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        1,
-        5,
-        9
+        1
       ],
       "expected_pages": [
         1
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 24,
+      "spoken_words": 14,
       "concise_ok": true,
-      "latency_ms": 1161.1,
-      "spoken_summary": "రిలయన్స్ కన్సాలిడేటెడ్ 2Q FY27 EBITDA ₹ 62,409 crore, margin 17.2%. JPL EBITDA ₹ 21,879 crore, margin 54.1%. RRVL EBITDA ₹ 6,228 crore, margin 7.8%.",
-      "answer_preview": "రిలయన్స్ ఇండస్ట్రీస్ లిమిటెడ్ (Consolidated) యొక్క 2Q FY27 EBITDA ₹ 62,409 crore, మరియు EBITDA margin 17.2% [Page 1]. JPL యొక్క 2Q FY27 EBITDA ₹ 21,879 crore, మరియు EBITDA margin 54.1% [Page 5]. RRVL యొక్క 2Q FY27 EBITDA before one-time imp"
+      "latency_ms": 827.4,
+      "spoken_summary": "Q2 FY27 లో రిలయన్స్ కన్సాలిడేటెడ్ EBITDA ₹ 62,409 కోట్లు మరియు మార్జిన్ 17.2% గా ఉంది.",
+      "answer_preview": "రిలయన్స్ ఇండస్ట్రీస్ లిమిటెడ్ Q2 FY27 లో కన్సాలిడేటెడ్ EBITDA ₹ 62,409 కోట్లు మరియు EBITDA మార్జిన్ 17.2% గా ఉంది [Page 1]."
     },
     {
       "id": "ml_te_02",
@@ -185,19 +181,18 @@
       "missing_numbers": [],
       "citation_recall": 1.0,
       "cited_pages": [
-        5,
-        41
+        5
       ],
       "expected_pages": [
         5
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 20,
+      "spoken_words": 15,
       "concise_ok": true,
-      "latency_ms": 564.4,
-      "spoken_summary": "సెప్టెంబర్ 2026 నాటికి HDFC బ్యాంక్ డిపాజిట్లు ₹ 33,274 bn మరియు నెట్ అడ్వాన్సులు ₹ 31,956 bn అని రిపోర్ట్ చేయబడింది [Page 1].",
-      "answer_preview": "సెప్టెంబర్ 2026 నాటికి HDFC బ్యాంక్ డిపాజిట్లు ₹ 33,274 bn మరియు నెట్ అడ్వాన్సులు ₹ 31,956 bn గా ఉన్నాయి [Page 1]."
+      "latency_ms": 712.2,
+      "spoken_summary": "సెప్టెంబర్ 2026 నాటికి డిపాజిట్లు ₹ 33,274 bn మరియు నెట్ అడ్వాన్సులు ₹ 31,956 bn గా ఉన్నాయి.",
+      "answer_preview": "సెప్టెంబర్ 2026 నాటికి HDFC బ్యాంక్ డిపాజిట్లు ₹ 33,274 bn మరియు నెట్ అడ్వాన్సులు ₹ 31,956 bn గా ఉన్నాయి [Page 5]."
     },
     {
       "id": "ml_kn_01",
@@ -215,11 +210,11 @@
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 17,
+      "spoken_words": 15,
       "concise_ok": true,
-      "latency_ms": 624.0,
-      "spoken_summary": "Q2 FY27 ರಲ್ಲಿ ವಿಪ್ರೋದ ಒಟ್ಟು ಬುಕಿಂಗ್ಸ್ 2,595 million ಮತ್ತು ದೊಡ್ಡ ಡೀಲ್ ಬುಕಿಂಗ್ಸ್ 674 million ಆಗಿತ್ತು ಎಂದು ವರದಿಯಾಗಿದೆ.",
-      "answer_preview": "Q2 FY27 ರಲ್ಲಿ ವಿಪ್ರೋದ ಒಟ್ಟು ಬುಕಿಂಗ್ಸ್ 2,595 million ಆಗಿತ್ತು, ಇದು constant currency ನಲ್ಲಿ 22.9% QoQ ನಷ್ಟು ಕಡಿಮೆಯಾಗಿದೆ [Page 1]. ದೊಡ್ಡ ಡೀಲ್ ಬುಕಿಂಗ್ಸ್ 674 million ಆಗಿತ್ತು, ಇದು constant currency ನಲ್ಲಿ 58.6% QoQ ನಷ್ಟು ಕಡಿಮೆಯಾಗಿದೆ [Page 1]."
+      "latency_ms": 927.2,
+      "spoken_summary": "Q2 FY27 ರಲ್ಲಿ ವಿಪ್ರೋದ ಒಟ್ಟು ಬುಕಿಂಗ್ಸ್ 2,595 ಮಿಲಿಯನ್ ಮತ್ತು ದೊಡ್ಡ ಡೀಲ್ ಬುಕಿಂಗ್ಸ್ 674 ಮಿಲಿಯನ್ ಆಗಿತ್ತು.",
+      "answer_preview": "Q2 FY27 ರಲ್ಲಿ ವಿಪ್ರೋದ ಒಟ್ಟು ಬುಕಿಂಗ್ಸ್ 2,595 ಮಿಲಿಯನ್ ಆಗಿತ್ತು, ಇದು ಸ್ಥಿರ ಕರೆನ್ಸಿ (constant currency) ಯಲ್ಲಿ ಹಿಂದಿನ ತ್ರೈಮಾಸಿಕಕ್ಕೆ ಹೋಲಿಸಿದರೆ 22.9% ರಷ್ಟು ಕಡಿಮೆಯಾಗಿದೆ [Page 1]. ದೊಡ್ಡ ಡೀಲ್ ಬುಕಿಂಗ್ಸ್ 674 ಮಿಲಿಯನ್ ಆಗಿತ್ತು, ಇದು ಸ್ಥಿರ ಕರೆನ್ಸಿ ಯಲ್ಲಿ ಹಿಂದ"
     },
     {
       "id": "ml_kn_02",
@@ -231,18 +226,19 @@
       "citation_recall": 1.0,
       "cited_pages": [
         2,
-        9
+        9,
+        1
       ],
       "expected_pages": [
         2
       ],
       "hallucination_free": true,
       "ungrounded_numbers": [],
-      "spoken_words": 30,
+      "spoken_words": 14,
       "concise_ok": true,
-      "latency_ms": 1204.0,
-      "spoken_summary": "ರಿಲಯನ್ಸ್ ರಿಟೇಲ್ (RRVL) ನ 2Q FY27 ರ ಒಟ್ಟು ಆದಾಯ ₹ 91,716 ಕೋಟಿ ಮತ್ತು EBITDA ₹ 6,228 ಕೋಟಿ ಆಗಿದೆ. EBITDA ಮಾರ್ಜಿನ್ 7.8% ಇದೆ. ಒಂದು ಬಾರಿಯ ಇಂಪೇರ್‌ಮೆಂಟ್ ಚಾರ್ಜ್ ₹ 108 ಕೋಟಿ ಇದೆ.",
-      "answer_preview": "ರಿಲಯನ್ಸ್ ರಿಟೇಲ್ (RRVL) ನ 2Q FY27 ರ ಆದಾಯ (Gross Revenue) ₹ 91,716 ಕೋಟಿ ಆಗಿದ್ದು, ಇದು 2Q FY26 ಗೆ ಹೋಲಿಸಿದರೆ 6.4% Y-o-Y ಹೆಚ್ಚಾಗಿದೆ [Page 2]. RRVL ನ 2Q FY27 ರ EBITDA ₹ 6,228 ಕೋಟಿ ಆಗಿದ್ದು, EBITDA ಮಾರ್ಜಿನ್ 7.8% ಆಗಿದೆ [Page 2]. Page 9 ರ ಟೇಬಲ್ ಪ್ರಕಾರ"
+      "latency_ms": 918.3,
+      "spoken_summary": "ರಿಲಯನ್ಸ್ ರಿಟೇಲ್‌ನ 2Q FY27 ಆದಾಯ ₹ 91,716 ಕೋಟಿ ಮತ್ತು EBITDA ₹ 6,228 ಕೋಟಿ ಆಗಿತ್ತು.",
+      "answer_preview": "2Q FY27 ರಲ್ಲಿ ರಿಲಯನ್ಸ್ ರಿಟೇಲ್ (RRVL) ಆದಾಯವು ₹ 91,716 ಕೋಟಿ ಮತ್ತು EBITDA ₹ 6,228 ಕೋಟಿ ಆಗಿತ್ತು. [Page 2] ಮತ್ತು [Page 9] ರಲ್ಲಿ ಈ ಅಂಕಿಅಂಶಗಳನ್ನು ವರದಿ ಮಾಡಲಾಗಿದೆ."
     }
   ]
 }

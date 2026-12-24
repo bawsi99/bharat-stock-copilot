@@ -21,6 +21,12 @@ FINANCIAL_TERMS = {
     "consolidated", "balance", "sheet", "assets", "liabilities",
 }
 
+COMPANY_DISPLAY_NAMES: dict[str, str] = {
+    "wipro_q2_fy27": "Wipro",
+    "reliance_q2_fy27": "Reliance Industries",
+    "hdfc_bank_q2_fy27": "HDFC Bank",
+}
+
 # Vernacular (Hindi, Tamil, Telugu, Kannada) financial terms -> English filing tokens for BM25
 VERNACULAR_FIN_SYNONYMS: dict[str, list[str]] = {
     # Hindi (Devanagari)
@@ -75,12 +81,33 @@ VERNACULAR_FIN_SYNONYMS: dict[str, list[str]] = {
     "ರಿಟೇಲ್": ["retail", "rrvl"],
     "ರಿಲಯನ್ಸ್": ["reliance", "industries"],
     "ವಿಪ್ರೋ": ["wipro"],
+    "ಬ್ಯಾంಕ್": ["bank"],
     "ಬ್ಯಾಂಕ್": ["bank"],
 }
 
 NUMBER_RE = re.compile(r"(?<!\w)(?:₹|\$)?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d)\s*%?")
-PAGE_TAG_RE = re.compile(r"\[Page\s+\d+\]", re.IGNORECASE)
+PAGE_TAG_RE = re.compile(r"(?:\[(?:[^\]]*,\s*)?Pages?\s+\d+(?:\s*(?:,|&|and|-)\s*(?:Pages?\s+)?\d+)*\]|\bPages?\s+\d+(?:\s*(?:,|&|and|-)\s*\d+)*)", re.IGNORECASE)
 FENCE_PREFIX = chr(96) * 3
+
+ABSTENTION_PATTERNS = [
+    r"not\s+(?:explicitly\s+)?(?:reported|disclosed|mentioned|present|available|provided|found|included)",
+    r"does\s+not\s+(?:report|disclose|mention|contain|include|provide)",
+    r"no\s+(?:information|data|figures?|mention|disclosure|details?)\s+(?:is\s+)?(?:available|reported|found|provided|present|disclosed)",
+    r"cannot\s+(?:be\s+)?(?:answered|determined|verified|found)",
+    r"outside\s+the\s+scope",
+    r"not\s+in\s+the\s+(?:retrieved|provided)?\s*(?:filing|excerpts|document|pages)",
+    r"unable\s+to\s+(?:find|answer|provide)",
+    r"unavailable\s+in\s+the",
+    r"different\s+company",
+    r"belongs\s+to\s+a\s+different",
+]
+ABSTENTION_RE = re.compile("|".join(ABSTENTION_PATTERNS), re.IGNORECASE)
+
+
+def display_company_name(filing_id: str, fallback_title: str | None = None) -> str:
+    if filing_id in COMPANY_DISPLAY_NAMES:
+        return COMPANY_DISPLAY_NAMES[filing_id]
+    return fallback_title or filing_id.replace("_", " ").title()
 
 
 def _tokenize(text: str) -> list[str]:
@@ -125,12 +152,23 @@ def verify_numeric_grounding(answer: str, context_text: str, tol: float = 0.005)
     }
 
 
+def detect_abstention(answer_text: str, explicit_flag: bool | None = None) -> bool:
+    """Detect whether the model cleanly abstained from answering an unanswerable question."""
+    if explicit_flag is True:
+        return True
+    if ABSTENTION_RE.search(answer_text or ""):
+        return True
+    return False
+
+
 @dataclass
 class Citation:
     page: int
     chunk_id: str
     score: float
     snippet: str
+    filing_id: str | None = None
+    company: str | None = None
 
 
 @dataclass
@@ -140,6 +178,42 @@ class AskResponse:
     language_code: str
     answer: str
     spoken_summary: str
+    citations: list[Citation] = field(default_factory=list)
+    grounding: dict[str, Any] = field(default_factory=dict)
+    latency_ms: float = 0.0
+    model: str = "sarvam-105b"
+    abstained: bool = False
+
+
+@dataclass
+class CompareResponse:
+    filing_ids: list[str]
+    question: str
+    language_code: str
+    answer: str
+    spoken_summary: str
+    citations: list[Citation] = field(default_factory=list)
+    citations_by_filing: dict[str, list[int]] = field(default_factory=dict)
+    grounding: dict[str, Any] = field(default_factory=dict)
+    latency_ms: float = 0.0
+    model: str = "sarvam-105b"
+
+
+@dataclass
+class RedFlagItem:
+    title: str
+    severity: str  # "high" | "medium" | "watch"
+    metric: str
+    detail: str
+    page: int
+
+
+@dataclass
+class RedFlagsResponse:
+    filing_id: str
+    language_code: str
+    flags: list[RedFlagItem] = field(default_factory=list)
+    spoken_summary: str = ""
     citations: list[Citation] = field(default_factory=list)
     grounding: dict[str, Any] = field(default_factory=dict)
     latency_ms: float = 0.0
@@ -177,7 +251,7 @@ class FilingIndex:
             bm25_norm = float(bm25_scores[idx]) / max_bm25
             fin_overlap = (len(q_fin & c_tokens) / max(1, len(q_fin))) if q_fin else 0.0
             # Financial highlights, P&L, and abridged balance sheets live in the opening pages
-            early_page_boost = 0.24 if chunk.page <= 5 else (0.08 if chunk.page <= 10 else 0.0)
+            early_page_boost = 0.28 if chunk.page <= 2 else (0.20 if chunk.page <= 5 else (0.08 if chunk.page <= 10 else 0.0))
             has_table_boost = 0.06 if chunk.tables_md else 0.0
             has_numbers = 0.06 if len(extract_numbers(chunk.text)) >= 4 else 0.0
             score = (
@@ -192,11 +266,28 @@ class FilingIndex:
         scored.sort(key=lambda item: item[1], reverse=True)
         return scored[:top_k]
 
+    def get_page_content(self, page_num: int) -> dict[str, Any]:
+        page_chunks = [c for c in self.chunks if c.page == page_num]
+        text = "\n\n".join(c.text for c in page_chunks if c.text).strip()
+        tables_md: list[str] = []
+        for c in page_chunks:
+            tables_md.extend(c.tables_md)
+        return {
+            "filing_id": self.filing.filing_id,
+            "title": display_company_name(self.filing.filing_id, self.filing.title),
+            "page": page_num,
+            "num_pages": self.filing.num_pages,
+            "parser": self.filing.parser,
+            "text": text,
+            "tables_md": tables_md,
+        }
+
 
 def _build_grounding_messages(
     question: str,
     retrieved: list[tuple[DocumentChunk, float]],
     language_code: str,
+    company_name: str = "",
 ) -> list[dict[str, str]]:
     lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", "English (India)")
     context_blocks = []
@@ -207,16 +298,23 @@ def _build_grounding_messages(
         context_blocks.append(block)
     context_str = "\n\n---\n\n".join(context_blocks)
 
+    scope_note = f"These excerpts are ONLY from {company_name}'s filing. " if company_name else ""
     system_prompt = (
         "You are Bharat Stock Co-Pilot, a precise Indian equities analyst.\n"
+        f"{scope_note}\n"
         "STRICT RULES:\n"
         "1. Answer ONLY using facts and numbers explicitly present in the provided filing excerpts.\n"
-        "2. NEVER invent, estimate, or extrapolate any number not present in the context. "
-        "If a figure is missing, explicitly say it is not reported in the retrieved pages.\n"
-        "3. Cite exact page numbers inline like [Page 1] or [Page 4]. When a filing reports both a headline figure (e.g. PAT including associates/JVs) and a subtotal, include both exact figures from the context.\n"
-        f"4. Respond in {lang_label} (keep exact numeric digits and currency units like ₹ crore / ₹ billion / $ million intact).\n"
-        "5. Return valid JSON with keys: "
-        '{"answer": "detailed cited answer", "spoken_summary": "concise natural <=70-word voice summary in the target language", "cited_pages": [1]}.'
+        "2. NEVER invent, estimate, guess, or extrapolate any number not present in the context.\n"
+        "3. ADVERSARIAL / UNANSWERABLE CHECK: If the question asks about a DIFFERENT company not covered in these excerpts, "
+        "a future/unreported quarter's actual results (note: explicit management outlook/guidance IS answerable when present), "
+        "or a metric/fact NOT disclosed in the excerpts (e.g. CEO salary, cryptocurrency holdings, unrelated divisions), "
+        'you MUST abstain: set "abstained": true, explicitly state that the requested information is not reported in the filing excerpts, '
+        "and DO NOT invent or substitute unrelated numbers.\n"
+        '4. When the requested information IS present, set "abstained": false and cite exact page numbers inline like [Page 1] or [Page 4]. '
+        "When the same figure appears on multiple pages, cite the earliest highlights/summary page first. When a filing reports both a headline consolidated figure (e.g. PAT including associates/JVs) and a segment/subtotal figure, always report the headline consolidated figure first.\n"
+        f"5. Respond in {lang_label} (keep exact numeric digits and currency units like ₹ crore / ₹ billion / $ million intact).\n"
+        "6. Return valid JSON with keys: "
+        '{"answer": "detailed cited answer or clear refusal", "spoken_summary": "concise natural <=35-word voice summary in the target language", "cited_pages": [1], "abstained": false}.'
     )
     user_prompt = f"Filing Excerpts:\n{context_str}\n\nInvestor Question: {question}"
     return [
@@ -225,39 +323,97 @@ def _build_grounding_messages(
     ]
 
 
+def _recover_answer_field(raw: str) -> str | None:
+    """Salvage the "answer" string when the model emits duplicated or truncated JSON."""
+    m = re.search(r'"answer"\s*:\s*"', raw)
+    if not m:
+        return None
+    i = m.end()
+    out: list[str] = []
+    while i < len(raw):
+        ch = raw[i]
+        if ch == "\\" and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            out.append({"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(nxt, nxt))
+            i += 2
+            continue
+        if ch == '"':
+            break
+        out.append(ch)
+        i += 1
+    text = "".join(out).strip()
+    return text or None
+
+
 def _parse_llm_json(raw: str) -> dict[str, Any]:
     raw = raw.strip()
     fence_re = re.compile(
-        re.escape(FENCE_PREFIX) + r"(?:json)?\s*(\{.*?\})\s*" + re.escape(FENCE_PREFIX),
+        re.escape(FENCE_PREFIX) + r"(?:json)?\s*(\{.*\})\s*" + re.escape(FENCE_PREFIX),
         re.DOTALL,
     )
     fence = fence_re.search(raw)
     candidate = fence.group(1) if fence else raw
     try:
         parsed = json.loads(candidate)
-        if isinstance(parsed, dict) and "answer" in parsed:
+        if isinstance(parsed, dict):
             return parsed
     except json.JSONDecodeError:
-        pass
+        # Try extracting first JSON object if trailing text exists
+        start = candidate.find("{")
+        end = candidate.rfind("}")
+        if start != -1 and end > start:
+            try:
+                parsed = json.loads(candidate[start : end + 1])
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                pass
     pages = sorted({int(p) for p in re.findall(r"\[Page\s+(\d+)\]", raw)})
+    recovered = _recover_answer_field(raw)
     return {
-        "answer": raw,
+        "answer": recovered or raw,
         "spoken_summary": raw[:320],
         "cited_pages": pages,
+        "abstained": detect_abstention(raw),
     }
+
+
+def _is_offline_unanswerable(question: str, filing_id: str, context_text: str) -> bool:
+    """Lightweight offline detector for obviously out-of-scope / unanswerable questions."""
+    q_lower = question.lower()
+    ctx_lower = context_text.lower()
+    other_entities = ["infosys", "tcs", "tata motors", "bitcoin", "cryptocurrency", "aerospace", "ceo salary", "ceo compensation", "q4 fy27"]
+    if filing_id != "reliance_q2_fy27":
+        other_entities.extend(["jio", "reliance retail", "rrvl"])
+    for entity in other_entities:
+        if entity in q_lower and entity not in ctx_lower:
+            return True
+    if "q3 fy27" in q_lower and "outlook" not in q_lower and "guidance" not in q_lower:
+        if "q3 fy27" not in ctx_lower and "q3fy27" not in ctx_lower:
+            return True
+    return False
 
 
 def _offline_extractive_answer(
     question: str,
     retrieved: list[tuple[DocumentChunk, float]],
+    filing_id: str = "",
 ) -> dict[str, Any]:
     """Deterministic extractive fallback for offline tests / dry-run evals (zero hallucination)."""
+    context_text = "\n".join(c.text + "\n" + "\n".join(c.tables_md) for c, _ in retrieved)
+    if _is_offline_unanswerable(question, filing_id, context_text):
+        return {
+            "answer": "This information is not reported in the provided filing excerpts.",
+            "spoken_summary": "This information is not reported in the provided filing excerpts.",
+            "cited_pages": [],
+            "abstained": True,
+        }
+
     q_tokens = set(_tokenize(question))
     best_spans: list[tuple[float, int, str]] = []
     for chunk, chunk_score in retrieved:
         full_block = chunk.text + ("\n" + "\n".join(chunk.tables_md) if chunk.tables_md else "")
         lines = [ln.strip() for ln in full_block.splitlines() if len(ln.strip()) >= 4]
-        # Score 2-line sliding windows so wrapped sentences / table rows stay intact
         for i, line in enumerate(lines):
             window = line if i + 1 >= len(lines) else f"{line} {lines[i + 1]}"
             l_tokens = set(_tokenize(window))
@@ -283,9 +439,10 @@ def _offline_extractive_answer(
     if not selected:
         top_page = retrieved[0][0].page if retrieved else 1
         return {
-            "answer": f"No matching figures found in retrieved pages [Page {top_page}].",
+            "answer": f"This information is not reported in the retrieved pages [Page {top_page}].",
             "spoken_summary": "This figure was not found in the retrieved pages.",
             "cited_pages": [top_page],
+            "abstained": True,
         }
 
     pages = sorted({p for _, p, _ in selected})
@@ -294,6 +451,7 @@ def _offline_extractive_answer(
         "answer": answer,
         "spoken_summary": selected[0][2],
         "cited_pages": pages,
+        "abstained": False,
     }
 
 
@@ -310,22 +468,30 @@ async def answer_question(
     t0 = time.perf_counter()
     retrieved = index.retrieve(question, top_k=top_k)
     context_text = "\n\n".join(c.text + "\n" + "\n".join(c.tables_md) for c, _ in retrieved)
+    company_name = display_company_name(index.filing.filing_id, index.filing.title)
 
     sarvam = client or SarvamClient()
     model_used = "offline-extractive"
     if sarvam.is_configured:
-        messages = _build_grounding_messages(question, retrieved, language_code)
+        messages = _build_grounding_messages(question, retrieved, language_code, company_name=company_name)
         chat_res = await sarvam.chat_completion(messages)
         parsed = _parse_llm_json(chat_res.content)
         model_used = chat_res.model
     elif offline_fallback:
-        parsed = _offline_extractive_answer(question, retrieved)
+        parsed = _offline_extractive_answer(question, retrieved, filing_id=index.filing.filing_id)
     else:
         raise RuntimeError("SARVAM_API_KEY is required when offline_fallback=False.")
 
     answer_text = str(parsed.get("answer", "")).strip()
     spoken_summary = str(parsed.get("spoken_summary") or answer_text[:300]).strip()
-    cited_pages = parsed.get("cited_pages") or [c.page for c, _ in retrieved[:2]]
+    abstained = detect_abstention(answer_text, parsed.get("abstained"))
+    raw_cited = parsed.get("cited_pages")
+    inline_pages = [int(p) for p in re.findall(r"\[Page\s+(\d+)\]", answer_text)]
+    if abstained and not raw_cited and not inline_pages:
+        cited_pages: list[int] = []
+    else:
+        base_pages = [int(p) for p in (raw_cited or []) if str(p).isdigit()]
+        cited_pages = sorted(set(base_pages + inline_pages)) or [c.page for c, _ in retrieved[:2]]
 
     citations = [
         Citation(
@@ -333,18 +499,24 @@ async def answer_question(
             chunk_id=chunk.chunk_id,
             score=score,
             snippet=chunk.text[:240].replace("\n", " "),
+            filing_id=index.filing.filing_id,
+            company=company_name,
         )
         for chunk, score in retrieved
-        if chunk.page in set(cited_pages) or len(retrieved) <= 2
-    ] or [
-        Citation(
-            page=chunk.page,
-            chunk_id=chunk.chunk_id,
-            score=score,
-            snippet=chunk.text[:240].replace("\n", " "),
-        )
-        for chunk, score in retrieved[:2]
+        if chunk.page in set(cited_pages)
     ]
+    if not citations and not abstained:
+        citations = [
+            Citation(
+                page=chunk.page,
+                chunk_id=chunk.chunk_id,
+                score=score,
+                snippet=chunk.text[:240].replace("\n", " "),
+                filing_id=index.filing.filing_id,
+                company=company_name,
+            )
+            for chunk, score in retrieved[:2]
+        ]
 
     grounding = verify_numeric_grounding(answer_text, context_text)
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
@@ -354,6 +526,299 @@ async def answer_question(
         question=question,
         language_code=language_code,
         answer=answer_text,
+        spoken_summary=spoken_summary,
+        citations=citations,
+        grounding=grounding,
+        latency_ms=latency_ms,
+        model=model_used,
+        abstained=abstained,
+    )
+
+
+async def compare_filings(
+    indices: dict[str, FilingIndex],
+    filing_ids: list[str],
+    question: str,
+    *,
+    language_code: str = "en-IN",
+    top_k_per_filing: int = 4,
+    client: SarvamClient | None = None,
+    offline_fallback: bool = True,
+) -> CompareResponse:
+    """Compare 2-3 filings side-by-side with per-company grounded citations."""
+    t0 = time.perf_counter()
+    lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", "English (India)")
+
+    retrieved_by_filing: dict[str, list[tuple[DocumentChunk, float]]] = {}
+    context_blocks: list[str] = []
+    combined_context_parts: list[str] = []
+
+    for fid in filing_ids:
+        idx = indices[fid]
+        company = display_company_name(fid, idx.filing.title)
+        # Scope query slightly by removing other companies' names so cross-company terms don't skew BM25
+        scoped_q = question
+        for other_fid in filing_ids:
+            if other_fid != fid:
+                other_name = display_company_name(other_fid, indices[other_fid].filing.title)
+                scoped_q = re.sub(re.escape(other_name), "", scoped_q, flags=re.IGNORECASE)
+        hits = idx.retrieve(scoped_q, top_k=top_k_per_filing)
+        # Always ensure headline page 1 is available for cross-company financial comparisons
+        if hits and all(c.page != 1 for c, _ in hits):
+            p1 = next((c for c in idx.chunks if c.page == 1), None)
+            if p1 is not None:
+                hits = list(hits) + [(p1, 0.5)]
+        hits = sorted(hits, key=lambda item: item[0].page)
+        retrieved_by_filing[fid] = hits
+        for chunk, _ in hits:
+            block = f"[{company}, Page {chunk.page}] (filing_id={fid})\n{chunk.text}"
+            if chunk.tables_md:
+                block += "\nTables:\n" + "\n\n".join(chunk.tables_md)
+            context_blocks.append(block)
+            combined_context_parts.append(chunk.text + "\n" + "\n".join(chunk.tables_md))
+
+    combined_context = "\n\n".join(combined_context_parts)
+    sarvam = client or SarvamClient()
+    model_used = "offline-extractive"
+
+    if sarvam.is_configured:
+        system_prompt = (
+            "You are Bharat Stock Co-Pilot, a precise Indian equities analyst comparing multiple Indian corporate filings.\n"
+            "STRICT RULES:\n"
+            "1. Compare ONLY using facts and numbers explicitly present in the provided excerpts.\n"
+            "2. NEVER invent, estimate, calculate derived ratios/differences/percentages, convert currencies, or extrapolate any figure not explicitly printed in the excerpts.\n"
+            "3. Cite every metric inline using exact company and page tags like [Wipro, Page 1], [Reliance Industries, Page 1], or [HDFC Bank, Page 4].\n"
+            "4. Include a clean Markdown comparison table (pipe-separated rows) covering EVERY requested metric for EACH company (do not omit any requested metric or sub-metric like NIM on total assets). Keep original units (\u20b9 crore, \u20b9 billion, %, $ million) intact.\n"
+            "4b. Put exactly ONE headline value per metric per company cell: never list two alternative figures for the same metric in one cell. "
+            "When a company reports both a headline consolidated figure (e.g. PAT including share of associates & JVs) and a subtotal (e.g. PAT before associates), use the headline consolidated figure and name the metric row accordingly (e.g. PAT incl. associates & JVs). "
+            "Use the same metric definition consistently for the value and its YoY growth.\n"
+            "4c. The table must include EVERY company being compared as its own column, in the order the excerpts are provided. "
+            "Only include rows for the metrics explicitly requested in the comparison question; do not add rows for alternative definitions (e.g. PAT before associates) unless asked. "
+            "For banks, use the bank's reported net revenue / total income when gross revenue is requested, and label the row accordingly.\n"
+            "4d. Preserve the direction of every change: if the filing says a figure decreased or declined YoY, write the growth as negative (e.g. -1.9%), never as a positive number. "
+            "Do not put citation tags in the table header row.\n"
+            "Write each currency symbol once per value (e.g. '₹ 484.5 bn', never '₹ 484.5 ₹ bn') and keep the unit printed in the filing.\n"
+            f"5. Respond in {lang_label}.\n"
+            "6. Return valid JSON with keys: "
+            '{"answer": "markdown comparison with [Company, Page X] citations", "spoken_summary": "concise <=70-word voice takeaway", "citations_by_filing": {"filing_id": [1]}}.'
+        )
+        user_prompt = (
+            f"Filing Excerpts:\n{'\n\n---\n\n'.join(context_blocks)}\n\n"
+            f"Comparison Question: {question}"
+        )
+        chat_res = await sarvam.chat_completion(
+            [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            max_tokens=1100,
+        )
+        parsed = _parse_llm_json(chat_res.content)
+        model_used = chat_res.model
+    elif offline_fallback:
+        parts: list[str] = []
+        cite_map: dict[str, list[int]] = {}
+        for fid in filing_ids:
+            company = display_company_name(fid, indices[fid].filing.title)
+            ext = _offline_extractive_answer(question, retrieved_by_filing[fid], filing_id=fid)
+            pages = ext.get("cited_pages") or [c.page for c, _ in retrieved_by_filing[fid][:1]]
+            cite_map[fid] = pages
+            parts.append(f"**{company}**: {ext['answer']} [{company}, Page {pages[0] if pages else 1}]")
+        parsed = {
+            "answer": "\n\n".join(parts),
+            "spoken_summary": f"Side-by-side comparison across {', '.join(display_company_name(f) for f in filing_ids)}.",
+            "citations_by_filing": cite_map,
+        }
+    else:
+        raise RuntimeError("SARVAM_API_KEY is required when offline_fallback=False.")
+
+    answer_text = str(parsed.get("answer", "")).strip()
+    spoken_summary = str(parsed.get("spoken_summary") or answer_text[:300]).strip()
+    raw_cites = parsed.get("citations_by_filing") or {}
+
+    citations: list[Citation] = []
+    citations_by_filing: dict[str, list[int]] = {}
+    for fid in filing_ids:
+        company = display_company_name(fid, indices[fid].filing.title)
+        hits = retrieved_by_filing[fid]
+        pages_from_llm = raw_cites.get(fid) or raw_cites.get(company) or []
+        valid_pages = {int(p) for p in pages_from_llm if str(p).isdigit()}
+        inline_re = re.compile(rf"\[{re.escape(company)},\s*Page\s+(\d+)\]", re.IGNORECASE)
+        for m in inline_re.finditer(answer_text):
+            valid_pages.add(int(m.group(1)))
+        matched = [
+            Citation(
+                page=chunk.page,
+                chunk_id=chunk.chunk_id,
+                score=score,
+                snippet=chunk.text[:220].replace("\n", " "),
+                filing_id=fid,
+                company=company,
+            )
+            for chunk, score in hits
+            if chunk.page in valid_pages
+        ]
+        if not matched and hits:
+            matched = [
+                Citation(
+                    page=chunk.page,
+                    chunk_id=chunk.chunk_id,
+                    score=score,
+                    snippet=chunk.text[:220].replace("\n", " "),
+                    filing_id=fid,
+                    company=company,
+                )
+                for chunk, score in hits[:2]
+            ]
+        citations.extend(matched)
+        citations_by_filing[fid] = sorted({c.page for c in matched})
+
+    grounding = verify_numeric_grounding(answer_text, combined_context)
+    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+    return CompareResponse(
+        filing_ids=filing_ids,
+        question=question,
+        language_code=language_code,
+        answer=answer_text,
+        spoken_summary=spoken_summary,
+        citations=citations,
+        citations_by_filing=citations_by_filing,
+        grounding=grounding,
+        latency_ms=latency_ms,
+        model=model_used,
+    )
+
+
+async def scan_red_flags(
+    index: FilingIndex,
+    *,
+    language_code: str = "en-IN",
+    client: SarvamClient | None = None,
+    offline_fallback: bool = True,
+) -> RedFlagsResponse:
+    """Extract 4-5 concrete, number-backed watch-outs, red flags, and guidance shifts."""
+    t0 = time.perf_counter()
+    company = display_company_name(index.filing.filing_id, index.filing.title)
+    lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", "English (India)")
+
+    risk_query = (
+        "risk watch-out decline contraction margin pressure debt net debt attrition "
+        "NPA provisions guidance outlook slowdown YoY QoQ"
+    )
+    retrieved = index.retrieve(risk_query, top_k=6)
+    seen_ids = {c.chunk_id for c, _ in retrieved}
+    # Ensure opening highlight pages are represented
+    for chunk in index.chunks:
+        if chunk.page <= 4 and chunk.chunk_id not in seen_ids and len(retrieved) < 7:
+            retrieved.append((chunk, 0.5))
+            seen_ids.add(chunk.chunk_id)
+
+    context_blocks = []
+    for chunk, _ in retrieved:
+        block = f"[Page {chunk.page}]\n{chunk.text}"
+        if chunk.tables_md:
+            block += "\nTables:\n" + "\n\n".join(chunk.tables_md)
+        context_blocks.append(block)
+    context_text = "\n\n".join(c.text + "\n" + "\n".join(c.tables_md) for c, _ in retrieved)
+
+    sarvam = client or SarvamClient()
+    model_used = "offline-extractive"
+
+    if sarvam.is_configured:
+        system_prompt = (
+            f"You are Bharat Stock Co-Pilot, a sharp institutional equity analyst scanning {company}'s filing for investor watch-outs.\n"
+            "STRICT RULES:\n"
+            "1. Extract 4 to 5 concrete, number-backed watch-outs, red flags, margin/growth decelerations, debt/asset-quality points, or guidance shifts.\n"
+            "2. EVERY number and fact MUST come directly from the provided excerpts. NEVER invent or estimate figures.\n"
+            "3. Assign each item a severity: 'high', 'medium', or 'watch', an exact integer 'page', a concise 'metric' callout (e.g. '₹117,140 Cr Net Debt' or '13.8% Attrition'), and a grounded 'detail' with [Page X].\n"
+            f"4. Write titles, details, and spoken_summary in {lang_label} (keep numeric digits and currency units intact).\n"
+            "5. Return valid JSON with keys: "
+            '{"flags": [{"title": "...", "severity": "high|medium|watch", "metric": "...", "detail": "... [Page 1]", "page": 1}], "spoken_summary": "<=65-word voice summary in target language"}.'
+        )
+        user_prompt = f"Filing Excerpts:\n{'\n\n---\n\n'.join(context_blocks)}\n\nExtract 4-5 grounded investor red flags / watch-outs."
+        chat_res = await sarvam.chat_completion(
+            [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            max_tokens=1100,
+        )
+        parsed = _parse_llm_json(chat_res.content)
+        model_used = chat_res.model
+    elif offline_fallback:
+        flags_raw: list[dict[str, Any]] = []
+        severities = ["high", "medium", "medium", "watch"]
+        for i, (chunk, _) in enumerate(retrieved[:4]):
+            lines = [ln.strip() for ln in chunk.text.splitlines() if len(ln.strip()) >= 20 and extract_numbers(ln)]
+            snippet = lines[0] if lines else chunk.text[:160].replace("\n", " ")
+            nums = extract_numbers(snippet)
+            metric_str = str(nums[0]) if nums else f"Page {chunk.page}"
+            flags_raw.append(
+                {
+                    "title": f"{company} Key Watch-Out #{i + 1}",
+                    "severity": severities[i % len(severities)],
+                    "metric": metric_str,
+                    "detail": f"{snippet} [Page {chunk.page}]",
+                    "page": chunk.page,
+                }
+            )
+        parsed = {
+            "flags": flags_raw,
+            "spoken_summary": f"Identified {len(flags_raw)} key watch-outs in {company}'s filing.",
+        }
+    else:
+        raise RuntimeError("SARVAM_API_KEY is required when offline_fallback=False.")
+
+    raw_flags = parsed.get("flags") or []
+    flags: list[RedFlagItem] = []
+    valid_pages = {c.page for c, _ in retrieved}
+    default_page = retrieved[0][0].page if retrieved else 1
+    for item in raw_flags[:5]:
+        if not isinstance(item, dict):
+            continue
+        sev = str(item.get("severity", "watch")).lower().strip()
+        if sev not in {"high", "medium", "watch"}:
+            sev = "watch"
+        try:
+            pg = int(item.get("page", default_page))
+        except (TypeError, ValueError):
+            pg = default_page
+        if pg not in valid_pages and valid_pages:
+            pg = default_page
+        flags.append(
+            RedFlagItem(
+                title=str(item.get("title", "Watch-out")).strip(),
+                severity=sev,
+                metric=str(item.get("metric", "")).strip(),
+                detail=str(item.get("detail", "")).strip(),
+                page=pg,
+            )
+        )
+
+    spoken_summary = str(parsed.get("spoken_summary") or f"Found {len(flags)} investor watch-outs for {company}.").strip()
+    cited_pages = {f.page for f in flags}
+    citations = [
+        Citation(
+            page=chunk.page,
+            chunk_id=chunk.chunk_id,
+            score=score,
+            snippet=chunk.text[:220].replace("\n", " "),
+            filing_id=index.filing.filing_id,
+            company=company,
+        )
+        for chunk, score in retrieved
+        if chunk.page in cited_pages
+    ]
+
+    combined_flag_text = "\n".join(f"{f.title} {f.metric} {f.detail}" for f in flags)
+    grounding = verify_numeric_grounding(combined_flag_text, context_text)
+    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+    return RedFlagsResponse(
+        filing_id=index.filing.filing_id,
+        language_code=language_code,
+        flags=flags,
         spoken_summary=spoken_summary,
         citations=citations,
         grounding=grounding,

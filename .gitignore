@@ -9,9 +9,13 @@ __pycache__/
 .env.*
 !.env.example
 
-# Generated caches & temporary audio
+# Generated caches, rendered page images & temporary audio
 data/cache/
 data/index_cache/
+data/page_images/
 *.wav
 *.mp3
 .DS_Store
+
+# Local UI screenshots (never committed)
+ui_previews/
