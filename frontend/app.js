@@ -1373,6 +1373,44 @@
     }
   }
 
+  async function runCoworkMemo() {
+    const fid = state.activeFilingId;
+    if (!fid) return;
+    const btn = $("coworkMemoBtn");
+    const out = $("flagsOutput");
+    if (btn) btn.disabled = true;
+    const box = document.createElement("div");
+    box.className = "msg-card cowork-card";
+    box.innerHTML = '<div class="msg-meta"><span>Deep Research Memo · Sarvam Cowork</span></div><div class="msg-body"><span class="spinner"></span> Building a multi-angle pre-buy memo (thesis, financial highlights, bull/bear risks, and next-quarter watchpoints)…</div>';
+    if (out.querySelector(".empty-state")) out.innerHTML = "";
+    out.querySelectorAll(".cowork-card").forEach((el) => el.remove());
+    out.prepend(box);
+    try {
+      const res = await fetch("/api/cowork-memo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filing_id: fid, language_code: state.language || "en-IN" }),
+      });
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        throw new Error(typeof e.detail === "string" ? e.detail : "HTTP " + res.status);
+      }
+      const data = await res.json();
+      const offline = String(data.agent_id || "").includes("offline");
+      const metaRight = escapeHtml(data.company || "") + (offline ? " · offline preview" : "") + (typeof data.latency_ms === "number" && data.latency_ms > 0 ? " · " + fmtSecs(data.latency_ms) : "");
+      box.innerHTML =
+        '<div class="msg-meta"><span>Deep Research Memo · Sarvam Cowork</span><span class="mono">' + metaRight + "</span></div>" +
+        '<div class="msg-body">' + renderRichMarkdown(data.memo_markdown || "", fid) + "</div>" +
+        prismPageChips(fid, data.cited_pages) +
+        '<p class="prism-note">Structured pre-buy research memo grounded in the active filing, not investment advice. Click any page citation to inspect the original PDF.</p>';
+      updateTelemetry({ actionLabel: "Deep Research Memo · " + Math.round(data.latency_ms || 0) + " ms" });
+    } catch (err) {
+      box.innerHTML = '<div class="msg-meta"><span>Deep Research Memo · Sarvam Cowork</span></div><div class="msg-body" style="color:var(--tone-watch)">The research memo is unavailable right now. ' + escapeHtml(err.message) + " You can still run the audit scan or pre-buy check.</div>";
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function dubTargetFor(sourceLang) {
     const sel = $("dubTargetSelect");
     if (sel && sel.value && sel.value !== sourceLang) return sel.value;

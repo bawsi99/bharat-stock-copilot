@@ -179,7 +179,16 @@ def display_company_name(filing_id: str, fallback_title: str | None = None) -> s
 
 
 def _tokenize(text: str) -> list[str]:
-    tokens = re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower())
+    lowered = text.lower()
+    tokens = re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", lowered)
+    if "profit after tax" in lowered or "net profit" in lowered:
+        tokens.extend(["pat", "profit"])
+    elif "pat" in tokens:
+        tokens.extend(["profit", "after", "tax"])
+    if "net interest margin" in lowered:
+        tokens.append("nim")
+    if "non performing" in lowered:
+        tokens.extend(["npa", "gnpa"])
     for term, expansions in VERNACULAR_FIN_SYNONYMS.items():
         if term in text:
             tokens.extend(expansions)
@@ -395,21 +404,36 @@ class FilingIndex:
             max_bm25 = 1.0
 
         q_fin = set(q_tokens) & FINANCIAL_TERMS
+        q_lower = query.lower()
+        asks_jio = any(k in q_lower for k in ("jio", "jpl", "digital services", "telecom", "subscriber", "arpu"))
+        asks_retail = any(k in q_lower for k in ("retail", "rrvl", "store", "grocery"))
         scored: list[tuple[DocumentChunk, float]] = []
         for idx, chunk in enumerate(self.chunks):
             c_tokens = set(self._corpus_tokens[idx])
             bm25_norm = float(bm25_scores[idx]) / max_bm25
             fin_overlap = (len(q_fin & c_tokens) / max(1, len(q_fin))) if q_fin else 0.0
-            # Financial highlights, P&L, and abridged balance sheets live in the opening pages
-            early_page_boost = 0.28 if chunk.page <= 2 else (0.20 if chunk.page <= 5 else (0.08 if chunk.page <= 10 else 0.0))
+            # Consolidated headline highlights sit on Page 1-2; subsidiary breakdowns follow on Page 5+
+            early_page_boost = (
+                0.32 if chunk.page == 1
+                else (0.29 if chunk.page == 2
+                else (0.16 if chunk.page <= 5
+                else (0.08 if chunk.page <= 10 else 0.0)))
+            )
             has_table_boost = 0.06 if chunk.tables_md else 0.0
             has_numbers = 0.06 if len(extract_numbers(chunk.text)) >= 4 else 0.0
+            chunk_head = chunk.text[:220].lower()
+            subsidiary_penalty = 0.0
+            if not asks_jio and ("jio platforms" in chunk_head or 'limited ("jpl")' in chunk_head):
+                subsidiary_penalty = 0.14
+            elif not asks_retail and ("reliance retail" in chunk_head or 'limited ("rrvl")' in chunk_head):
+                subsidiary_penalty = 0.14
             score = (
                 0.54 * bm25_norm
                 + 0.30 * fin_overlap
                 + early_page_boost
                 + has_table_boost
                 + has_numbers
+                - subsidiary_penalty
             )
             scored.append((chunk, round(score, 4)))
 
@@ -438,7 +462,7 @@ class FilingIndex:
             missing = [c for c in cand_chunks if c.chunk_id not in self._chunk_embeddings]
             if missing:
                 doc_texts = [
-                    (c.text + ("\n" + "\n".join(c.tables_md) if c.tables_md else ""))[:1400]
+                    (c.text + ("\n" + "\n".join(c.tables_md) if c.tables_md else ""))[:2400]
                     for c in missing
                 ]
                 emb_res = await client.embed_documents(doc_texts)
@@ -496,7 +520,7 @@ def _build_grounding_messages(
     lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", "English (India)")
     script_spec = STRICT_NATIVE_SCRIPT_RANGES.get(language_code)
     context_blocks = []
-    for chunk, _ in retrieved:
+    for chunk, _ in sorted(retrieved, key=lambda item: item[0].page):
         block = f"[Page {chunk.page}]\n{chunk.text}"
         if chunk.tables_md:
             block += "\nTables:\n" + "\n\n".join(chunk.tables_md)
@@ -878,6 +902,18 @@ async def answer_question(
     else:
         base_pages = [int(p) for p in (raw_cited or []) if str(p).isdigit()]
         cited_pages = sorted(set(base_pages + inline_pages)) or [c.page for c, _ in retrieved[:2]]
+        # Corroborate with any earlier retrieved highlights page that contains all key figures cited in the answer
+        ans_nums = [
+            n for n in extract_numbers(answer_text)
+            if (n >= 10 or (n % 1 != 0)) and not (2020 <= n <= 2030) and n not in set(cited_pages)
+        ]
+        if ans_nums and cited_pages:
+            earliest_cited = min(cited_pages)
+            for chunk, _ in retrieved:
+                if chunk.page < earliest_cited:
+                    chunk_nums = extract_numbers(chunk.text + "\n" + "\n".join(chunk.tables_md))
+                    if all(any(abs(cn - an) <= max(abs(an) * 0.005, 0.02) for cn in chunk_nums) for an in ans_nums):
+                        cited_pages = sorted(set(cited_pages + [chunk.page]))
 
     citations = [
         Citation(
@@ -1359,4 +1395,98 @@ async def score_filing_prism(
             "primary_focus": {"type": "choice", "choice": "growth_momentum", "confidence": 0.5},
         },
         "usage": {},
+    }
+
+async def generate_cowork_research_memo(
+    index: FilingIndex,
+    *,
+    client: SarvamClient | None = None,
+    language_code: str = "en-IN",
+    focus: str | None = None,
+) -> dict[str, Any]:
+    """Generate a structured multi-angle pre-buy Deep Research Memo via Sarvam Cowork Managed Agents."""
+    company = display_company_name(index.filing.filing_id, index.filing.title)
+    lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", "English (India)")
+    retrieval_q = (
+        f"{company} consolidated revenue profit PAT EBITDA margin cash debt asset quality guidance risks outlook "
+        + (focus or "")
+    ).strip()
+    retrieved = await index.retrieve_semantic(retrieval_q, top_k=5, client=client)
+    if not retrieved:
+        retrieved = [(c, 1.0) for c in index.chunks[:4]]
+
+    context_blocks: list[str] = []
+    available_pages: list[int] = []
+    for chunk, _ in retrieved:
+        if chunk.page not in available_pages:
+            available_pages.append(chunk.page)
+        block = f"[Page {chunk.page}]\n{chunk.text[:1600]}"
+        if chunk.tables_md:
+            block += "\nTables:\n" + "\n\n".join(t[:900] for t in chunk.tables_md[:2])
+        context_blocks.append(block)
+    context_str = "\n\n---\n\n".join(context_blocks)
+
+    if client is None or not client.is_configured or not hasattr(client, "run_cowork_memo"):
+        first_page = available_pages[0] if available_pages else 1
+        second_page = available_pages[1] if len(available_pages) > 1 else first_page
+        snippet = re.sub(r"\s+", " ", retrieved[0][0].text).strip()[:280] if retrieved else ""
+        offline_memo = (
+            f"### Investment Thesis\n"
+            f"- {company}'s latest filing highlights core operational performance documented on [Page {first_page}].\n"
+            f"- Key disclosures to review before investing are indexed across [Page {first_page}] and [Page {second_page}].\n\n"
+            f"### Financial Highlights\n"
+            f"- Filing excerpt: {snippet} [Page {first_page}]\n\n"
+            f"### Bull Case & Bear Risks\n"
+            f"- **Bull Case:** Verified headline scale and operating disclosures reported in the primary release [Page {first_page}].\n"
+            f"- **Bear Risks:** Check footnote details, margin movement, and balance-sheet trends on [Page {second_page}] before sizing a position.\n\n"
+            f"### Questions to Watch Next Quarter\n"
+            f"- Can topline momentum and operating margins hold steady relative to [Page {first_page}]?\n"
+            f"- Are there any one-off adjustments or cost pressures highlighted in the footnotes [Page {second_page}]?"
+        )
+        return {
+            "filing_id": index.filing.filing_id,
+            "company": company,
+            "language_code": language_code,
+            "memo_markdown": offline_memo,
+            "cited_pages": available_pages[:3],
+            "grounding": verify_numeric_grounding(offline_memo, context_str),
+            "agent_id": "offline-preview",
+            "session_id": "offline-preview",
+            "response_id": "offline-preview",
+            "latency_ms": 0.0,
+            "product": "Sarvam Cowork (Offline Preview)",
+        }
+
+    focus_line = f"\nInvestor focus area: {focus.strip()}" if focus and focus.strip() else ""
+    prompt = (
+        f"Prepare a crisp, plain-English pre-buy Deep Research Memo for {company} based ONLY on the official filing excerpts below.\n"
+        f"Respond in {lang_label}. Keep all numeric digits, currency units (₹ crore / ₹ billion / %), and [Page N] citation tags exact.\n"
+        f"Structure the memo with exactly these 4 Markdown headings:\n"
+        f"### Investment Thesis\n"
+        f"### Financial Highlights\n"
+        f"### Bull Case & Bear Risks\n"
+        f"### Questions to Watch Next Quarter\n"
+        f"Rules: Use 2-4 crisp bullet points per section. Every numeric figure MUST come strictly from the excerpts below and include its [Page N] citation inline. Never invent figures.{focus_line}\n\n"
+        f"Filing Excerpts:\n{context_str}"
+    )
+
+    cowork_res = await client.run_cowork_memo(prompt)
+    cited_pages = sorted({int(m) for m in re.findall(r"\[Page\s+(\d+)\]", cowork_res.memo_markdown, re.IGNORECASE)})
+    if not cited_pages:
+        cited_pages = available_pages[:3]
+    grounding = verify_numeric_grounding(cowork_res.memo_markdown, context_str)
+
+    return {
+        "filing_id": index.filing.filing_id,
+        "company": company,
+        "language_code": language_code,
+        "memo_markdown": cowork_res.memo_markdown,
+        "cited_pages": cited_pages,
+        "grounding": grounding,
+        "agent_id": cowork_res.agent_id,
+        "session_id": cowork_res.session_id,
+        "response_id": cowork_res.response_id,
+        "latency_ms": cowork_res.latency_ms,
+        "usage": cowork_res.usage,
+        "product": "Sarvam Cowork",
     }

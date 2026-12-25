@@ -213,5 +213,88 @@ def test_health_exposes_all_nine_sarvam_products() -> None:
     res = client.get("/health")
     assert res.status_code == 200
     models = res.json()["models"]
-    for key in ("vision", "llm", "stt", "tts", "translate", "dictate", "embeddings", "prism", "dubbing"):
+    for key in ("vision", "llm", "stt", "tts", "translate", "dictate", "embeddings", "prism", "dubbing", "cowork"):
         assert key in models
+
+
+def test_cowork_memo_endpoint_live_mock(monkeypatch: pytest.MonkeyPatch) -> None:
+    sarvam = SarvamClient(api_key="test-key")
+    http = _MockHttp({
+        "/v2/agents": {"data": [{"id": "agent_cowork_1", "name": "bhav-research-memo"}]},
+        "/v1/conversations": {"id": "sess_cowork_1"},
+        "/v1/responses": {"responseId": "resp_cowork_1", "status": "completed"},
+        "/v1/conversations/sess_cowork_1/responses/resp_cowork_1": {
+            "responseId": "resp_cowork_1",
+            "status": "completed",
+            "output": [
+                {
+                    "role": "assistant",
+                    "parts": [
+                        {
+                            "type": "text",
+                            "text": (
+                                "### Investment Thesis\n"
+                                "- Steady quarterly execution backed by core disclosures [Page 1].\n\n"
+                                "### Financial Highlights\n"
+                                "- Headline figures verified directly from the release [Page 1].\n\n"
+                                "### Bull Case & Bear Risks\n"
+                                "- **Bull Case:** Resilient core business [Page 1].\n"
+                                "- **Bear Risks:** Monitor margin trajectory [Page 2].\n\n"
+                                "### Questions to Watch Next Quarter\n"
+                                "- Does margin momentum hold next quarter? [Page 2]"
+                            ),
+                        }
+                    ],
+                }
+            ],
+        },
+    })
+    monkeypatch.setattr(sarvam, "_get_http_client", lambda: http)
+    monkeypatch.setattr(main_mod, "_get_sarvam_client", lambda: sarvam)
+
+    res = client.post(
+        "/api/cowork-memo",
+        json={"filing_id": "wipro_q2_fy27", "language_code": "en-IN"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["product"] == "Sarvam Cowork"
+    assert body["agent_id"] == "agent_cowork_1"
+    assert body["session_id"] == "sess_cowork_1"
+    assert "Investment Thesis" in body["memo_markdown"]
+    assert 1 in body["cited_pages"]
+
+
+def test_cowork_memo_offline_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    sarvam = SarvamClient(api_key="")
+    monkeypatch.setattr(main_mod, "_get_sarvam_client", lambda: sarvam)
+
+    res = client.post(
+        "/api/cowork-memo",
+        json={"filing_id": "hdfc_bank_q2_fy27", "language_code": "en-IN"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert "Investment Thesis" in body["memo_markdown"]
+    assert "Questions to Watch Next Quarter" in body["memo_markdown"]
+    assert len(body["cited_pages"]) >= 1
+
+
+def test_reliance_consolidated_pat_ranks_page_1_first() -> None:
+    from backend.ingest import SAMPLE_FILINGS_DIR, ingest_pdf
+    from backend.rag import FilingIndex
+
+    parsed = asyncio.run(
+        ingest_pdf(
+            SAMPLE_FILINGS_DIR / "reliance_q2_fy27.pdf",
+            filing_id="reliance_q2_fy27",
+            use_vision=False,
+        )
+    )
+    idx = FilingIndex(parsed)
+    hits = idx.retrieve(
+        "What was Reliance Industries' quarterly Profit After Tax including share of associates and JVs in ₹ crore and its YoY growth in Q2 FY27?",
+        top_k=3,
+    )
+    assert hits, "Expected non-empty retrieval hits"
+    assert hits[0][0].page == 1, f"Expected consolidated Page 1 first, got Page {hits[0][0].page}"

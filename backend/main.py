@@ -29,6 +29,7 @@ from backend.ingest import (
     list_available_filings,
 )
 from backend.rag import (
+    generate_cowork_research_memo,
     score_filing_prism,
     FilingIndex,
     answer_question,
@@ -65,6 +66,12 @@ class TranslateRequest(BaseModel):
     source_language_code: str = Field(default="en-IN")
     target_language_code: str = Field(default="hi-IN")
     mode: str = Field(default="formal")
+
+
+class CoworkMemoRequest(BaseModel):
+    filing_id: str = Field(..., min_length=1)
+    language_code: str = Field(default="en-IN")
+    focus: str | None = Field(default=None, max_length=400)
 
 
 class PrismTriageRequest(BaseModel):
@@ -167,6 +174,26 @@ async def dictate_audio_endpoint(
         "model": res.model,
     }
 
+
+@app.post("/api/cowork-memo")
+async def cowork_memo_endpoint(request: Request, req: CoworkMemoRequest) -> dict[str, Any]:
+    """Generate a structured multi-angle pre-buy Deep Research Memo via Sarvam Cowork Managed Agents."""
+    idx = await _get_index(req.filing_id)
+    client = _get_sarvam_client()
+    lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
+    if client.is_configured:
+        _reserve_live_call(request)
+    try:
+        return await generate_cowork_research_memo(
+            idx,
+            client=client,
+            language_code=lang,
+            focus=req.focus,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Deep Research Memo is temporarily unavailable.") from exc
 
 @app.post("/api/prism-triage")
 async def prism_triage_endpoint(request: Request, req: PrismTriageRequest) -> dict[str, Any]:
@@ -513,6 +540,7 @@ async def health() -> dict[str, Any]:
             "embeddings": client.embeddings_model,
             "prism": client.prism_model,
             "dubbing": "content-studio (/dubbing/jobs)",
+            "cowork": "sarvam-cowork (/v2/agents, /v1/responses)",
         },
         "languages": SUPPORTED_LANGUAGES,
         "filings_count": len(list_available_filings()),

@@ -3,21 +3,30 @@
 > **Voice-first Indian filings AI** — ask Indian annual reports and earnings filings anything by voice or text, and get grounded, spoken answers with exact page citations.
 
 <p align="center">
-  <a href="https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/"><strong>▶ Try the live Bhav demo</strong></a>
+  <a href="https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/"><strong>▶ Try the Live Demo</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://youtube.com/shorts/fSCbPPvD5j0"><strong>🎬 Watch the 60s Demo Video</strong></a>
 </p>
 
 <p align="center">
   <a href="https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/"><img alt="Live demo" src="https://img.shields.io/badge/Live%20Demo-Bhav%20on%20AWS%20Mumbai-d8b36a?style=for-the-badge"></a>
+  <a href="https://youtube.com/shorts/fSCbPPvD5j0"><img alt="Demo video" src="https://img.shields.io/badge/Demo%20Video-YouTube%20Short-ff0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
   <a href="https://github.com/bawsi99/bharat-stock-copilot"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-bawsi99%2Fbharat--stock--copilot-181717?style=for-the-badge&logo=github"></a>
 </p>
 
-**Live demo:** [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/)
+**Live demo:** [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/) &nbsp;|&nbsp; **Demo video:** [https://youtube.com/shorts/fSCbPPvD5j0](https://youtube.com/shorts/fSCbPPvD5j0)
 
 Bhav is a vernacular research terminal for Indian equities. Ask hard numeric questions about NSE/BSE earnings releases, investor presentations, and annual reports in **10 Indian languages + English (11 total)**, by voice or text, and inspect every cited PDF page, extracted table, red flag, cross-company comparison, and 60-second executive audio brief in one workspace.
 
 Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Manawat.
 
-> **2027 Money & Financial Discipline Resolution (*"Read the filing before you buy"*):** Built for both Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns dense Indian earnings releases into a 60-second pre-buy discipline check in your own language, with multi-turn follow-ups and clickable PDF page citations.
+> **2027 Money Resolution — *"Never buy a stock without checking the actual filing first."*** (*Read the filing before you buy.*) Built for Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns 300-page BSE/NSE releases into a 60-second pre-buy discipline check in your own Indian language, backed by clickable PDF page citations and zero-hallucination guardrails.
+
+## Try Bhav in 60 Seconds
+
+1. **Pick a filing (or drop in any PDF):** Choose any of the 5 bundled Q2 FY27 Nifty 50 filings (**Reliance Industries**, **HDFC Bank**, **ICICI Bank**, **Bharti Airtel**, **Wipro**) or upload your own corporate PDF.
+2. **Run a pre-buy check or ask in your language:** Switch to any of **10 Indian languages + English**, ask by text or voice (mic for **Saaras**, or **Dictate a question** to review before asking), or open the **Audit** tab for a fast **Pre-Buy Check** (**Sarvam Prism**) and a full **Deep Research Memo** (**Sarvam Cowork**).
+3. **Verify every number & listen in your language:** Click any inline `[Page N]` citation to inspect the exact rendered PDF page side by side with **Sarvam Vision** tables, then generate or **Dub** a 60-second spoken brief (**Bulbul** + **Content Studio**).
 
 ## Screenshots
 
@@ -43,7 +52,7 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 - **Upload any filing.** Drop in a new PDF and query it immediately.
 - **Zero-credit public demo.** Frequently requested samples are served from a curated response cache, with per-IP and global rate limits on live Sarvam calls.
 
-## Sarvam AI Products Used (9 Integrated)
+## Sarvam AI Products Used (10 Integrated)
 
 Each product does a job a retail investor actually has. None of them is a hidden API checkbox.
 
@@ -58,6 +67,7 @@ Each product does a job a retail investor actually has. None of them is a hidden
 | 7 | **Token Factory Embeddings** | Better page retrieval on long filings | `embeddinggemma-2` vectors are blended with keyword retrieval, so a vernacular or paraphrased question can still land on the right page of a long filing. |
 | 8 | **Sarvam Prism** | A fast pre-buy check: tone, risk level, caution, and source pages | Before reading every red flag, Prism scores whether the filing reads bullish, how severe the risk looks, and whether the footnotes deserve a pause. |
 | 9 | **Content Studio** | The earnings brief dubbed into another Indian language, with subtitles | One grounded brief can be heard in a second language without rewriting it, which is the point of a vernacular research desk. |
+| 10 | **Sarvam Cowork (Managed Agents)** | A structured **Deep Research Memo** (thesis, financial highlights, bull/bear risks, and next-quarter watchpoints) | A pre-buy decision needs more than a single Q&A — Cowork synthesizes multi-angle filing research with inline `[Page N]` citations into one investor-ready memo. |
 
 ## 10 Indian Languages (+ English — 11 Total)
 
@@ -97,11 +107,13 @@ flowchart LR
     VER --> TTS["Bulbul TTS"]
     VER --> MAY["Mayura Translate"]
     VER --> PRISM["Sarvam Prism<br/>pre-buy check"]
+    RAG --> COWORK["Sarvam Cowork<br/>Deep Research Memo agent"]
     TTS --> DUB["Content Studio<br/>dubbed brief + subtitles"]
     VER --> UI["Bhav UI<br/>answer + cited pages"]
     TTS --> UI
     MAY --> UI
     PRISM --> UI
+    COWORK --> UI
     DUB --> UI
 ```
 
@@ -141,7 +153,7 @@ Evaluated live against 98 pages of official Q2 FY27 filings for **HDFC Bank**, *
 
 | Suite | Cases | Result |
 | --- | ---: | --- |
-| Golden financial Q&A | 15 | 93.3% numeric accuracy, 100% citation recall, 850.7 ms p50 |
+| Golden financial Q&A | 15 | **100.0% numeric accuracy, 100.0% citation recall**, 1597.5 ms p50 |
 | Vernacular Q&A | 10 | 100% numeric accuracy, 90% citation recall |
 | Adversarial / unanswerable | 10 | 100% clean abstention |
 | Cross-company comparison | 5 | 100% numeric accuracy and citation recall |

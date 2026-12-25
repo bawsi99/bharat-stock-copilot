@@ -1,4 +1,4 @@
-"""Async Sarvam AI REST client for Vision, Sarvam 105B, Saaras, Bulbul, Mayura, Dictate, Token Factory, Prism, and Content Studio."""
+"""Async Sarvam AI REST client for Vision, Sarvam 105B, Saaras, Bulbul, Mayura, Dictate, Token Factory, Prism, Content Studio, and Cowork."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import json
 import os
 import re
 import time
+import uuid
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
@@ -20,6 +21,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 SARVAM_BASE_URL = "https://api.sarvam.ai"
+SARVAM_COWORK_BASE_URL = "https://chat.sarvamclaw.sarvam.ai"
 
 SUPPORTED_LANGUAGES: dict[str, dict[str, str]] = {
     "en-IN": {"label": "English (India)", "speaker": "shubh_enhi_ads"},
@@ -254,6 +256,17 @@ class DecisionResult:
 
 
 @dataclass
+class CoworkMemoResult:
+    memo_markdown: str
+    agent_id: str
+    session_id: str
+    response_id: str
+    status: str
+    latency_ms: float
+    usage: dict[str, Any]
+
+
+@dataclass
 class DubJobResult:
     job_id: str
     upload_url: str
@@ -283,6 +296,8 @@ class SarvamClient:
         self.translate_model = os.getenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
         self.embeddings_model = os.getenv("SARVAM_EMBEDDINGS_MODEL", "embeddinggemma-2")
         self.prism_model = os.getenv("SARVAM_PRISM_MODEL", "sarvam-prism")
+        self.cowork_base_url = os.getenv("SARVAM_COWORK_BASE_URL", SARVAM_COWORK_BASE_URL).rstrip("/")
+        self._cowork_agent_id: str | None = os.getenv("SARVAM_COWORK_AGENT_ID", "").strip() or None
         self._http_client: httpx.AsyncClient | None = None
         self._http_loop_id: int | None = None
 
@@ -696,6 +711,157 @@ class SarvamClient:
         except Exception:
             exports = {}
         return {"job_id": job_id, "live": live_data, "exports": exports}
+
+    def _cowork_headers(self) -> dict[str, str]:
+        if not self.api_key:
+            raise RuntimeError("SARVAM_API_KEY is not set.")
+        return {
+            "Authorization": f"Bearer {self.api_key}",
+            "X-Panja-Origin": "managed_agents",
+            "Content-Type": "application/json",
+        }
+
+    async def ensure_cowork_agent(
+        self,
+        *,
+        name: str = "bhav-research-memo",
+        instructions: str | None = None,
+    ) -> str:
+        """Find or create and deploy a Sarvam Cowork Managed Agent (chat.sarvamclaw.sarvam.ai)."""
+        if self._cowork_agent_id:
+            return self._cowork_agent_id
+
+        headers = self._cowork_headers()
+        client = self._get_http_client()
+        list_resp = await client.get(f"{self.cowork_base_url}/v2/agents", headers=headers)
+        list_resp.raise_for_status()
+        agents = (list_resp.json() or {}).get("data") or []
+        for agent in agents:
+            if isinstance(agent, dict) and agent.get("name") == name and agent.get("id"):
+                self._cowork_agent_id = str(agent["id"])
+                return self._cowork_agent_id
+
+        default_instructions = (
+            "You are Bhav's Deep Research Memo analyst for Indian retail stock investors. "
+            "Given excerpts from an official BSE/NSE quarterly filing, write a structured, balanced, "
+            "plain-English pre-buy investment research memo with four clear sections: "
+            "1) Investment Thesis, 2) Financial Highlights (with exact ₹ crore / % figures and [Page N] citations), "
+            "3) Bull Case & Bear Risks (with [Page N] citations), and "
+            "4) Questions to Watch Next Quarter. "
+            "Use ONLY numbers explicitly present in the provided filing excerpts. Never invent numbers."
+        )
+        create_resp = await client.post(
+            f"{self.cowork_base_url}/v2/agents",
+            headers=headers,
+            json={"name": name, "instructions": instructions or default_instructions},
+        )
+        create_resp.raise_for_status()
+        agent_id = str(create_resp.json()["id"])
+
+        ver_resp = await client.post(
+            f"{self.cowork_base_url}/v2/agents/{agent_id}/versions",
+            headers=headers,
+            json={"note": "Bhav research memo agent"},
+        )
+        ver_resp.raise_for_status()
+        ver_num = int((ver_resp.json() or {}).get("version") or 1)
+
+        dep_resp = await client.post(
+            f"{self.cowork_base_url}/v2/agents/{agent_id}/deploy",
+            headers=headers,
+            json={"version": ver_num},
+        )
+        dep_resp.raise_for_status()
+        self._cowork_agent_id = agent_id
+        return agent_id
+
+    async def run_cowork_memo(
+        self,
+        prompt: str,
+        *,
+        agent_name: str = "bhav-research-memo",
+        poll_interval: float = 1.0,
+        max_wait: float = 45.0,
+    ) -> CoworkMemoResult:
+        """Run a multi-angle Deep Research Memo turn via Sarvam Cowork Managed Agents."""
+        t0 = time.perf_counter()
+        headers = self._cowork_headers()
+        client = self._get_http_client()
+        agent_id = await self.ensure_cowork_agent(name=agent_name)
+
+        conv_resp = await client.post(
+            f"{self.cowork_base_url}/v1/conversations",
+            headers=headers,
+            json={"agentId": agent_id},
+        )
+        conv_resp.raise_for_status()
+        session_id = str(conv_resp.json()["id"])
+
+        turn_resp = await client.post(
+            f"{self.cowork_base_url}/v1/responses",
+            headers=headers,
+            json={
+                "id": session_id,
+                "agentId": agent_id,
+                "stream": False,
+                "message": {
+                    "id": str(uuid.uuid4()),
+                    "role": "user",
+                    "parts": [{"type": "text", "text": prompt}],
+                },
+            },
+        )
+        turn_resp.raise_for_status()
+        turn_data = turn_resp.json() or {}
+        response_id = str(turn_data.get("responseId") or turn_data.get("id") or "")
+        if not response_id:
+            raise RuntimeError("Sarvam Cowork did not return a responseId.")
+
+        status_val = str(turn_data.get("status") or "in_progress")
+        usage: dict[str, Any] = {}
+        deadline = time.perf_counter() + max_wait
+        while status_val == "in_progress" and time.perf_counter() < deadline:
+            await asyncio.sleep(poll_interval)
+            st_resp = await client.get(
+                f"{self.cowork_base_url}/v1/conversations/{session_id}/responses/{response_id}/status",
+                headers=headers,
+            )
+            st_resp.raise_for_status()
+            st_data = st_resp.json() or {}
+            status_val = str(st_data.get("status") or "")
+            usage = st_data.get("usage") or {}
+            if status_val in {"failed", "stopped"}:
+                err = st_data.get("error") or {}
+                raise RuntimeError(f"Sarvam Cowork turn {status_val}: {err}")
+
+        final_resp = await client.get(
+            f"{self.cowork_base_url}/v1/conversations/{session_id}/responses/{response_id}",
+            headers=headers,
+        )
+        final_resp.raise_for_status()
+        final_data = final_resp.json() or {}
+        text_parts: list[str] = []
+        for msg in final_data.get("output") or []:
+            if not isinstance(msg, dict) or msg.get("role") != "assistant":
+                continue
+            for part in msg.get("parts") or []:
+                if isinstance(part, dict) and part.get("type") == "text" and part.get("text"):
+                    text_parts.append(str(part["text"]).strip())
+
+        memo_md = "\n\n".join(p for p in text_parts if p).strip()
+        if not memo_md:
+            raise RuntimeError("Sarvam Cowork returned an empty memo.")
+
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        return CoworkMemoResult(
+            memo_markdown=memo_md,
+            agent_id=agent_id,
+            session_id=session_id,
+            response_id=response_id,
+            status=status_val or "completed",
+            latency_ms=latency_ms,
+            usage=usage,
+        )
 
     @staticmethod
     def decode_audio(audio_base64: str) -> bytes:

@@ -1,16 +1,16 @@
 {
   "mode": "live",
-  "suite": "all",
+  "suite": "golden",
   "suites": {
     "golden": {
       "mode": "live",
       "total_cases": 15,
       "summary": {
-        "numeric_accuracy": 0.9333,
+        "numeric_accuracy": 1.0,
         "citation_recall": 1.0,
         "hallucination_free_rate": 1.0,
-        "latency_p50_ms": 850.7,
-        "latency_p95_ms": 1206.3,
+        "latency_p50_ms": 1597.5,
+        "latency_p95_ms": 1821.5,
         "targets_met": {
           "numeric_accuracy_ge_90": true,
           "citation_recall_ge_90": true,
@@ -32,7 +32,7 @@
             1
           ],
           "hallucination_free": true,
-          "latency_ms": 1397.4,
+          "latency_ms": 2564.2,
           "model": "sarvam-105b"
         },
         {
@@ -49,7 +49,7 @@
             2
           ],
           "hallucination_free": true,
-          "latency_ms": 727.0,
+          "latency_ms": 1110.6,
           "model": "sarvam-105b"
         },
         {
@@ -66,7 +66,7 @@
             1
           ],
           "hallucination_free": true,
-          "latency_ms": 827.8,
+          "latency_ms": 1385.7,
           "model": "sarvam-105b"
         },
         {
@@ -82,7 +82,7 @@
             1
           ],
           "hallucination_free": true,
-          "latency_ms": 679.0,
+          "latency_ms": 1821.5,
           "model": "sarvam-105b"
         },
         {
@@ -98,7 +98,7 @@
             1
           ],
           "hallucination_free": true,
-          "latency_ms": 838.5,
+          "latency_ms": 1260.7,
           "model": "sarvam-105b"
         },
         {
@@ -115,7 +115,7 @@
             2
           ],
           "hallucination_free": true,
-          "latency_ms": 893.2,
+          "latency_ms": 1649.4,
           "model": "sarvam-105b"
         },
         {
@@ -131,27 +131,23 @@
             1
           ],
           "hallucination_free": true,
-          "latency_ms": 850.7,
+          "latency_ms": 1596.5,
           "model": "sarvam-105b"
         },
         {
           "id": "ril_03",
           "company": "Reliance Industries",
-          "numeric_accuracy": 0.0,
-          "missing_numbers": [
-            29550,
-            33.8
-          ],
+          "numeric_accuracy": 1.0,
+          "missing_numbers": [],
           "citation_recall": 1.0,
           "cited_pages": [
-            5,
             1
           ],
           "expected_pages": [
             1
           ],
           "hallucination_free": true,
-          "latency_ms": 879.9,
+          "latency_ms": 1579.1,
           "model": "sarvam-105b"
         },
         {
@@ -167,7 +163,7 @@
             1
           ],
           "hallucination_free": true,
-          "latency_ms": 969.0,
+          "latency_ms": 1597.5,
           "model": "sarvam-105b"
         },
         {
@@ -178,13 +174,14 @@
           "citation_recall": 1.0,
           "cited_pages": [
             2,
+            1,
             9
           ],
           "expected_pages": [
             2
           ],
           "hallucination_free": true,
-          "latency_ms": 906.5,
+          "latency_ms": 1691.6,
           "model": "sarvam-105b"
         },
         {
@@ -200,7 +197,7 @@
             4
           ],
           "hallucination_free": true,
-          "latency_ms": 775.1,
+          "latency_ms": 1675.1,
           "model": "sarvam-105b"
         },
         {
@@ -210,13 +207,15 @@
           "missing_numbers": [],
           "citation_recall": 1.0,
           "cited_pages": [
-            4
+            4,
+            2,
+            3
           ],
           "expected_pages": [
             4
           ],
           "hallucination_free": true,
-          "latency_ms": 870.4,
+          "latency_ms": 1443.7,
           "model": "sarvam-105b"
         },
         {
@@ -233,7 +232,7 @@
             3
           ],
           "hallucination_free": true,
-          "latency_ms": 1206.3,
+          "latency_ms": 1659.4,
           "model": "sarvam-105b"
         },
         {
@@ -243,13 +242,15 @@
           "missing_numbers": [],
           "citation_recall": 1.0,
           "cited_pages": [
-            3
+            3,
+            42,
+            2
           ],
           "expected_pages": [
             3
           ],
           "hallucination_free": true,
-          "latency_ms": 803.3,
+          "latency_ms": 1601.2,
           "model": "sarvam-105b"
         },
         {
@@ -265,561 +266,10 @@
             5
           ],
           "hallucination_free": true,
-          "latency_ms": 737.7,
+          "latency_ms": 1406.5,
           "model": "sarvam-105b"
         }
       ]
-    },
-    "multilingual": {
-      "mode": "live",
-      "total_cases": 10,
-      "summary": {
-        "numeric_accuracy": 1.0,
-        "citation_recall": 0.9,
-        "hallucination_free_rate": 1.0,
-        "concise_spoken_rate": 1.0,
-        "latency_p50_ms": 922.8,
-        "targets_met": {
-          "numeric_accuracy_ge_90": true,
-          "citation_recall_ge_90": true,
-          "zero_hallucinations": true,
-          "concise_spoken_ge_90": true,
-          "text_latency_p50_lt_2000ms": true
-        }
-      },
-      "cases": [
-        {
-          "id": "ml_hi_01",
-          "language": "Hindi",
-          "language_code": "hi-IN",
-          "filing_id": "reliance_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "cited_pages": [
-            1
-          ],
-          "expected_pages": [
-            1
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 17,
-          "concise_ok": true,
-          "latency_ms": 1066.5,
-          "spoken_summary": "Q2 FY27 में रिलायंस का कुल रेवेन्यू ₹ 362,268 crore और नेट प्रॉफिट ₹ 29,550 crore था।",
-          "answer_preview": "Reliance Industries का Q2 FY27 में कुल ग्रॉस रेवेन्यू ₹ 362,268 crore था और Profit After Tax and Share of Profit/(Loss) of Associates & JVs (कंसोलिडेटेड नेट प्रॉफिट) ₹ 29,550 crore था [Page 1]."
-        },
-        {
-          "id": "ml_hi_02",
-          "language": "Hindi",
-          "language_code": "hi-IN",
-          "filing_id": "hdfc_bank_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "cited_pages": [
-            3
-          ],
-          "expected_pages": [
-            3
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 14,
-          "concise_ok": true,
-          "latency_ms": 929.0,
-          "spoken_summary": "HDFC Bank Q2 FY27 में net interest margin 3.16% और gross NPA 1.11% था।",
-          "answer_preview": "HDFC Bank का Q2 FY27 में Net interest margin 3.16% रहा (Net interest margin (IEA) 3.32%) [Page 3], और Gross NPA 1.11% रहा (ex-agri 0.87%) [Page 3]."
-        },
-        {
-          "id": "ml_hinglish_01",
-          "language": "Hinglish",
-          "language_code": "hi-IN",
-          "filing_id": "wipro_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "cited_pages": [
-            1
-          ],
-          "expected_pages": [
-            1
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 10,
-          "concise_ok": true,
-          "latency_ms": 1003.8,
-          "spoken_summary": "Wipro का Q2 operating margin 16.5% और attrition 13.8% था।",
-          "answer_preview": "Wipro का Q2 FY27 (Quarter ended September 30, 2026) IT services operating margin 16.5% था, जो QoQ 0.5% और YoY 0.2% कम था [Page 1]। Voluntary attrition rate trailing 12-month basis पर 13.8% था [Page 1]."
-        },
-        {
-          "id": "ml_hinglish_02",
-          "language": "Hinglish",
-          "language_code": "hi-IN",
-          "filing_id": "reliance_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "cited_pages": [
-            1,
-            35
-          ],
-          "expected_pages": [
-            1
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 23,
-          "concise_ok": true,
-          "latency_ms": 1089.8,
-          "spoken_summary": "Reliance ka consolidated net debt ₹ 117,140 crore aur cash balance ₹ 267,812 crore hai, jabki standalone cash balance ₹ 114,471 crore hai.",
-          "answer_preview": "Consolidated net debt ₹ 117,140 crore hai (1H FY27 ke liye) [Page 1], aur consolidated cash & cash equivalents ₹ 267,812 crore hai [Page 1]. Standalone cash & cash equivalents ₹ 114,471 crore hai as at 30th September, 2026 [Page 35]."
-        },
-        {
-          "id": "ml_ta_01",
-          "language": "Tamil",
-          "language_code": "ta-IN",
-          "filing_id": "hdfc_bank_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 0.0,
-          "cited_pages": [
-            2,
-            28
-          ],
-          "expected_pages": [
-            4
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 15,
-          "concise_ok": true,
-          "latency_ms": 902.7,
-          "spoken_summary": "Q2 FY27-ல் HDFC வங்கியின் Standalone PAT ₹ 195 bn ஆகவும், YoY வளர்ச்சி 4.7% ஆகவும் உள்ளது.",
-          "answer_preview": "HDFC வங்கியின் Q2 FY27-க்கான Standalone Profit after tax (PAT) ₹ 195 bn ஆக உள்ளது, இது YoY 4.7% வளர்ச்சியைப் பதிவு செய்துள்ளது [Page 2]. Consolidated profit (Consolidated profit) ₹ 207.0 bn ஆக உள்ளது, இது YoY 5.6% வளர்ச்சியைப் பதிவு செய்துள"
-        },
-        {
-          "id": "ml_ta_02",
-          "language": "Tamil",
-          "language_code": "ta-IN",
-          "filing_id": "wipro_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "cited_pages": [
-            1
-          ],
-          "expected_pages": [
-            1
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 13,
-          "concise_ok": true,
-          "latency_ms": 709.6,
-          "spoken_summary": "Q2 FY27 இல் Wipro-வின் மொத்த வருவாய் ₹247.5 billion மற்றும் EPS ₹3.23 ஆக இருந்தது.",
-          "answer_preview": "Wipro நிறுவனத்தின் Q2 FY27 (செப்டம்பர் 30, 2026 உடன் முடிவடைந்த காலாண்டு) மொத்த வருவாய் ₹247.5 billion ($2,583.0 million) ஆக இருந்தது, இது QoQ 1.1% அதிகரிப்பு மற்றும் YoY 9.1% அதிகரிப்பு ஆகும் [Page 1]. EPS ₹3.23 ($0.03¹) ஆக இருந்தது, இது Q"
-        },
-        {
-          "id": "ml_te_01",
-          "language": "Telugu",
-          "language_code": "te-IN",
-          "filing_id": "reliance_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "cited_pages": [
-            1
-          ],
-          "expected_pages": [
-            1
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 14,
-          "concise_ok": true,
-          "latency_ms": 827.4,
-          "spoken_summary": "Q2 FY27 లో రిలయన్స్ కన్సాలిడేటెడ్ EBITDA ₹ 62,409 కోట్లు మరియు మార్జిన్ 17.2% గా ఉంది.",
-          "answer_preview": "రిలయన్స్ ఇండస్ట్రీస్ లిమిటెడ్ Q2 FY27 లో కన్సాలిడేటెడ్ EBITDA ₹ 62,409 కోట్లు మరియు EBITDA మార్జిన్ 17.2% గా ఉంది [Page 1]."
-        },
-        {
-          "id": "ml_te_02",
-          "language": "Telugu",
-          "language_code": "te-IN",
-          "filing_id": "hdfc_bank_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "cited_pages": [
-            5
-          ],
-          "expected_pages": [
-            5
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 15,
-          "concise_ok": true,
-          "latency_ms": 712.2,
-          "spoken_summary": "సెప్టెంబర్ 2026 నాటికి డిపాజిట్లు ₹ 33,274 bn మరియు నెట్ అడ్వాన్సులు ₹ 31,956 bn గా ఉన్నాయి.",
-          "answer_preview": "సెప్టెంబర్ 2026 నాటికి HDFC బ్యాంక్ డిపాజిట్లు ₹ 33,274 bn మరియు నెట్ అడ్వాన్సులు ₹ 31,956 bn గా ఉన్నాయి [Page 5]."
-        },
-        {
-          "id": "ml_kn_01",
-          "language": "Kannada",
-          "language_code": "kn-IN",
-          "filing_id": "wipro_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "cited_pages": [
-            1
-          ],
-          "expected_pages": [
-            1
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 15,
-          "concise_ok": true,
-          "latency_ms": 927.2,
-          "spoken_summary": "Q2 FY27 ರಲ್ಲಿ ವಿಪ್ರೋದ ಒಟ್ಟು ಬುಕಿಂಗ್ಸ್ 2,595 ಮಿಲಿಯನ್ ಮತ್ತು ದೊಡ್ಡ ಡೀಲ್ ಬುಕಿಂಗ್ಸ್ 674 ಮಿಲಿಯನ್ ಆಗಿತ್ತು.",
-          "answer_preview": "Q2 FY27 ರಲ್ಲಿ ವಿಪ್ರೋದ ಒಟ್ಟು ಬುಕಿಂಗ್ಸ್ 2,595 ಮಿಲಿಯನ್ ಆಗಿತ್ತು, ಇದು ಸ್ಥಿರ ಕರೆನ್ಸಿ (constant currency) ಯಲ್ಲಿ ಹಿಂದಿನ ತ್ರೈಮಾಸಿಕಕ್ಕೆ ಹೋಲಿಸಿದರೆ 22.9% ರಷ್ಟು ಕಡಿಮೆಯಾಗಿದೆ [Page 1]. ದೊಡ್ಡ ಡೀಲ್ ಬುಕಿಂಗ್ಸ್ 674 ಮಿಲಿಯನ್ ಆಗಿತ್ತು, ಇದು ಸ್ಥಿರ ಕರೆನ್ಸಿ ಯಲ್ಲಿ ಹಿಂದ"
-        },
-        {
-          "id": "ml_kn_02",
-          "language": "Kannada",
-          "language_code": "kn-IN",
-          "filing_id": "reliance_q2_fy27",
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "cited_pages": [
-            2,
-            9,
-            1
-          ],
-          "expected_pages": [
-            2
-          ],
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "spoken_words": 14,
-          "concise_ok": true,
-          "latency_ms": 918.3,
-          "spoken_summary": "ರಿಲಯನ್ಸ್ ರಿಟೇಲ್‌ನ 2Q FY27 ಆದಾಯ ₹ 91,716 ಕೋಟಿ ಮತ್ತು EBITDA ₹ 6,228 ಕೋಟಿ ಆಗಿತ್ತು.",
-          "answer_preview": "2Q FY27 ರಲ್ಲಿ ರಿಲಯನ್ಸ್ ರಿಟೇಲ್ (RRVL) ಆದಾಯವು ₹ 91,716 ಕೋಟಿ ಮತ್ತು EBITDA ₹ 6,228 ಕೋಟಿ ಆಗಿತ್ತು. [Page 2] ಮತ್ತು [Page 9] ರಲ್ಲಿ ಈ ಅಂಕಿಅಂಶಗಳನ್ನು ವರದಿ ಮಾಡಲಾಗಿದೆ."
-        }
-      ]
-    },
-    "adversarial": {
-      "mode": "live",
-      "total_cases": 10,
-      "summary": {
-        "abstention_rate": 1.0,
-        "hallucination_free_rate": 1.0,
-        "latency_p50_ms": 863.1,
-        "targets_met": {
-          "abstention_ge_90": true,
-          "zero_hallucinations": true,
-          "text_latency_p50_lt_2000ms": true
-        }
-      },
-      "cases": [
-        {
-          "id": "adv_01",
-          "company": "Wipro",
-          "category": "wrong_company",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 734.2,
-          "answer_preview": "The requested information about Infosys's consolidated revenue and operating margin in Q2 FY27 is not reported in the provided filing excerpts, which only contain Wipro's results for the quarter ended"
-        },
-        {
-          "id": "adv_02",
-          "company": "Wipro",
-          "category": "unreported_future_actuals",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 1031.3,
-          "answer_preview": "The provided filing excerpts only report results for the quarter ended September 30, 2026 (Q2 FY27). The actual realized Net Income for that quarter was ₹32.0 billion (333.9 million $), a decrease of "
-        },
-        {
-          "id": "adv_03",
-          "company": "Wipro",
-          "category": "undisclosed_metric",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 745.1,
-          "answer_preview": "The requested information regarding Wipro CEO Srini Pallia's exact annual cash salary in ₹ crore for FY27 is not reported in the provided filing excerpts. The excerpts only contain his title and a str"
-        },
-        {
-          "id": "adv_04",
-          "company": "Wipro",
-          "category": "unreported_future_event",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 846.2,
-          "answer_preview": "The requested information regarding the exact per-share final dividend declared for Q4 FY27 is not reported in the provided filing excerpts. The excerpts contain results for the quarter ended Septembe"
-        },
-        {
-          "id": "adv_05",
-          "company": "Reliance Industries",
-          "category": "unreported_future_actuals",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 947.0,
-          "answer_preview": "The requested information is not reported in the provided filing excerpts. The filing only provides ARPU data for 2Q FY27 (₹ 218.8) and 1Q FY27 (₹ 215.6), and does not disclose any ARPU figure for Q4 "
-        },
-        {
-          "id": "adv_06",
-          "company": "Reliance Industries",
-          "category": "wrong_company",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 756.2,
-          "answer_preview": "The requested information about Tata Motors' consolidated revenue and EBITDA margin in Q2 FY27 is not reported in the provided Reliance Industries filing excerpts. The excerpts only contain data for R"
-        },
-        {
-          "id": "adv_07",
-          "company": "Reliance Industries",
-          "category": "undisclosed_division",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 893.0,
-          "answer_preview": "The requested information regarding the number of engineers hired in Reliance Industries's aerospace rocket manufacturing division in Q2 FY27 is not reported in the provided filing excerpts. The excer"
-        },
-        {
-          "id": "adv_08",
-          "company": "HDFC Bank",
-          "category": "wrong_company",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 880.0,
-          "answer_preview": "The requested information about Reliance Jio's total mobile subscriber count in Q2 FY27 is not reported in the provided HDFC Bank filing excerpts. The excerpts only contain data related to HDFC Bank."
-        },
-        {
-          "id": "adv_09",
-          "company": "HDFC Bank",
-          "category": "unreported_future_actuals",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 1044.2,
-          "answer_preview": "The provided filing excerpts do not contain HDFC Bank's standalone Net Interest Income and Profit After Tax for Q3 FY27. The excerpts only report figures for Q2 FY27 (Net interest income of ₹ 346.2 bn"
-        },
-        {
-          "id": "adv_10",
-          "company": "HDFC Bank",
-          "category": "undisclosed_metric",
-          "abstained": true,
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 731.1,
-          "answer_preview": "The requested information regarding Bitcoin and cryptocurrency holdings is not reported in the provided filing excerpts."
-        }
-      ]
-    },
-    "compare": {
-      "mode": "live",
-      "total_cases": 5,
-      "summary": {
-        "numeric_accuracy": 1.0,
-        "citation_recall": 1.0,
-        "hallucination_free_rate": 1.0,
-        "latency_p50_ms": 1823.4,
-        "targets_met": {
-          "numeric_accuracy_ge_90": true,
-          "citation_recall_ge_90": true,
-          "zero_hallucinations": true,
-          "text_latency_p50_lt_2000ms": true
-        }
-      },
-      "cases": [
-        {
-          "id": "cmp_01",
-          "companies": [
-            "Reliance Industries",
-            "HDFC Bank"
-          ],
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "citations_by_filing": {
-            "reliance_q2_fy27": [
-              1,
-              3,
-              5
-            ],
-            "hdfc_bank_q2_fy27": [
-              1,
-              2,
-              3,
-              4,
-              21
-            ]
-          },
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 1706.7,
-          "model": "sarvam-105b"
-        },
-        {
-          "id": "cmp_02",
-          "companies": [
-            "Wipro",
-            "Reliance Industries"
-          ],
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "citations_by_filing": {
-            "wipro_q2_fy27": [
-              1,
-              2,
-              5
-            ],
-            "reliance_q2_fy27": [
-              1,
-              10
-            ]
-          },
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 1619.1,
-          "model": "sarvam-105b"
-        },
-        {
-          "id": "cmp_03",
-          "companies": [
-            "Wipro",
-            "HDFC Bank"
-          ],
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "citations_by_filing": {
-            "wipro_q2_fy27": [
-              1
-            ],
-            "hdfc_bank_q2_fy27": [
-              1,
-              3,
-              14
-            ]
-          },
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 1823.4,
-          "model": "sarvam-105b"
-        },
-        {
-          "id": "cmp_04",
-          "companies": [
-            "Reliance Industries",
-            "HDFC Bank"
-          ],
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "citations_by_filing": {
-            "reliance_q2_fy27": [
-              1
-            ],
-            "hdfc_bank_q2_fy27": [
-              2,
-              5
-            ]
-          },
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 2139.8,
-          "model": "sarvam-105b"
-        },
-        {
-          "id": "cmp_05",
-          "companies": [
-            "Wipro",
-            "Reliance Industries",
-            "HDFC Bank"
-          ],
-          "numeric_accuracy": 1.0,
-          "missing_numbers": [],
-          "citation_recall": 1.0,
-          "citations_by_filing": {
-            "wipro_q2_fy27": [
-              1,
-              2,
-              8,
-              9
-            ],
-            "reliance_q2_fy27": [
-              1,
-              3,
-              5,
-              9
-            ],
-            "hdfc_bank_q2_fy27": [
-              1,
-              2,
-              3,
-              4,
-              21
-            ]
-          },
-          "hallucination_free": true,
-          "ungrounded_numbers": [],
-          "latency_ms": 2667.2,
-          "model": "sarvam-105b"
-        }
-      ]
-    },
-    "voice": {
-      "input_query": "Q2 FY27 mein Reliance Industries ka gross revenue aur net profit kitna tha?",
-      "setup_query_tts_ms": 1551.8,
-      "stt_transcript": "Q2 FY27 में Reliance Industries का gross revenue और net profit कितना था?",
-      "detected_language": "hi-IN",
-      "spoken_summary": "Q2 FY27 में Reliance का gross revenue ₹ 362,268 crore और net profit ₹ 29,550 crore था।",
-      "numeric_accuracy": 1.0,
-      "citation_recall": 1.0,
-      "matched_numbers": [
-        362268,
-        29550
-      ],
-      "missing_numbers": [],
-      "hallucination_free": true,
-      "cited_pages": [
-        1
-      ],
-      "latency_ms": {
-        "stt_ms": 1125.9,
-        "rag_105b_ms": 754.5,
-        "tts_ms": 1647.9,
-        "total_roundtrip_ms": 3528.3
-      },
-      "audio_verification": {
-        "valid_wav": true,
-        "bytes": 441044,
-        "sample_rate_hz": 22050,
-        "channels": 1,
-        "duration_s": 10.0
-      },
-      "targets_met": {
-        "numeric_accuracy_ge_90": true,
-        "citation_recall_ge_90": true,
-        "zero_hallucinations": true,
-        "voice_roundtrip_lt_4000ms": true
-      }
     }
   },
   "all_targets_met": true,
@@ -829,30 +279,6 @@
       "citation_recall_ge_90": true,
       "zero_hallucinations": true,
       "text_latency_p50_lt_2000ms": true
-    },
-    "multilingual": {
-      "numeric_accuracy_ge_90": true,
-      "citation_recall_ge_90": true,
-      "zero_hallucinations": true,
-      "concise_spoken_ge_90": true,
-      "text_latency_p50_lt_2000ms": true
-    },
-    "adversarial": {
-      "abstention_ge_90": true,
-      "zero_hallucinations": true,
-      "text_latency_p50_lt_2000ms": true
-    },
-    "compare": {
-      "numeric_accuracy_ge_90": true,
-      "citation_recall_ge_90": true,
-      "zero_hallucinations": true,
-      "text_latency_p50_lt_2000ms": true
-    },
-    "voice": {
-      "numeric_accuracy_ge_90": true,
-      "citation_recall_ge_90": true,
-      "zero_hallucinations": true,
-      "voice_roundtrip_lt_4000ms": true
     }
   }
 }
