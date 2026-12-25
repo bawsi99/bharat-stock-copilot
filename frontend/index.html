@@ -127,31 +127,31 @@
           <div class="stack-num">05 / TRANSLATION</div>
           <div class="stack-name">Mayura Translate</div>
           <p class="stack-role">One-click formal financial translation of answers and KPI cards across 10 Indian languages including Odia.</p>
-          <div class="stack-spec">POST /translate · mayura:v1</div>
+          <div class="stack-spec">Formal Finance Register · Numbers Preserved</div>
         </div>
         <div class="stack-cell">
           <div class="stack-num">06 / VOICE DICTATION</div>
           <div class="stack-name">Sarvam Dictate</div>
           <p class="stack-role">Punctuated financial dictation with Indian market vocabulary (FY27, EBITDA, GNPA, NIM, Nifty 50).</p>
-          <div class="stack-spec">POST /v2/dictate · Keyterm Polish</div>
+          <div class="stack-spec">Review Before You Ask · Market Vocabulary</div>
         </div>
         <div class="stack-cell">
           <div class="stack-num">07 / SEMANTIC RAG</div>
           <div class="stack-name">Token Factory Embeddings</div>
           <p class="stack-role">768-dim EmbeddingGemma 2 semantic vectors blended with BM25 for exact page recall across 300-page filings.</p>
-          <div class="stack-spec">POST /v2/embeddings · embeddinggemma-2</div>
+          <div class="stack-spec">Meaning + Keyword Page Matching</div>
         </div>
         <div class="stack-cell">
           <div class="stack-num">08 / DECISION AI</div>
           <div class="stack-name">Sarvam Prism</div>
           <p class="stack-role">Calibrated System-1 pre-buy triage scoring earnings tone, red-flag severity, and footnote caution probabilities.</p>
-          <div class="stack-spec">POST /v2/systemone · sarvam-prism</div>
+          <div class="stack-spec">Tone · Risk Level · Caution · Cited Pages</div>
         </div>
         <div class="stack-cell">
           <div class="stack-num">09 / MULTILINGUAL DUBBING</div>
           <div class="stack-name">Content Studio</div>
           <p class="stack-role">Voice-cloned multi-language dubbing and SRT subtitles for executive earnings briefs across Indian languages.</p>
-          <div class="stack-spec">POST /dubbing/jobs · Audio + SRT</div>
+          <div class="stack-spec">Dubbed Brief Audio · Synced Subtitles</div>
         </div>
       </div>
     </section>
@@ -225,7 +225,7 @@
             </div>
           </div>
           <form id="askForm" class="composer-bar">
-            <button type="button" id="micBtn" class="mic-btn" aria-label="Record voice query" title="Record live voice query via Sarvam Saaras STT">
+            <button type="button" id="micBtn" class="mic-btn" aria-label="Record voice query" title="Ask by voice — Saaras transcribes your question and Bhav answers aloud">
                   <svg class="mic-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
                   <span class="mic-label">Record</span>
                 </button>
@@ -242,8 +242,8 @@
 
         <div id="tab-brief" class="tab-panel">
           <div class="panel-action-bar">
-            <div class="panel-action-desc">Generate a grounded 60-second executive earnings brief spoken in your selected Indian language via Bulbul TTS.</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" id="genBriefBtn" class="btn-action">Synthesize Brief</button><button type="button" id="dubBriefBtn" class="ws-upload-btn" title="Dub executive brief into Indian languages via Sarvam Content Studio">Dub (Content Studio)</button></div>
+            <div class="panel-action-desc">A grounded 60-second earnings brief, spoken by Bulbul in your selected language. Dub it into another Indian language with Content Studio.</div>
+            <div class="panel-action-buttons"><button type="button" id="genBriefBtn" class="btn-action">Generate Brief</button><label class="translate-to dub-to">into <select id="dubTargetSelect" class="translate-target" aria-label="Dub into language"></select></label><button type="button" id="dubBriefBtn" class="ws-upload-btn" title="Dub this earnings brief into another Indian language with Sarvam Content Studio">Dub Brief</button></div>
           </div>
           <div id="briefOutput" class="scroll-feed">
             <div class="empty-state">
@@ -256,7 +256,7 @@
         <div id="tab-flags" class="tab-panel">
           <div class="panel-action-bar">
             <div class="panel-action-desc">Audit the active filing for margin compression, debt shifts, asset-quality stress, attrition, and guidance risks.</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" id="scanFlagsBtn" class="btn-action">Run Audit Scan</button><button type="button" id="prismTriageBtn" class="ws-upload-btn" title="Run calibrated System-1 pre-buy triage via Sarvam Prism">Prism Triage</button></div>
+            <div class="panel-action-buttons"><button type="button" id="scanFlagsBtn" class="btn-action">Run Audit Scan</button><button type="button" id="prismTriageBtn" class="ws-upload-btn" title="Fast pre-buy read of tone, risk level, and caution, scored by Sarvam Prism">Pre-Buy Check</button></div>
           </div>
           <div id="flagsOutput" class="scroll-feed">
             <div class="empty-state">

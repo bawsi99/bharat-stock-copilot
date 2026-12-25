@@ -9,12 +9,14 @@ import shutil
 import subprocess
 import tempfile
 import time
+
+import httpx
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -196,7 +198,8 @@ async def create_dub_endpoint(request: Request, req: DubRequest) -> dict[str, An
         raise HTTPException(status_code=400, detail="Provide at least one supported target language code.")
     _reserve_live_call(request)
 
-    brief_text = (req.text or "").strip()
+    brief_text = re.sub(r"\s*\[(?:Page|Pg|p\.)\s*\d+[^\]]*\]", "", (req.text or ""), flags=re.IGNORECASE)
+    brief_text = re.sub(r"\s+", " ", brief_text).strip()
     if not brief_text:
         company = display_company_name(idx.filing.filing_id, idx.filing.title)
         snap = FILING_KPI_SNAPSHOTS.get(idx.filing.filing_id)
@@ -249,6 +252,48 @@ async def get_dub_status_endpoint(job_id: str) -> dict[str, Any]:
         return await client.get_dubbing_status(job_id)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Unable to fetch dubbing status right now.") from exc
+
+
+_DUB_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,80}$")
+
+
+@app.get("/api/dub/{job_id}/media")
+async def get_dub_media_endpoint(job_id: str, kind: str = "audio", lang: str | None = None) -> Response:
+    """Serve a finished Content Studio dub (audio or SRT) from Bhav's own origin so it plays inline."""
+    if not _DUB_JOB_ID_RE.match(job_id):
+        raise HTTPException(status_code=400, detail="Invalid dubbing job id.")
+    if kind not in {"audio", "srt"}:
+        raise HTTPException(status_code=400, detail="kind must be audio or srt.")
+    client = _get_sarvam_client()
+    if not client.is_configured:
+        raise HTTPException(status_code=503, detail="SARVAM_API_KEY is not configured.")
+    try:
+        status = await client.get_dubbing_status(job_id)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Unable to fetch dubbing status right now.") from exc
+    exports = (((status.get("exports") or {}).get("data") or {}).get("exports")) or []
+    match = None
+    for item in exports:
+        if item.get("export_type") != kind or item.get("status") != "completed" or not item.get("download_url"):
+            continue
+        if lang and item.get("target_language") != lang:
+            continue
+        match = item
+        break
+    if match is None:
+        raise HTTPException(status_code=404, detail="This dub is not ready yet.")
+    url = str(match["download_url"])
+    host = url.split("/")[2] if url.startswith("https://") else ""
+    if not (host.endswith(".amazonaws.com") or host.endswith(".sarvam.ai")):
+        raise HTTPException(status_code=502, detail="Unexpected dubbing export host.")
+    try:
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as http:
+            media = await http.get(url)
+            media.raise_for_status()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Unable to download the dubbed file right now.") from exc
+    media_type = "audio/wav" if kind == "audio" else "application/x-subrip; charset=utf-8"
+    return Response(content=media.content, media_type=media_type)
 
 
 if FRONTEND_DIR.exists():

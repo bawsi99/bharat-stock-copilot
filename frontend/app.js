@@ -21,7 +21,56 @@
     recSeconds: 0,
     selectedUploadFile: null,
     chatHistoryByFiling: {},
+    voiceMode: "ask",
+    lastBriefByFiling: {},
   };
+
+  const LANG_NAMES = {
+    "en-IN": "English",
+    "hi-IN": "Hindi",
+    "ta-IN": "Tamil",
+    "te-IN": "Telugu",
+    "kn-IN": "Kannada",
+    "bn-IN": "Bengali",
+    "mr-IN": "Marathi",
+    "gu-IN": "Gujarati",
+    "ml-IN": "Malayalam",
+    "pa-IN": "Punjabi",
+    "od-IN": "Odia",
+  };
+
+  // Script ranges used to tell which language an answer is already written in,
+  // so "Translate" never offers to translate Hindi into Hindi.
+  const SCRIPT_LANGS = [
+    [/[\u0B00-\u0B7F]/, "od-IN"],
+    [/\u0A83|\u0ACD[\u0A95-\u0AB9]/, "gu-IN"],
+    [/[\u0A80-\u0AFF]/, "gu-IN"],
+    [/[\u0A00-\u0A7F]/, "pa-IN"],
+    [/[\u0980-\u09FF]/, "bn-IN"],
+    [/[\u0B80-\u0BFF]/, "ta-IN"],
+    [/[\u0C00-\u0C7F]/, "te-IN"],
+    [/[\u0C80-\u0CFF]/, "kn-IN"],
+    [/[\u0D00-\u0D7F]/, "ml-IN"],
+    [/[\u0900-\u097F]/, "hi-IN"],
+  ];
+
+  function detectAnswerLanguage(text, fallback) {
+    const counts = {};
+    for (const ch of String(text || "")) {
+      for (const [re, code] of SCRIPT_LANGS) {
+        if (re.test(ch)) {
+          counts[code] = (counts[code] || 0) + 1;
+          break;
+        }
+      }
+    }
+    // Devanagari is shared by Hindi and Marathi: trust the selected language when it is Marathi.
+    let best = null;
+    Object.keys(counts).forEach((k) => { if (!best || counts[k] > counts[best]) best = k; });
+    if (best === "hi-IN" && fallback === "mr-IN") return "mr-IN";
+    if (best === "bn-IN" && /[\u0980-\u09FF]/.test(text) === false) best = null;
+    return best || "en-IN";
+  }
 
   const RESOLUTION_PROMPT = {
     label: "2027 Resolution: Pre-Buy Check",
@@ -452,12 +501,18 @@
     container.innerHTML = prompts
       .map((p) => '<button type="button" class="prompt-chip' + (p.resolution ? " resolution-chip" : "") + '" data-q="' + escapeHtml(p.q) + '">' + escapeHtml(p.label) + "</button>")
       .join("");
-    container.querySelectorAll(".prompt-chip").forEach((btn) => {
+    container.insertAdjacentHTML(
+      "beforeend",
+      '<button type="button" class="prompt-chip dictate-chip" id="dictateChip" title="Dictate a question with Sarvam Dictate: formatted numbers and financial terms, placed in the box so you can review it before asking">Dictate a question</button>'
+    );
+    container.querySelectorAll(".prompt-chip:not(.dictate-chip)").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("questionInput").value = btn.dataset.q;
         submitQuestion(btn.dataset.q);
       });
     });
+    const dChip = $("dictateChip");
+    if (dChip) dChip.addEventListener("click", () => startDictation());
   }
 
   function renderCompareCheckboxes() {
@@ -646,7 +701,7 @@
 
     if (role === "user") {
       card.innerHTML =
-        '<div class="msg-meta"><span>' + (meta.isVoice ? "Voice question" : "Question") + '</span><span class="mono msg-lang">' + escapeHtml(meta.lang || "") + "</span></div>" +
+        '<div class="msg-meta"><span>' + (meta.isDictation ? "Dictated question" : meta.isVoice ? "Voice question" : "Question") + '</span><span class="mono msg-lang">' + escapeHtml(meta.lang || "") + "</span></div>" +
         '<div class="msg-body">' + escapeHtml(contentHtml) + "</div>";
     } else {
       const caption = metaCaption(meta.grounding, [typeof meta.latencyMs === "number" ? fmtSecs(meta.latencyMs) : ""], { abstained: meta.abstained });
@@ -665,7 +720,7 @@
         '<div class="msg-meta"><span>Answer</span>' + caption + "</div>" +
         '<div class="msg-body">' + contentHtml + "</div>" +
         sourcesRow(missing) +
-        '<div class="msg-actions" style="margin-top:8px;display:flex;gap:8px;align-items:center;"><button type="button" class="ws-upload-btn translate-answer-btn" style="font-size:11px;padding:4px 8px;">Translate via Mayura</button></div>';
+        (meta.citations || meta.grounding ? translateActionsHtml(contentHtml, meta.lang || $("langSelect").value) : "");
 
       if (meta.audioBase64) {
         card.insertBefore(
@@ -731,6 +786,7 @@
         model: modelLabel,
         citations: data.citations,
         abstained: data.abstained,
+        lang: data.language_code || lang,
         audioBase64: data.audio_base64 || "",
         audioMimeType: data.audio_mime_type || "audio/wav",
       });
@@ -758,6 +814,14 @@
       if (MediaRecorder.isTypeSupported(c)) return c;
     }
     return "";
+  }
+
+  function startDictation() {
+    const micBtn = $("micBtn");
+    if (!micBtn || micBtn.disabled) return;
+    if (state.mediaRecorder && state.mediaRecorder.state === "recording") return;
+    state.voiceMode = "dictate";
+    toggleMicRecording();
   }
 
   async function toggleMicRecording() {
@@ -825,16 +889,22 @@
       fd.append("audio", blob, "query." + ext);
       fd.append("language_code", lang || "unknown");
       fd.append("mode", "codemix");
+      const dictate = state.voiceMode === "dictate";
+      state.voiceMode = "ask";
       let data = null;
       let transcript = "";
-      try {
-        const dRes = await fetch("/api/dictate", { method: "POST", body: fd });
-        if (dRes.ok) {
-          data = await dRes.json();
-          transcript = (data.text || data.transcript || "").trim();
+      let usedDictate = false;
+      if (dictate) {
+        try {
+          const dRes = await fetch("/api/dictate", { method: "POST", body: fd });
+          if (dRes.ok) {
+            data = await dRes.json();
+            transcript = (data.text || data.transcript || "").trim();
+            usedDictate = Boolean(transcript);
+          }
+        } catch (_e) {
+          data = null;
         }
-      } catch (_e) {
-        data = null;
       }
       if (!transcript) {
         const fd2 = new FormData();
@@ -848,6 +918,19 @@
         }
         data = await res.json();
         transcript = (data.transcript || "").trim();
+      }
+      if (dictate && transcript) {
+        const input = $("questionInput");
+        if (input) {
+          input.value = transcript;
+          input.focus();
+        }
+        const note = usedDictate
+          ? "Dictated with Sarvam Dictate — numbers and financial terms formatted. Edit if needed, then press Ask."
+          : "Dictate was unavailable, so Saaras transcribed this instead. Edit if needed, then press Ask.";
+        appendChatMessage("assistant", '<span style="color:var(--text-stone)">' + escapeHtml(transcript) + '</span><div style="margin-top:6px;font-size:12px;color:var(--text-stone)">' + note + "</div>");
+        updateTelemetry({ sttMs: data.latency_ms || 0, actionLabel: (usedDictate ? "Dictate" : "Saaras") + " · review before Ask" });
+        return;
       }
       if (!transcript) {
         appendChatMessage(
@@ -883,7 +966,7 @@
     const lang = $("langSelect").value;
     const out = $("briefOutput");
     $("genBriefBtn").disabled = true;
-    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Synthesizing 60-second vernacular Earnings Brief via Sarvam 105B + Bulbul…</div>';
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Writing the 60-second brief and voicing it in your language…</div>';
     try {
       const res = await fetch("/api/audio-brief", {
         method: "POST",
@@ -892,8 +975,28 @@
       });
       if (!res.ok) { const errBody = await res.json().catch(() => ({})); throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status); }
       const data = await res.json();
+      renderBriefCard(data, fid, lang);
+      updateTelemetry({
+        llmMs: data.brief.latency_ms,
+        ttsMs: data.tts_latency_ms,
+        actionLabel: "Audio Brief (" + lang + ") · " + Math.round(data.brief.latency_ms || 0) + " ms",
+      });
+    } catch (err) {
+      out.innerHTML = '<div class="empty-state"><h3>Brief failed</h3><p>' + escapeHtml(err.message) + "</p></div>";
+    } finally {
+      $("genBriefBtn").disabled = false;
+    }
+  }
+
+  function renderBriefCard(data, fid, lang) {
+      const out = $("briefOutput");
       const qa = data.brief;
       out.innerHTML = "";
+      state.lastBriefByFiling[fid] = {
+        text: qa.answer || data.spoken_text || qa.spoken_summary || "",
+        lang: lang,
+      };
+      refreshDubTargets();
 
       const card = document.createElement("div");
       card.className = "msg-card";
@@ -919,17 +1022,8 @@
       if (data.audio_base64) {
         card.insertBefore(createAudioStudio(data.audio_base64, data.audio_mime_type, fid + "_" + lang + "_brief"), card.children[1]);
       }
+      card.insertAdjacentHTML("beforeend", translateActionsHtml(qa.answer, lang));
       out.appendChild(card);
-      updateTelemetry({
-        llmMs: qa.latency_ms,
-        ttsMs: data.tts_latency_ms,
-        actionLabel: "Audio Brief (" + lang + ") · " + Math.round(qa.latency_ms) + " ms",
-      });
-    } catch (err) {
-      out.innerHTML = '<div class="empty-state"><h3>Brief failed</h3><p>' + escapeHtml(err.message) + "</p></div>";
-    } finally {
-      $("genBriefBtn").disabled = false;
-    }
   }
 
   async function runRedFlagsScan() {
@@ -1098,36 +1192,84 @@
     }
   }
 
+  function translateActionsHtml(contentHtml, answerLang) {
+    const plain = String(contentHtml || "").replace(/<[^>]+>/g, " ");
+    const source = detectAnswerLanguage(plain, answerLang || "en-IN");
+    const selected = ($("langSelect") && $("langSelect").value) || "en-IN";
+    let target = selected !== source ? selected : source === "en-IN" ? "hi-IN" : "en-IN";
+    const options = Object.keys(LANG_NAMES)
+      .filter((code) => code !== source)
+      .map((code) => '<option value="' + code + '"' + (code === target ? " selected" : "") + ">" + LANG_NAMES[code] + "</option>")
+      .join("");
+    return (
+      '<div class="msg-actions translate-actions">' +
+      '<button type="button" class="ws-upload-btn translate-answer-btn">Translate</button>' +
+      '<label class="translate-to">to <select class="translate-target" aria-label="Translate into">' + options + "</select></label>" +
+      '<span class="translate-credit">Mayura</span>' +
+      "</div>"
+    );
+  }
+
+  function answerTextForTranslation(card) {
+    const bodyEl = card && card.querySelector(".msg-body");
+    if (!bodyEl) return "";
+    const clone = bodyEl.cloneNode(true);
+    clone.querySelectorAll(".inline-cite").forEach((el) => el.remove());
+    return clone.textContent.replace(/\s+/g, " ").trim();
+  }
+
+  document.addEventListener("change", (e) => {
+    const sel = e.target.closest && e.target.closest(".translate-target");
+    if (!sel) return;
+    const btn = sel.closest(".translate-actions").querySelector(".translate-answer-btn");
+    if (btn) btn.textContent = "Translate";
+  });
+
   document.addEventListener("click", async (e) => {
     const tBtn = e.target.closest(".translate-answer-btn");
     if (tBtn) {
       const card = tBtn.closest(".msg-card");
-      const bodyEl = card && card.querySelector(".msg-body");
-      if (!bodyEl) return;
-      const targetLang = $("langSelect").value || "hi-IN";
+      const text = answerTextForTranslation(card);
+      if (!text) return;
+      const actions = tBtn.closest(".translate-actions");
+      const targetSel = actions && actions.querySelector(".translate-target");
+      const targetLang = (targetSel && targetSel.value) || "hi-IN";
+      const sourceLang = detectAnswerLanguage(text, "en-IN");
       tBtn.disabled = true;
       tBtn.textContent = "Translating…";
       try {
         const res = await fetch("/api/translate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: bodyEl.textContent.trim().slice(0, 950), source_language_code: "en-IN", target_language_code: targetLang }),
+          body: JSON.stringify({ text: text.slice(0, 950), source_language_code: sourceLang, target_language_code: targetLang }),
         });
-        if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.detail || "HTTP " + res.status); }
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(typeof err.detail === "string" ? err.detail : "HTTP " + res.status);
+        }
         const data = await res.json();
         let trBox = card.querySelector(".mayura-translation");
         if (!trBox) {
           trBox = document.createElement("div");
           trBox.className = "mayura-translation";
-          trBox.style.cssText = "margin-top:8px;padding:8px 10px;border-left:2px solid var(--accent-gold,#d8b36a);background:rgba(216,179,106,0.06);font-size:13px;";
-          card.appendChild(trBox);
+          actions.insertAdjacentElement("afterend", trBox);
         }
-        trBox.innerHTML = '<div style="font-size:11px;opacity:0.75;margin-bottom:4px;">Mayura Translation (' + escapeHtml(LANG_LABELS[targetLang] || targetLang) + ')</div>' + escapeHtml(data.translated_text || "");
+        trBox.innerHTML =
+          '<div class="mayura-translation-label">' + escapeHtml(LANG_NAMES[targetLang] || targetLang) + " · translated from " + escapeHtml(LANG_NAMES[sourceLang] || sourceLang) + " with Mayura</div>" +
+          '<div class="mayura-translation-text">' + escapeHtml(data.translated_text || "") + "</div>" +
+          '<div class="mayura-translation-note">Page citations stay on the original answer above.</div>';
+        tBtn.textContent = "Translated";
       } catch (err) {
-        tBtn.textContent = "Translate failed";
+        tBtn.textContent = "Translate";
+        let trBox = card.querySelector(".mayura-translation");
+        if (!trBox) {
+          trBox = document.createElement("div");
+          trBox.className = "mayura-translation";
+          actions.insertAdjacentElement("afterend", trBox);
+        }
+        trBox.innerHTML = '<div class="mayura-translation-note" style="color:var(--tone-watch)">Translation is unavailable right now. ' + escapeHtml(err.message || "") + "</div>";
       } finally {
         tBtn.disabled = false;
-        if (tBtn.textContent === "Translating…") tBtn.textContent = "Translate via Mayura";
       }
       return;
     }
@@ -1141,15 +1283,40 @@
   });
 
 
+  const PRISM_TONE_COPY = {
+    bullish: "Bullish — growth, margins, or asset quality read positively",
+    neutral: "Neutral — steady or mixed, no major surprise",
+    bearish: "Bearish — contraction, margin pressure, or rising stress",
+  };
+  const PRISM_FOCUS_COPY = {
+    growth_momentum: "Growth momentum",
+    margin_pressure: "Margin pressure",
+    asset_quality: "Asset quality",
+    balance_sheet_strength: "Balance sheet strength",
+  };
+  const PRISM_RISK_LABELS = ["Very low", "Low", "Moderate", "High", "Critical"];
+
+  function prismPageChips(fid, pages) {
+    if (!pages || !pages.length) return "";
+    return (
+      '<div class="sources-row"><span class="sources-label">Scored from</span>' +
+      pages
+        .map((pg) => '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + Number(pg) + '">p.' + Number(pg) + "</button>")
+        .join("") +
+      "</div>"
+    );
+  }
+
   async function runPrismTriage() {
     const fid = state.activeFilingId;
     const out = $("flagsOutput");
     const btn = $("prismTriageBtn");
     if (btn) btn.disabled = true;
     const box = document.createElement("div");
-    box.className = "msg-card";
-    box.innerHTML = '<div class="msg-meta"><span>Sarvam Prism · System-1 Pre-Buy Triage</span></div><div class="msg-body"><span class="spinner"></span> Scoring calibrated tone, risk severity, and caution probability…</div>';
+    box.className = "msg-card prism-card";
+    box.innerHTML = '<div class="msg-meta"><span>Pre-Buy Check · Sarvam Prism</span></div><div class="msg-body"><span class="spinner"></span> Reading the filing\'s tone, risk level, and caution signals…</div>';
     if (out.querySelector(".empty-state")) out.innerHTML = "";
+    out.querySelectorAll(".prism-card").forEach((el) => el.remove());
     out.prepend(box);
     try {
       const res = await fetch("/api/prism-triage", {
@@ -1157,56 +1324,185 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filing_id: fid }),
       });
-      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || "HTTP " + res.status); }
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        throw new Error(typeof e.detail === "string" ? e.detail : "HTTP " + res.status);
+      }
       const data = await res.json();
       const dec = data.decisions || {};
       const tone = dec.earnings_tone || {};
       const risk = dec.risk_severity || {};
       const caution = dec.pre_buy_caution || {};
       const focus = dec.primary_focus || {};
-      const tonePct = typeof tone.confidence === "number" ? Math.round(tone.confidence * 100) + "%" : "";
-      const cautionPct = typeof caution.noul === "number" ? Math.round(caution.noul * 100) + "%" : "";
-      const riskScore = typeof risk.score === "number" ? risk.score.toFixed(2) + " / 4.0" : "—";
+      const pct = (v) => (typeof v === "number" ? Math.round(v * 100) + "%" : "—");
+      const riskIdx = typeof risk.score === "number" ? Math.max(0, Math.min(4, Math.round(risk.score))) : null;
+      const riskLabel = riskIdx === null ? "—" : PRISM_RISK_LABELS[riskIdx];
+      const cautionVal = typeof caution.noul === "number" ? caution.noul : null;
+      const cautionCopy =
+        cautionVal === null
+          ? "—"
+          : cautionVal >= 0.6
+            ? "Yes — read the footnotes before buying"
+            : cautionVal >= 0.4
+              ? "Borderline — skim the footnotes and watch-outs"
+              : "No strong caution signal — still verify the cited pages";
+      const offline = String(data.model || "").includes("offline");
+      const rows = [
+        ["Earnings tone", PRISM_TONE_COPY[tone.choice] || String(tone.choice || "—"), typeof tone.confidence === "number" ? pct(tone.confidence) + " confidence" : ""],
+        ["Red-flag risk", riskLabel + (typeof risk.score === "number" ? " (" + risk.score.toFixed(1) + " / 4)" : ""), typeof risk.confidence === "number" ? pct(risk.confidence) + " confidence" : ""],
+        ["Pause and check footnotes?", cautionCopy, cautionVal === null ? "" : pct(cautionVal) + " caution"],
+        ["What stands out", PRISM_FOCUS_COPY[focus.choice] || String(focus.choice || "—").replace(/_/g, " "), typeof focus.confidence === "number" ? pct(focus.confidence) + " confidence" : ""],
+      ];
       box.innerHTML =
-        '<div class="msg-meta"><span>Sarvam Prism · Pre-Buy Triage</span><span class="mono">' + escapeHtml(data.model || "sarvam-prism") + " · " + Math.round(data.latency_ms || 0) + " ms</span></div>" +
-        '<div class="msg-body">' +
-        "<strong>Earnings Tone:</strong> " + escapeHtml(String(tone.choice || "neutral").toUpperCase()) + (tonePct ? " (" + tonePct + " confidence)" : "") +
-        " &nbsp;·&nbsp; <strong>Risk Severity:</strong> " + escapeHtml(riskScore) +
-        " &nbsp;·&nbsp; <strong>Pre-Buy Caution:</strong> " + escapeHtml(cautionPct || "—") +
-        " &nbsp;·&nbsp; <strong>Primary Focus:</strong> " + escapeHtml(String(focus.choice || "—").replace(/_/g, " ")) +
-        "</div>";
+        '<div class="msg-meta"><span>Pre-Buy Check · Sarvam Prism</span><span class="mono">' + escapeHtml(data.company || "") + (offline ? " · offline preview" : "") + (typeof data.latency_ms === "number" ? " · " + fmtSecs(data.latency_ms) : "") + "</span></div>" +
+        '<div class="prism-grid">' +
+        rows
+          .map(
+            (r) =>
+              '<div class="prism-row"><span class="prism-k">' + escapeHtml(r[0]) + '</span><span class="prism-v">' + escapeHtml(r[1]) + '</span><span class="prism-c">' + escapeHtml(r[2]) + "</span></div>"
+          )
+          .join("") +
+        "</div>" +
+        prismPageChips(fid, data.cited_pages) +
+        '<p class="prism-note">A fast calibrated read of the filing excerpt, not investment advice. Run the audit scan for the number-backed red flags behind it.</p>';
+      updateTelemetry({ actionLabel: "Pre-Buy Check · " + Math.round(data.latency_ms || 0) + " ms" });
     } catch (err) {
-      box.innerHTML = '<div class="msg-meta"><span>Sarvam Prism</span></div><div class="msg-body" style="color:var(--tone-danger)">Prism triage failed: ' + escapeHtml(err.message) + "</div>";
+      box.innerHTML = '<div class="msg-meta"><span>Pre-Buy Check · Sarvam Prism</span></div><div class="msg-body" style="color:var(--tone-watch)">The pre-buy check is unavailable right now. ' + escapeHtml(err.message) + " You can still run the audit scan.</div>";
     } finally {
       if (btn) btn.disabled = false;
     }
   }
 
+  function dubTargetFor(sourceLang) {
+    const sel = $("dubTargetSelect");
+    if (sel && sel.value && sel.value !== sourceLang) return sel.value;
+    return sourceLang === "hi-IN" ? "ta-IN" : "hi-IN";
+  }
+
+  function refreshDubTargets() {
+    const sel = $("dubTargetSelect");
+    if (!sel) return;
+    const fid = state.activeFilingId;
+    const brief = state.lastBriefByFiling[fid];
+    const sourceLang = (brief && brief.lang) || "en-IN";
+    const prev = sel.value;
+    const preferred = prev && prev !== sourceLang ? prev : sourceLang === "hi-IN" ? "ta-IN" : "hi-IN";
+    sel.innerHTML = Object.keys(LANG_NAMES)
+      .filter((code) => code !== sourceLang)
+      .map((code) => '<option value="' + code + '"' + (code === preferred ? " selected" : "") + ">" + LANG_NAMES[code] + "</option>")
+      .join("");
+  }
+
+  function parseSrt(srt) {
+    return String(srt || "")
+      .replace(/\r/g, "")
+      .split(/\n\n+/)
+      .map((block) => block.split("\n").filter(Boolean))
+      .filter((lines) => lines.length >= 2)
+      .map((lines) => {
+        const timeIdx = lines.findIndex((l) => l.includes("-->"));
+        return timeIdx >= 0 ? lines.slice(timeIdx + 1).join(" ").trim() : "";
+      })
+      .filter(Boolean);
+  }
+
+  async function ensureBriefForDub(fid) {
+    const cached = state.lastBriefByFiling[fid];
+    if (cached && cached.text) return cached;
+    const res = await fetch("/api/audio-brief", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filing_id: fid, language_code: "en-IN" }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status);
+    }
+    const data = await res.json();
+    renderBriefCard(data, fid, "en-IN");
+    return state.lastBriefByFiling[fid];
+  }
+
   async function dubBriefing() {
     const fid = state.activeFilingId;
-    const lang = $("langSelect").value;
-    const targets = lang && lang !== "en-IN" ? [lang] : ["hi-IN", "od-IN"];
     const out = $("briefOutput");
     const btn = $("dubBriefBtn");
     if (btn) btn.disabled = true;
     const box = document.createElement("div");
-    box.className = "msg-card";
-    box.innerHTML = '<div class="msg-meta"><span>Content Studio Dubbing</span></div><div class="msg-body"><span class="spinner"></span> Creating voice-cloned dubbing job (' + escapeHtml(targets.join(", ")) + ")…</div>";
-    if (out.querySelector(".empty-state")) out.innerHTML = "";
-    out.prepend(box);
+    box.className = "msg-card dub-card";
     try {
+      const hadBrief = Boolean(state.lastBriefByFiling[fid] && state.lastBriefByFiling[fid].text);
+      box.innerHTML = '<div class="msg-meta"><span>Dubbed Brief · Content Studio</span></div><div class="msg-body"><span class="spinner"></span> ' + (hadBrief ? "Preparing this brief for dubbing…" : "Generating the English 60-second brief first…") + "</div>";
+      const brief = await ensureBriefForDub(fid);
+      if (!brief || !brief.text) throw new Error("No brief text to dub.");
+      if (out.querySelector(".empty-state")) out.innerHTML = "";
+      out.querySelectorAll(".dub-card").forEach((el) => el.remove());
+      out.prepend(box);
+      const sourceLang = brief.lang || "en-IN";
+      const target = dubTargetFor(sourceLang);
+      box.innerHTML = '<div class="msg-meta"><span>Dubbed Brief · Content Studio</span></div><div class="msg-body"><span class="spinner"></span> Dubbing the ' + escapeHtml(LANG_NAMES[sourceLang] || sourceLang) + " brief into " + escapeHtml(LANG_NAMES[target] || target) + "… this usually takes under a minute.</div>";
       const res = await fetch("/api/dub", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filing_id: fid, source_language_code: "en-IN", target_language_codes: targets }),
+        body: JSON.stringify({ filing_id: fid, source_language_code: sourceLang, target_language_codes: [target], text: brief.text.slice(0, 1500) }),
       });
-      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || "HTTP " + res.status); }
-      const data = await res.json();
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        throw new Error(typeof e.detail === "string" ? e.detail : "HTTP " + res.status);
+      }
+      const job = await res.json();
+      if (!job.job_id) throw new Error("Dubbing did not return a job.");
+      const deadline = Date.now() + 4 * 60 * 1000;
+      let audioReady = false;
+      let srtReady = false;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 5000));
+        const st = await fetch("/api/dub/" + encodeURIComponent(job.job_id));
+        if (!st.ok) continue;
+        const status = await st.json();
+        const live = ((status.live || {}).data) || {};
+        const exports = (((status.exports || {}).data) || {}).exports || [];
+        const label = live.current_step_label || live.status || "Working";
+        const progress = typeof live.progress === "number" ? " · " + Math.round(live.progress) + "%" : "";
+        if (String(live.status || "").toLowerCase() === "failed") throw new Error(live.error_message || "Dubbing failed.");
+        audioReady = exports.some((x) => x.export_type === "audio" && x.status === "completed" && (!x.target_language || x.target_language === target));
+        srtReady = exports.some((x) => x.export_type === "srt" && x.status === "completed" && (!x.target_language || x.target_language === target));
+        if (audioReady) break;
+        const progressBody = box.querySelector(".msg-body");
+        if (progressBody) progressBody.innerHTML = '<span class="spinner"></span> Dubbing into ' + escapeHtml(LANG_NAMES[target] || target) + " · " + escapeHtml(label) + escapeHtml(progress);
+      }
+      if (!audioReady) {
+        box.innerHTML = '<div class="msg-meta"><span>Dubbed Brief · Content Studio</span></div><div class="msg-body" style="color:var(--tone-watch)">The ' + escapeHtml(LANG_NAMES[target] || target) + " dub is still processing. Try Dub Brief again in a minute.</div>";
+        return;
+      }
+      const mediaUrl = "/api/dub/" + encodeURIComponent(job.job_id) + "/media?kind=audio&lang=" + encodeURIComponent(target);
+      let subtitleHtml = "";
+      if (srtReady) {
+        try {
+          const srtRes = await fetch("/api/dub/" + encodeURIComponent(job.job_id) + "/media?kind=srt&lang=" + encodeURIComponent(target));
+          if (srtRes.ok) {
+            const lines = parseSrt(await srtRes.text());
+            if (lines.length) {
+              subtitleHtml = '<div class="dub-subtitles"><div class="mayura-translation-label">' + escapeHtml(LANG_NAMES[target] || target) + " subtitles</div>" + lines.map((l) => "<p>" + escapeHtml(l) + "</p>").join("") + "</div>";
+            }
+          }
+        } catch (_e) {
+          subtitleHtml = "";
+        }
+      }
       box.innerHTML =
-        '<div class="msg-meta"><span>Content Studio Dubbing</span><span class="mono">' + escapeHtml(data.status || "queued") + " · " + Math.round(data.latency_ms || 0) + " ms</span></div>" +
-        '<div class="msg-body"><strong>Job ID:</strong> <code>' + escapeHtml(data.job_id || "") + "</code> · <strong>Target Languages:</strong> " + escapeHtml((data.target_langs || []).join(", ")) + " (Voice Cloning + Audio + SRT)</div>";
+        '<div class="msg-meta"><span>Dubbed Brief · Content Studio</span><span class="mono">' + escapeHtml(LANG_NAMES[sourceLang] || sourceLang) + " → " + escapeHtml(LANG_NAMES[target] || target) + "</span></div>" +
+        '<div class="msg-body">The 60-second brief, dubbed into ' + escapeHtml(LANG_NAMES[target] || target) + " with Content Studio.</div>" +
+        '<audio class="dub-audio" controls preload="metadata" src="' + mediaUrl + '"></audio>' +
+        '<div class="audio-tools-row"><a class="dl-btn" href="' + mediaUrl + '" download="bhav_' + escapeHtml(fid) + "_" + escapeHtml(target) + '_dub.wav">↓ Export dub</a></div>' +
+        subtitleHtml;
+      updateTelemetry({ actionLabel: "Dubbed Brief · " + target });
     } catch (err) {
-      box.innerHTML = '<div class="msg-meta"><span>Content Studio Dubbing</span></div><div class="msg-body" style="color:var(--tone-danger)">Dubbing job failed: ' + escapeHtml(err.message) + "</div>";
+      if (!box.isConnected) {
+        if (out.querySelector(".empty-state")) out.innerHTML = "";
+        out.prepend(box);
+      }
+      box.innerHTML = '<div class="msg-meta"><span>Dubbed Brief · Content Studio</span></div><div class="msg-body" style="color:var(--tone-watch)">Dubbing is unavailable right now. ' + escapeHtml(err.message) + " The spoken brief above still plays in your selected language.</div>";
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -1291,9 +1587,15 @@
       e.preventDefault();
       submitQuestion($("questionInput").value);
     });
-    $("micBtn").addEventListener("click", toggleMicRecording);
+    $("micBtn").addEventListener("click", () => {
+      if (!(state.mediaRecorder && state.mediaRecorder.state === "recording")) state.voiceMode = "ask";
+      toggleMicRecording();
+    });
     $("genBriefBtn").addEventListener("click", generateAudioBrief);
+    refreshDubTargets();
     $("scanFlagsBtn").addEventListener("click", runRedFlagsScan);
+    if ($("prismTriageBtn")) $("prismTriageBtn").addEventListener("click", runPrismTriage);
+    if ($("dubBriefBtn")) $("dubBriefBtn").addEventListener("click", dubBriefing);
     $("compareForm").addEventListener("submit", runCompare);
 
     document.querySelectorAll(".cmp-preset").forEach((btn) => {

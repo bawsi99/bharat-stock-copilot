@@ -34,7 +34,7 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 ## What Bhav does
 
 - **Cited Q&A with a live PDF page inspector.** Every answer carries inline `[Page N]` citations; clicking one opens the exact rendered filing page next to Sarvam Vision's extracted Markdown.
-- **Voice in, voice out (`/api/transcribe` + `/api/ask` + `/api/voice-ask`).** Apple-style composer microphone button captures browser/mobile audio (WebM/OGG/WAV, auto-normalized via `ffmpeg` to 16kHz mono WAV) → Saaras codemix STT transcription into the composer → grounded Sarvam 105B answer → Bulbul spoken reply.
+- **Voice in, voice out.** The composer microphone asks by voice: Saaras transcribes a Hinglish or Indian-language question, Sarvam 105B answers from the filing, and Bulbul speaks the reply. **Dictate a question** is the careful alternative: Sarvam Dictate writes the spoken question into the box with formatted numbers and financial terms, so you can review it before pressing Ask.
 - **60-second Executive Audio Briefs.** One-click spoken earnings summary in the selected language, with waveform playback, speed control, and WAV download.
 - **Red-Flag Scanner.** Surfaces concrete, number-backed risks and guidance shifts with severity labels and page citations.
 - **Cross-Company Comparison.** Side-by-side grounded comparison across filings with per-company page citations.
@@ -45,17 +45,19 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 ## Sarvam AI Products Used (9 Integrated)
 
-| # | Sarvam Product | API Endpoint | Role in Bhav |
+Each product does a job a retail investor actually has. None of them is a hidden API checkbox.
+
+| # | Sarvam Product | What the investor gets | Why it belongs in Bhav |
 | :---: | --- | --- | --- |
-| 1 | **Sarvam 105B** | `POST /v2/chat/completions` | Grounded financial Q&A, Red-Flag Scanner, Cross-Company Comparison, and Executive Audio Brief generation with strict inline `[Page N]` citations |
-| 2 | **Sarvam Vision (Document AI)** | `POST /doc-ai/v1/job/parse` | Layout-aware parsing of Indian annual reports and earnings filings into page-indexed Markdown, preserving multi-column tables and footnotes |
-| 3 | **Saaras** | `POST /speech-to-text` | Multilingual Indian speech-to-text for live Hinglish and regional-language voice queries (`/api/transcribe`, `/api/voice-ask`) |
-| 4 | **Bulbul** | `POST /text-to-speech` | Natural spoken answers and 60-second Executive Audio Briefs in the selected Indian language |
-| 5 | **Mayura / Sarvam Translate** | `POST /translate` (`mayura:v1`) | One-click formal financial translation of answers, KPI summaries, and briefings across all 10 Indian languages and English (`/api/translate`) |
-| 6 | **Dictate** | `POST /v2/dictate` | Punctuated financial voice dictation with Indian market keyterm vocabulary (`FY27`, `EBITDA`, `GNPA`, `NIM`, `Nifty 50`, company names) via `/api/dictate` |
-| 7 | **Token Factory** | `POST /v2/embeddings` (`embeddinggemma-2`) | 768-dim semantic chunk embeddings blended with BM25 for accurate page retrieval across long 45–300 page filings |
-| 8 | **Sarvam Prism** | `POST /v2/systemone` (`sarvam-prism`) | Calibrated System-1 pre-buy decision triage scoring earnings tone, red-flag risk severity, and footnote caution probabilities (`/api/prism-triage`) |
-| 9 | **Content Studio** | `POST /dubbing/jobs` | Voice-cloned multi-language dubbing and SRT subtitle generation for executive earnings briefs across Indian languages (`/api/dub`) |
+| 1 | **Sarvam Vision (Document AI)** | The cited PDF page, with tables intact | Indian earnings PDFs are multi-column and table-heavy. Vision turns them into page-indexed Markdown so every later answer can point at the exact page. |
+| 2 | **Sarvam 105B** | Grounded answers, follow-ups, red flags, comparisons, and the 60-second brief | Reads the retrieved pages, answers in the chosen language, cites `[Page N]`, and refuses figures the filing does not state. |
+| 3 | **Saaras** | Ask by speaking | Retail investors often mix Hindi and English. Saaras codemix speech-to-text turns that spoken question into the query Bhav answers aloud. |
+| 4 | **Dictate** | A formatted question you can check before asking | Dictation writes numbers and market terms (FY27, EBITDA, GNPA, NIM) cleanly into the composer, then waits for Ask instead of firing immediately. |
+| 5 | **Bulbul** | Spoken answers and 60-second briefs in 10 Indian languages + English | A pre-buy check is easier to hear on a phone than to read as a dense filing. |
+| 6 | **Mayura / Sarvam Translate** | Translate an answer or brief into another language | After a Hindi answer, one control translates it to English, Tamil, Odia, or any other supported language, while the original page citations stay visible. |
+| 7 | **Token Factory Embeddings** | Better page retrieval on long filings | `embeddinggemma-2` vectors are blended with keyword retrieval, so a vernacular or paraphrased question can still land on the right page of a long filing. |
+| 8 | **Sarvam Prism** | A fast pre-buy check: tone, risk level, caution, and source pages | Before reading every red flag, Prism scores whether the filing reads bullish, how severe the risk looks, and whether the footnotes deserve a pause. |
+| 9 | **Content Studio** | The earnings brief dubbed into another Indian language, with subtitles | One grounded brief can be heard in a second language without rewriting it, which is the point of a vernacular research desk. |
 
 ## 10 Indian Languages (+ English — 11 Total)
 
@@ -86,11 +88,21 @@ flowchart LR
     STT --> RAG["Hybrid retrieval<br/>(BM25 + vernacular finance terms)"]
     TEXT["Typed query"] --> RAG
     IDX --> RAG
-    RAG --> LLM["Sarvam 105B<br/>grounded answer + citations"]
+    IDX --> EMB["Token Factory<br/>embeddinggemma-2 + BM25"]
+    RAG --> EMB
+    EMB --> LLM["Sarvam 105B<br/>grounded answer + citations"]
+    CONV --> DICT["Dictate<br/>formatted dictation, review before Ask"]
+    DICT --> RAG
     LLM --> VER["Numeric grounding<br/>& abstention verifier"]
     VER --> TTS["Bulbul TTS"]
+    VER --> MAY["Mayura Translate"]
+    VER --> PRISM["Sarvam Prism<br/>pre-buy check"]
+    TTS --> DUB["Content Studio<br/>dubbed brief + subtitles"]
     VER --> UI["Bhav UI<br/>answer + cited pages"]
     TTS --> UI
+    MAY --> UI
+    PRISM --> UI
+    DUB --> UI
 ```
 
 ```
