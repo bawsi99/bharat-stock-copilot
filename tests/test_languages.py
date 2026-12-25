@@ -27,6 +27,7 @@ EXPECTED_LANGUAGES = {
     "gu-IN": "Gujarati",
     "ml-IN": "Malayalam",
     "pa-IN": "Punjabi",
+    "od-IN": "Odia",
 }
 
 
@@ -47,7 +48,7 @@ def test_health_exposes_all_ten_languages() -> None:
     assert res.status_code == 200
     langs = res.json()["languages"]
     assert set(langs) == set(EXPECTED_LANGUAGES)
-    assert len(langs) == 10
+    assert len(langs) == 11
 
 
 def test_frontend_language_selector_lists_all_ten() -> None:

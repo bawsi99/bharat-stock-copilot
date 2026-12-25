@@ -102,6 +102,8 @@
     "gu-IN": "Gujarati",
     "ml-IN": "Malayalam",
     "pa-IN": "Punjabi",
+    "od-IN": "Odia",
+    "od-IN": "Odia",
   };
   function applyCompactSelectLabels() {
     const compact = isMobileWorkspace();
@@ -662,7 +664,8 @@
       card.innerHTML =
         '<div class="msg-meta"><span>Answer</span>' + caption + "</div>" +
         '<div class="msg-body">' + contentHtml + "</div>" +
-        sourcesRow(missing);
+        sourcesRow(missing) +
+        '<div class="msg-actions" style="margin-top:8px;display:flex;gap:8px;align-items:center;"><button type="button" class="ws-upload-btn translate-answer-btn" style="font-size:11px;padding:4px 8px;">Translate via Mayura</button></div>';
 
       if (meta.audioBase64) {
         card.insertBefore(
@@ -822,13 +825,30 @@
       fd.append("audio", blob, "query." + ext);
       fd.append("language_code", lang || "unknown");
       fd.append("mode", "codemix");
-      const res = await fetch("/api/transcribe", { method: "POST", body: fd });
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.detail || "HTTP " + res.status);
+      let data = null;
+      let transcript = "";
+      try {
+        const dRes = await fetch("/api/dictate", { method: "POST", body: fd });
+        if (dRes.ok) {
+          data = await dRes.json();
+          transcript = (data.text || data.transcript || "").trim();
+        }
+      } catch (_e) {
+        data = null;
       }
-      const data = await res.json();
-      const transcript = (data.transcript || "").trim();
+      if (!transcript) {
+        const fd2 = new FormData();
+        fd2.append("audio", blob, "query." + ext);
+        fd2.append("language_code", lang || "unknown");
+        fd2.append("mode", "codemix");
+        const res = await fetch("/api/transcribe", { method: "POST", body: fd2 });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.detail || "HTTP " + res.status);
+        }
+        data = await res.json();
+        transcript = (data.transcript || "").trim();
+      }
       if (!transcript) {
         appendChatMessage(
           "assistant",
@@ -1078,7 +1098,39 @@
     }
   }
 
-  document.addEventListener("click", (e) => {
+  document.addEventListener("click", async (e) => {
+    const tBtn = e.target.closest(".translate-answer-btn");
+    if (tBtn) {
+      const card = tBtn.closest(".msg-card");
+      const bodyEl = card && card.querySelector(".msg-body");
+      if (!bodyEl) return;
+      const targetLang = $("langSelect").value || "hi-IN";
+      tBtn.disabled = true;
+      tBtn.textContent = "Translating…";
+      try {
+        const res = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: bodyEl.textContent.trim().slice(0, 950), source_language_code: "en-IN", target_language_code: targetLang }),
+        });
+        if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.detail || "HTTP " + res.status); }
+        const data = await res.json();
+        let trBox = card.querySelector(".mayura-translation");
+        if (!trBox) {
+          trBox = document.createElement("div");
+          trBox.className = "mayura-translation";
+          trBox.style.cssText = "margin-top:8px;padding:8px 10px;border-left:2px solid var(--accent-gold,#d8b36a);background:rgba(216,179,106,0.06);font-size:13px;";
+          card.appendChild(trBox);
+        }
+        trBox.innerHTML = '<div style="font-size:11px;opacity:0.75;margin-bottom:4px;">Mayura Translation (' + escapeHtml(LANG_LABELS[targetLang] || targetLang) + ')</div>' + escapeHtml(data.translated_text || "");
+      } catch (err) {
+        tBtn.textContent = "Translate failed";
+      } finally {
+        tBtn.disabled = false;
+        if (tBtn.textContent === "Translating…") tBtn.textContent = "Translate via Mayura";
+      }
+      return;
+    }
     const btn = e.target.closest(".inline-cite, .cite-pill, .kpi-cell");
     if (!btn) return;
     const fid = btn.dataset.fid || state.activeFilingId;
@@ -1087,6 +1139,78 @@
     // On phones the inspector is its own pane — bring the cited page straight into view.
     if (isMobileWorkspace()) setMobilePane("inspector");
   });
+
+
+  async function runPrismTriage() {
+    const fid = state.activeFilingId;
+    const out = $("flagsOutput");
+    const btn = $("prismTriageBtn");
+    if (btn) btn.disabled = true;
+    const box = document.createElement("div");
+    box.className = "msg-card";
+    box.innerHTML = '<div class="msg-meta"><span>Sarvam Prism · System-1 Pre-Buy Triage</span></div><div class="msg-body"><span class="spinner"></span> Scoring calibrated tone, risk severity, and caution probability…</div>';
+    if (out.querySelector(".empty-state")) out.innerHTML = "";
+    out.prepend(box);
+    try {
+      const res = await fetch("/api/prism-triage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filing_id: fid }),
+      });
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || "HTTP " + res.status); }
+      const data = await res.json();
+      const dec = data.decisions || {};
+      const tone = dec.earnings_tone || {};
+      const risk = dec.risk_severity || {};
+      const caution = dec.pre_buy_caution || {};
+      const focus = dec.primary_focus || {};
+      const tonePct = typeof tone.confidence === "number" ? Math.round(tone.confidence * 100) + "%" : "";
+      const cautionPct = typeof caution.noul === "number" ? Math.round(caution.noul * 100) + "%" : "";
+      const riskScore = typeof risk.score === "number" ? risk.score.toFixed(2) + " / 4.0" : "—";
+      box.innerHTML =
+        '<div class="msg-meta"><span>Sarvam Prism · Pre-Buy Triage</span><span class="mono">' + escapeHtml(data.model || "sarvam-prism") + " · " + Math.round(data.latency_ms || 0) + " ms</span></div>" +
+        '<div class="msg-body">' +
+        "<strong>Earnings Tone:</strong> " + escapeHtml(String(tone.choice || "neutral").toUpperCase()) + (tonePct ? " (" + tonePct + " confidence)" : "") +
+        " &nbsp;·&nbsp; <strong>Risk Severity:</strong> " + escapeHtml(riskScore) +
+        " &nbsp;·&nbsp; <strong>Pre-Buy Caution:</strong> " + escapeHtml(cautionPct || "—") +
+        " &nbsp;·&nbsp; <strong>Primary Focus:</strong> " + escapeHtml(String(focus.choice || "—").replace(/_/g, " ")) +
+        "</div>";
+    } catch (err) {
+      box.innerHTML = '<div class="msg-meta"><span>Sarvam Prism</span></div><div class="msg-body" style="color:var(--tone-danger)">Prism triage failed: ' + escapeHtml(err.message) + "</div>";
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function dubBriefing() {
+    const fid = state.activeFilingId;
+    const lang = $("langSelect").value;
+    const targets = lang && lang !== "en-IN" ? [lang] : ["hi-IN", "od-IN"];
+    const out = $("briefOutput");
+    const btn = $("dubBriefBtn");
+    if (btn) btn.disabled = true;
+    const box = document.createElement("div");
+    box.className = "msg-card";
+    box.innerHTML = '<div class="msg-meta"><span>Content Studio Dubbing</span></div><div class="msg-body"><span class="spinner"></span> Creating voice-cloned dubbing job (' + escapeHtml(targets.join(", ")) + ")…</div>";
+    if (out.querySelector(".empty-state")) out.innerHTML = "";
+    out.prepend(box);
+    try {
+      const res = await fetch("/api/dub", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filing_id: fid, source_language_code: "en-IN", target_language_codes: targets }),
+      });
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || "HTTP " + res.status); }
+      const data = await res.json();
+      box.innerHTML =
+        '<div class="msg-meta"><span>Content Studio Dubbing</span><span class="mono">' + escapeHtml(data.status || "queued") + " · " + Math.round(data.latency_ms || 0) + " ms</span></div>" +
+        '<div class="msg-body"><strong>Job ID:</strong> <code>' + escapeHtml(data.job_id || "") + "</code> · <strong>Target Languages:</strong> " + escapeHtml((data.target_langs || []).join(", ")) + " (Voice Cloning + Audio + SRT)</div>";
+    } catch (err) {
+      box.innerHTML = '<div class="msg-meta"><span>Content Studio Dubbing</span></div><div class="msg-body" style="color:var(--tone-danger)">Dubbing job failed: ' + escapeHtml(err.message) + "</div>";
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
 
   async function init() {
     $("navOpenTerminalBtn").addEventListener("click", () => switchView("workspace"));

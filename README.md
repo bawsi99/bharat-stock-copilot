@@ -13,7 +13,7 @@
 
 **Live demo:** [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/)
 
-Bhav is a vernacular research terminal for Indian equities. Ask hard numeric questions about NSE/BSE earnings releases, investor presentations, and annual reports in **10 Indian languages**, by voice or text, and inspect every cited PDF page, extracted table, red flag, cross-company comparison, and 60-second executive audio brief in one workspace.
+Bhav is a vernacular research terminal for Indian equities. Ask hard numeric questions about NSE/BSE earnings releases, investor presentations, and annual reports in **10 Indian languages + English (11 total)**, by voice or text, and inspect every cited PDF page, extracted table, red flag, cross-company comparison, and 60-second executive audio brief in one workspace.
 
 Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Manawat.
 
@@ -43,29 +43,35 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 - **Upload any filing.** Drop in a new PDF and query it immediately.
 - **Zero-credit public demo.** Frequently requested samples are served from a curated response cache, with per-IP and global rate limits on live Sarvam calls.
 
-## 4 Sarvam AI products used
+## Sarvam AI Products Used (9 Integrated)
 
-| # | Sarvam product | API | Role in Bhav |
+| # | Sarvam Product | API Endpoint | Role in Bhav |
 | :---: | --- | --- | --- |
-| 1 | **Sarvam Vision (Document AI)** | `POST /doc-ai/v1/job/parse` | Layout-aware parsing of Indian annual reports and earnings filings into page-indexed Markdown, preserving multi-column tables and footnotes |
-| 2 | **Sarvam 105B** | `POST /v2/chat/completions` | Grounded financial Q&A, Red-Flag Scanner, Cross-Company Comparison, and Executive Audio Brief generation, constrained to answer only from retrieved filing excerpts with strict page citations |
-| 3 | **Saaras (STT)** | `POST /speech-to-text` | Multilingual Indian voice input, including Hinglish and other code-mixed speech |
-| 4 | **Bulbul (TTS)** | `POST /text-to-speech` | Natural spoken answers and 60-second Executive Audio Briefs in the selected Indian language |
+| 1 | **Sarvam 105B** | `POST /v2/chat/completions` | Grounded financial Q&A, Red-Flag Scanner, Cross-Company Comparison, and Executive Audio Brief generation with strict inline `[Page N]` citations |
+| 2 | **Sarvam Vision (Document AI)** | `POST /doc-ai/v1/job/parse` | Layout-aware parsing of Indian annual reports and earnings filings into page-indexed Markdown, preserving multi-column tables and footnotes |
+| 3 | **Saaras** | `POST /speech-to-text` | Multilingual Indian speech-to-text for live Hinglish and regional-language voice queries (`/api/transcribe`, `/api/voice-ask`) |
+| 4 | **Bulbul** | `POST /text-to-speech` | Natural spoken answers and 60-second Executive Audio Briefs in the selected Indian language |
+| 5 | **Mayura / Sarvam Translate** | `POST /translate` (`mayura:v1`) | One-click formal financial translation of answers, KPI summaries, and briefings across all 10 Indian languages and English (`/api/translate`) |
+| 6 | **Dictate** | `POST /v2/dictate` | Punctuated financial voice dictation with Indian market keyterm vocabulary (`FY27`, `EBITDA`, `GNPA`, `NIM`, `Nifty 50`, company names) via `/api/dictate` |
+| 7 | **Token Factory** | `POST /v2/embeddings` (`embeddinggemma-2`) | 768-dim semantic chunk embeddings blended with BM25 for accurate page retrieval across long 45–300 page filings |
+| 8 | **Sarvam Prism** | `POST /v2/systemone` (`sarvam-prism`) | Calibrated System-1 pre-buy decision triage scoring earnings tone, red-flag risk severity, and footnote caution probabilities (`/api/prism-triage`) |
+| 9 | **Content Studio** | `POST /dubbing/jobs` | Voice-cloned multi-language dubbing and SRT subtitle generation for executive earnings briefs across Indian languages (`/api/dub`) |
 
-## 10 Indian languages supported
+## 10 Indian Languages (+ English — 11 Total)
 
-| Language | Code | Native script example |
-| --- | --- | --- |
-| English (India) | `en-IN` | English |
-| Hindi / Hinglish | `hi-IN` | हिन्दी |
-| Tamil | `ta-IN` | தமிழ் |
-| Telugu | `te-IN` | తెలుగు |
-| Kannada | `kn-IN` | ಕನ್ನಡ |
-| Bengali | `bn-IN` | বাংলা |
-| Marathi | `mr-IN` | मराठी |
-| Gujarati | `gu-IN` | ગુજરાતી |
-| Malayalam | `ml-IN` | മലയാളം |
-| Punjabi | `pa-IN` | ਪੰਜਾਬੀ |
+| # | Language | Code | Native Script |
+| :---: | --- | --- | --- |
+| 1 | Hindi / Hinglish | `hi-IN` | हिन्दी |
+| 2 | Tamil | `ta-IN` | தமிழ் |
+| 3 | Telugu | `te-IN` | తెలుగు |
+| 4 | Kannada | `kn-IN` | ಕನ್ನಡ |
+| 5 | Bengali | `bn-IN` | বাংলা |
+| 6 | Marathi | `mr-IN` | मराठी |
+| 7 | Gujarati | `gu-IN` | ગુજરાતી |
+| 8 | Malayalam | `ml-IN` | മലയാളം |
+| 9 | Punjabi | `pa-IN` | ਪੰਜਾਬੀ |
+| 10 | Odia | `od-IN` | ଓଡ଼ିଆ |
+| + | English (India) | `en-IN` | English |
 
 The language selector applies to typed Q&A, voice Q&A, red-flag scans, comparisons, and audio briefs. Answers are generated in the chosen language while keeping filing numbers and currency units intact.
 

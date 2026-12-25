@@ -1,10 +1,11 @@
-"""Async Sarvam AI REST client for Vision (Document AI), Sarvam 105B, Saaras v4, and Bulbul."""
+"""Async Sarvam AI REST client for Vision, Sarvam 105B, Saaras, Bulbul, Mayura, Dictate, Token Factory, Prism, and Content Studio."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
 import html
+import json
 import os
 import re
 import time
@@ -31,7 +32,40 @@ SUPPORTED_LANGUAGES: dict[str, dict[str, str]] = {
     "gu-IN": {"label": "Gujarati", "speaker": "shubh_enhi_ads"},
     "ml-IN": {"label": "Malayalam", "speaker": "shubh_enhi_ads"},
     "pa-IN": {"label": "Punjabi", "speaker": "shubh_enhi_ads"},
+    "od-IN": {"label": "Odia", "speaker": "shubh_enhi_ads"},
 }
+
+DUBBING_LANGUAGE_NAMES: dict[str, str] = {
+    "en-IN": "English",
+    "hi-IN": "Hindi",
+    "ta-IN": "Tamil",
+    "te-IN": "Telugu",
+    "kn-IN": "Kannada",
+    "bn-IN": "Bengali",
+    "mr-IN": "Marathi",
+    "gu-IN": "Gujarati",
+    "ml-IN": "Malayalam",
+    "pa-IN": "Punjabi",
+    "od-IN": "Odia",
+}
+
+DEFAULT_FINANCIAL_VOCABULARY: list[dict[str, Any]] = [
+    {"word": "HDFC Bank", "description": "Indian private sector bank"},
+    {"word": "ICICI Bank", "description": "Indian private sector bank"},
+    {"word": "Bharti Airtel", "description": "Indian telecom company"},
+    {"word": "Reliance Industries", "description": "Indian conglomerate"},
+    {"word": "Wipro", "description": "Indian IT services company"},
+    {"word": "Nifty 50", "description": "Indian benchmark stock index"},
+    {"word": "FY27", "description": "Fiscal year 2027"},
+    {"word": "EBITDA", "description": "Earnings before interest, taxes, depreciation, and amortization"},
+    {"word": "GNPA", "description": "Gross non-performing assets"},
+    {"word": "NNPA", "description": "Net non-performing assets"},
+    {"word": "PAT", "description": "Profit after tax"},
+    {"word": "NIM", "description": "Net interest margin"},
+    {"word": "ARPU", "description": "Average revenue per user"},
+    {"word": "QoQ", "description": "Quarter-over-quarter"},
+    {"word": "YoY", "description": "Year-over-year"},
+]
 
 
 class _HTMLTableParser(HTMLParser):
@@ -183,6 +217,53 @@ class VisionParseResult:
     raw_results: dict[str, Any] | None = None
 
 
+
+@dataclass
+class TranslateResult:
+    translated_text: str
+    source_language_code: str
+    target_language_code: str
+    model: str
+    latency_ms: float
+
+
+@dataclass
+class DictateResult:
+    text: str
+    transcript: str
+    language_code: str
+    model: str
+    corrections: list[dict[str, Any]]
+    degraded: str | None
+    latency_ms: float
+
+
+@dataclass
+class EmbeddingsResult:
+    embeddings: list[list[float]]
+    model: str
+    latency_ms: float
+
+
+@dataclass
+class DecisionResult:
+    answers: dict[str, Any]
+    model: str
+    latency_ms: float
+    usage: dict[str, Any]
+
+
+@dataclass
+class DubJobResult:
+    job_id: str
+    upload_url: str
+    status: str
+    src_lang: str
+    target_langs: list[str]
+    latency_ms: float
+    raw: dict[str, Any]
+
+
 class SarvamClient:
     """Thin, typed async client for Sarvam AI's Dec 2026 REST APIs."""
 
@@ -199,6 +280,9 @@ class SarvamClient:
         self.stt_model = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
         self.tts_model = os.getenv("SARVAM_TTS_MODEL", "bulbul:v4-flash")
         self.default_speaker = os.getenv("SARVAM_TTS_SPEAKER", "shubh_enhi_ads")
+        self.translate_model = os.getenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
+        self.embeddings_model = os.getenv("SARVAM_EMBEDDINGS_MODEL", "embeddinggemma-2")
+        self.prism_model = os.getenv("SARVAM_PRISM_MODEL", "sarvam-prism")
         self._http_client: httpx.AsyncClient | None = None
         self._http_loop_id: int | None = None
 
@@ -385,6 +469,233 @@ class SarvamClient:
             latency_ms=latency_ms,
             raw_results=raw_results,
         )
+
+
+    async def translate_text(
+        self,
+        text: str,
+        *,
+        source_language_code: str = "en-IN",
+        target_language_code: str = "hi-IN",
+        model: str | None = None,
+        mode: str = "formal",
+    ) -> TranslateResult:
+        """Translate text across Indian languages using Mayura (POST /translate)."""
+        t0 = time.perf_counter()
+        chosen_model = model or self.translate_model
+        clean_text = text.strip()[:1000]
+        payload = {
+            "input": clean_text,
+            "source_language_code": source_language_code,
+            "target_language_code": target_language_code,
+            "model": chosen_model,
+            "mode": mode,
+        }
+        client = self._get_http_client()
+        resp = await client.post(
+            f"{self.base_url}/translate",
+            headers={**self._headers(), "Content-Type": "application/json"},
+            json=payload,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        return TranslateResult(
+            translated_text=(data.get("translated_text") or "").strip(),
+            source_language_code=data.get("source_language_code") or source_language_code,
+            target_language_code=target_language_code,
+            model=chosen_model,
+            latency_ms=latency_ms,
+        )
+
+    async def dictate_audio(
+        self,
+        audio_bytes: bytes,
+        *,
+        filename: str = "query.wav",
+        content_type: str = "audio/wav",
+        language_code: str = "unknown",
+        mode: str = "codemix",
+        vocabulary: list[dict[str, Any]] | None = None,
+        style: dict[str, Any] | None = None,
+    ) -> DictateResult:
+        """Turn spoken financial queries into clean punctuated text via Sarvam Dictate (POST /v2/dictate)."""
+        t0 = time.perf_counter()
+        files = {"file": (filename, audio_bytes, content_type)}
+        form_data: dict[str, str] = {
+            "mode": mode,
+            "vocabulary": json.dumps(vocabulary if vocabulary is not None else DEFAULT_FINANCIAL_VOCABULARY),
+        }
+        if language_code and language_code != "unknown":
+            form_data["language_code"] = language_code
+        if style:
+            form_data["style"] = json.dumps(style)
+        client = self._get_http_client()
+        resp = await client.post(
+            f"{self.base_url}/v2/dictate",
+            headers=self._headers(),
+            files=files,
+            data=form_data,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        return DictateResult(
+            text=(data.get("text") or data.get("transcript") or "").strip(),
+            transcript=(data.get("transcript") or "").strip(),
+            language_code=data.get("language_code") or language_code,
+            model=data.get("model") or "dictate",
+            corrections=data.get("corrections") or [],
+            degraded=data.get("degraded"),
+            latency_ms=latency_ms,
+        )
+
+    async def create_embeddings(
+        self,
+        texts: list[str],
+        *,
+        model: str | None = None,
+    ) -> EmbeddingsResult:
+        """Generate dense text vectors via Token Factory Embeddings (POST /v2/embeddings)."""
+        t0 = time.perf_counter()
+        chosen_model = model or self.embeddings_model
+        client = self._get_http_client()
+        resp = await client.post(
+            f"{self.base_url}/v2/embeddings",
+            headers={**self._headers(include_bearer=True), "Content-Type": "application/json"},
+            json={"model": chosen_model, "input": texts},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        items = sorted(data.get("data") or [], key=lambda x: x.get("index", 0))
+        vectors = [item["embedding"] for item in items]
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        return EmbeddingsResult(embeddings=vectors, model=chosen_model, latency_ms=latency_ms)
+
+    async def embed_documents(self, documents: list[str], *, model: str | None = None) -> EmbeddingsResult:
+        """Embed document chunks with EmbeddingGemma 2's required document prefix."""
+        prefixed = [f"title: none | text: {doc[:1500]}" for doc in documents]
+        return await self.create_embeddings(prefixed, model=model)
+
+    async def embed_query(self, query: str, *, model: str | None = None) -> list[float]:
+        """Embed a search query with EmbeddingGemma 2's required query prefix."""
+        res = await self.create_embeddings([f"task: search result | query: {query[:500]}"], model=model)
+        return res.embeddings[0] if res.embeddings else []
+
+    async def create_decision(
+        self,
+        state: str | dict[str, Any],
+        questions: dict[str, Any],
+        *,
+        model: str | None = None,
+    ) -> DecisionResult:
+        """Run calibrated System-1 classification/scoring via Sarvam Prism (POST /v2/systemone)."""
+        t0 = time.perf_counter()
+        chosen_model = model or self.prism_model
+        client = self._get_http_client()
+        resp = await client.post(
+            f"{self.base_url}/v2/systemone",
+            headers={**self._headers(include_bearer=True), "Content-Type": "application/json"},
+            json={"model": chosen_model, "state": state, "questions": questions},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        return DecisionResult(
+            answers=data.get("answers") or {},
+            model=data.get("model") or chosen_model,
+            latency_ms=latency_ms,
+            usage=data.get("usage") or {},
+        )
+
+    async def create_dubbing_job(
+        self,
+        *,
+        src_lang: str = "en-IN",
+        target_langs: list[str],
+        export_options: list[str] | None = None,
+        voice_cloning: bool = True,
+        num_speakers: int = 1,
+        job_name: str = "bhav-briefing",
+    ) -> DubJobResult:
+        """Create a Content Studio Dubbing job (POST /dubbing/jobs)."""
+        t0 = time.perf_counter()
+        src_name = DUBBING_LANGUAGE_NAMES.get(src_lang, src_lang)
+        target_names = [DUBBING_LANGUAGE_NAMES.get(c, c) for c in target_langs]
+        payload = {
+            "src_lang": src_name,
+            "target_langs": target_names,
+            "export_options": export_options or ["audio", "srt"],
+            "voice_cloning": voice_cloning,
+            "num_speakers": num_speakers,
+            "job_name": job_name,
+        }
+        client = self._get_http_client()
+        resp = await client.post(
+            f"{self.base_url}/dubbing/jobs",
+            headers={**self._headers(), "Content-Type": "application/json"},
+            json=payload,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        job_data = data.get("data") or {}
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        return DubJobResult(
+            job_id=job_data.get("job_id", ""),
+            upload_url=job_data.get("upload_url", ""),
+            status="not_started",
+            src_lang=src_name,
+            target_langs=target_names,
+            latency_ms=latency_ms,
+            raw=data,
+        )
+
+    async def upload_dubbing_media(
+        self,
+        upload_url: str,
+        media_bytes: bytes,
+        *,
+        content_type: str = "audio/wav",
+    ) -> None:
+        """Upload raw audio/video bytes to Content Studio's signed upload_url."""
+        client = self._get_http_client()
+        resp = await client.put(
+            upload_url,
+            headers={"Content-Type": content_type, "x-ms-blob-type": "BlockBlob"},
+            content=media_bytes,
+        )
+        resp.raise_for_status()
+
+    async def start_dubbing_job(self, job_id: str) -> dict[str, Any]:
+        """Start a Content Studio Dubbing job (POST /dubbing/jobs/{job_id}/start)."""
+        client = self._get_http_client()
+        resp = await client.post(
+            f"{self.base_url}/dubbing/jobs/{job_id}/start",
+            headers=self._headers(),
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def get_dubbing_status(self, job_id: str) -> dict[str, Any]:
+        """Fetch live status and export download URLs for a Content Studio Dubbing job."""
+        client = self._get_http_client()
+        live_resp = await client.get(
+            f"{self.base_url}/dubbing/jobs/{job_id}/live-status",
+            headers=self._headers(),
+        )
+        live_resp.raise_for_status()
+        live_data = live_resp.json()
+        exports: dict[str, Any] = {}
+        try:
+            exp_resp = await client.get(
+                f"{self.base_url}/dubbing/jobs/{job_id}/export-status",
+                headers=self._headers(),
+            )
+            if exp_resp.status_code == 200:
+                exports = exp_resp.json()
+        except Exception:
+            exports = {}
+        return {"job_id": job_id, "live": live_data, "exports": exports}
 
     @staticmethod
     def decode_audio(audio_base64: str) -> bytes:

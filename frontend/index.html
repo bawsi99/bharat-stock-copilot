@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#060608" />
-  <meta name="description" content="Bhav — voice-first Indian earnings & filings AI. Ask Nifty 50 filings by voice in 10 Indian languages — English, Hindi, Hinglish, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, and Punjabi — with every number cited to the exact PDF page." />
+  <meta name="description" content="Bhav — voice-first Indian earnings & filings AI. Ask Nifty 50 filings by voice in 10 Indian languages — English, Hindi, Hinglish, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, Punjabi, and Odia (10 Indian languages + English) — with every number cited to the exact PDF page." />
   <meta name="application-name" content="Bhav" />
   <meta property="og:title" content="Bhav — Voice-first Indian filings AI" />
   <meta property="og:site_name" content="Bhav" />
@@ -92,7 +92,7 @@
       <div class="section-header">
         <div>
           <div class="section-kicker">02 · Sovereign Financial Stack</div>
-          <h2 class="section-title">Four Sarvam Models, One Research Desk</h2>
+          <h2 class="section-title">Nine Sarvam AI Products, One Research Desk</h2>
         </div>
         <p class="section-note">
           Built natively on Sarvam's document intelligence, vernacular reasoning, and Indian speech pipeline with deterministic numeric grounding.
@@ -122,6 +122,36 @@
           <div class="stack-name">Bulbul</div>
           <p class="stack-role">Renders 60-second vernacular executive earnings briefs and spoken Q&amp;A responses as downloadable 24kHz WAV audio.</p>
           <div class="stack-spec">3.53s Live Voice Round-Trip</div>
+        </div>
+        <div class="stack-cell">
+          <div class="stack-num">05 / TRANSLATION</div>
+          <div class="stack-name">Mayura Translate</div>
+          <p class="stack-role">One-click formal financial translation of answers and KPI cards across 10 Indian languages including Odia.</p>
+          <div class="stack-spec">POST /translate · mayura:v1</div>
+        </div>
+        <div class="stack-cell">
+          <div class="stack-num">06 / VOICE DICTATION</div>
+          <div class="stack-name">Sarvam Dictate</div>
+          <p class="stack-role">Punctuated financial dictation with Indian market vocabulary (FY27, EBITDA, GNPA, NIM, Nifty 50).</p>
+          <div class="stack-spec">POST /v2/dictate · Keyterm Polish</div>
+        </div>
+        <div class="stack-cell">
+          <div class="stack-num">07 / SEMANTIC RAG</div>
+          <div class="stack-name">Token Factory Embeddings</div>
+          <p class="stack-role">768-dim EmbeddingGemma 2 semantic vectors blended with BM25 for exact page recall across 300-page filings.</p>
+          <div class="stack-spec">POST /v2/embeddings · embeddinggemma-2</div>
+        </div>
+        <div class="stack-cell">
+          <div class="stack-num">08 / DECISION AI</div>
+          <div class="stack-name">Sarvam Prism</div>
+          <p class="stack-role">Calibrated System-1 pre-buy triage scoring earnings tone, red-flag severity, and footnote caution probabilities.</p>
+          <div class="stack-spec">POST /v2/systemone · sarvam-prism</div>
+        </div>
+        <div class="stack-cell">
+          <div class="stack-num">09 / MULTILINGUAL DUBBING</div>
+          <div class="stack-name">Content Studio</div>
+          <p class="stack-role">Voice-cloned multi-language dubbing and SRT subtitles for executive earnings briefs across Indian languages.</p>
+          <div class="stack-spec">POST /dubbing/jobs · Audio + SRT</div>
         </div>
       </div>
     </section>
@@ -162,6 +192,7 @@
           <option value="gu-IN">Gujarati (gu-IN)</option>
           <option value="ml-IN">Malayalam (ml-IN)</option>
           <option value="pa-IN">Punjabi (pa-IN)</option>
+          <option value="od-IN">Odia (od-IN)</option>
         </select>
       </div>
     </header>
@@ -190,7 +221,7 @@
           <div id="chatFeed" class="scroll-feed">
             <div class="empty-state">
               <h3>Interrogate the filing</h3>
-              <p>Ask any question in any of 10 Indian languages — English, Hindi, Hinglish, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, or Punjabi — or select a sample query above. Click any footnote marker to inspect the exact PDF page.</p>
+              <p>Ask any question in any of 10 Indian languages — English, Hindi, Hinglish, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, Punjabi, or Odia (10 Indian languages + English) — or select a sample query above. Click any footnote marker to inspect the exact PDF page.</p>
             </div>
           </div>
           <form id="askForm" class="composer-bar">
@@ -212,7 +243,7 @@
         <div id="tab-brief" class="tab-panel">
           <div class="panel-action-bar">
             <div class="panel-action-desc">Generate a grounded 60-second executive earnings brief spoken in your selected Indian language via Bulbul TTS.</div>
-            <button type="button" id="genBriefBtn" class="btn-action">Synthesize Brief</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" id="genBriefBtn" class="btn-action">Synthesize Brief</button><button type="button" id="dubBriefBtn" class="ws-upload-btn" title="Dub executive brief into Indian languages via Sarvam Content Studio">Dub (Content Studio)</button></div>
           </div>
           <div id="briefOutput" class="scroll-feed">
             <div class="empty-state">
@@ -225,7 +256,7 @@
         <div id="tab-flags" class="tab-panel">
           <div class="panel-action-bar">
             <div class="panel-action-desc">Audit the active filing for margin compression, debt shifts, asset-quality stress, attrition, and guidance risks.</div>
-            <button type="button" id="scanFlagsBtn" class="btn-action">Run Audit Scan</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" id="scanFlagsBtn" class="btn-action">Run Audit Scan</button><button type="button" id="prismTriageBtn" class="ws-upload-btn" title="Run calibrated System-1 pre-buy triage via Sarvam Prism">Prism Triage</button></div>
           </div>
           <div id="flagsOutput" class="scroll-feed">
             <div class="empty-state">

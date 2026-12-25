@@ -143,6 +143,14 @@ VERNACULAR_FIN_SYNONYMS: dict[str, list[str]] = {
     "ਬੈਂਕ": ["bank"],
     "ਰਿਲਾਇੰਸ": ["reliance", "industries"],
     "ਵਿਪਰੋ": ["wipro"],
+    # Odia
+    "ରାଜସ୍ୱ": ["revenue", "income"],
+    "ଆୟ": ["income", "revenue"],
+    "ଲାଭ": ["profit", "pat", "net"],
+    "ମାର୍ଜିନ୍": ["margin", "operating"],
+    "ବ୍ୟାଙ୍କ": ["bank"],
+    "ଋଣ": ["loan", "advances"],
+    "ଜମା": ["deposits", "balance", "sheet"],
 }
 
 NUMBER_RE = re.compile(r"(?<!\w)(?:₹|\$)?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d)\s*%?")
@@ -226,6 +234,7 @@ STRICT_NATIVE_SCRIPT_RANGES: dict[str, tuple[str, int, int]] = {
     "bn-IN": ("Bengali", 0x0980, 0x09FF),
     "pa-IN": ("Gurmukhi", 0x0A00, 0x0A7F),
     "gu-IN": ("Gujarati", 0x0A80, 0x0AFF),
+    "od-IN": ("Odia", 0x0B00, 0x0B7F),
     "ta-IN": ("Tamil", 0x0B80, 0x0BFF),
     "te-IN": ("Telugu", 0x0C00, 0x0C7F),
     "kn-IN": ("Kannada", 0x0C80, 0x0CFF),
@@ -371,6 +380,7 @@ class FilingIndex:
             for c in self.chunks
         ]
         self._bm25 = BM25Okapi(self._corpus_tokens) if self._corpus_tokens else None
+        self._chunk_embeddings: dict[str, list[float]] | None = None
 
     def retrieve(self, query: str, top_k: int = 4) -> list[tuple[DocumentChunk, float]]:
         if not self.chunks or self._bm25 is None:
@@ -405,6 +415,59 @@ class FilingIndex:
 
         scored.sort(key=lambda item: item[1], reverse=True)
         return scored[:top_k]
+
+
+    async def retrieve_semantic(
+        self,
+        query: str,
+        top_k: int = 4,
+        client: SarvamClient | None = None,
+    ) -> list[tuple[DocumentChunk, float]]:
+        """Hybrid Token Factory Embeddings (embeddinggemma-2) + BM25 retrieval with graceful fallback."""
+        bm25_ranked = self.retrieve(query, top_k=len(self.chunks))
+        if not self.chunks or not bm25_ranked:
+            return []
+        if client is None or not client.is_configured or not hasattr(client, "embed_documents"):
+            return bm25_ranked[:top_k]
+
+        try:
+            candidates = bm25_ranked[: max(top_k * 4, 16)]
+            cand_chunks = [c for c, _ in candidates]
+            if self._chunk_embeddings is None:
+                self._chunk_embeddings = {}
+            missing = [c for c in cand_chunks if c.chunk_id not in self._chunk_embeddings]
+            if missing:
+                doc_texts = [
+                    (c.text + ("\n" + "\n".join(c.tables_md) if c.tables_md else ""))[:1400]
+                    for c in missing
+                ]
+                emb_res = await client.embed_documents(doc_texts)
+                if len(emb_res.embeddings) == len(missing):
+                    for c, vec in zip(missing, emb_res.embeddings):
+                        self._chunk_embeddings[c.chunk_id] = vec
+            q_vec = await client.embed_query(query)
+            if not q_vec:
+                return bm25_ranked[:top_k]
+
+            bm25_map = {c.chunk_id: s for c, s in candidates}
+            max_bm = max(bm25_map.values()) if bm25_map else 1.0
+            if max_bm <= 0:
+                max_bm = 1.0
+
+            blended: list[tuple[DocumentChunk, float]] = []
+            for chunk in cand_chunks:
+                vec = self._chunk_embeddings.get(chunk.chunk_id)
+                if not vec:
+                    continue
+                cos = sum(a * b for a, b in zip(q_vec, vec))
+                cos_norm = max(0.0, min(1.0, (cos + 1.0) / 2.0))
+                bm_norm = bm25_map.get(chunk.chunk_id, 0.0) / max_bm
+                score = 0.65 * bm_norm + 0.35 * cos_norm
+                blended.append((chunk, round(score, 4)))
+            blended.sort(key=lambda item: item[1], reverse=True)
+            return blended[:top_k]
+        except Exception:
+            return bm25_ranked[:top_k]
 
     def get_page_content(self, page_num: int) -> dict[str, Any]:
         page_chunks = [c for c in self.chunks if c.page == page_num]
@@ -751,11 +814,13 @@ async def answer_question(
     t0 = time.perf_counter()
     clean_history = _normalize_history(history)
     retrieval_query = _build_retrieval_query(question, clean_history)
-    retrieved = index.retrieve(retrieval_query, top_k=top_k)
+    sarvam = client or SarvamClient()
+    if sarvam.is_configured and hasattr(sarvam, "embed_documents"):
+        retrieved = await index.retrieve_semantic(retrieval_query, top_k=top_k, client=sarvam)
+    else:
+        retrieved = index.retrieve(retrieval_query, top_k=top_k)
     context_text = "\n\n".join(c.text + "\n" + "\n".join(c.tables_md) for c, _ in retrieved)
     company_name = display_company_name(index.filing.filing_id, index.filing.title)
-
-    sarvam = client or SarvamClient()
     model_used = "offline-extractive"
     if sarvam.is_configured:
         messages = _build_grounding_messages(
@@ -1214,3 +1279,84 @@ async def scan_red_flags(
         latency_ms=latency_ms,
         model=model_used,
     )
+
+
+async def score_filing_prism(
+    index: FilingIndex,
+    *,
+    client: SarvamClient | None = None,
+    excerpt: str | None = None,
+) -> dict[str, Any]:
+    """Run Sarvam Prism (POST /v2/systemone) calibrated pre-buy triage on a filing."""
+    t0 = time.perf_counter()
+    company_name = display_company_name(index.filing.filing_id, index.filing.title)
+    if excerpt and excerpt.strip():
+        state_text = excerpt.strip()[:6000]
+        cited_pages = []
+    else:
+        top_chunks = index.retrieve("revenue profit pat margin gnpa debt guidance growth highlights", top_k=3)
+        state_text = f"Company: {company_name}\n\n" + "\n\n".join(
+            f"[Page {c.page}] {c.text[:1500]}" for c, _ in top_chunks
+        )
+        cited_pages = sorted({c.page for c, _ in top_chunks})
+
+    questions = {
+        "earnings_tone": {
+            "type": "choice",
+            "instructions": "Classify the overall financial tone of this Indian equity filing excerpt.",
+            "criteria": {
+                "bullish": "Solid revenue/PAT growth, healthy margins, and stable asset quality",
+                "neutral": "Mixed, inline, or steady performance with no major surprise",
+                "bearish": "Revenue/profit contraction, margin compression, or rising stress",
+            },
+        },
+        "risk_severity": {
+            "type": "score",
+            "instructions": "Rate the investor red-flag risk level in this excerpt.",
+            "criteria": ["very_low", "low", "moderate", "high", "critical"],
+        },
+        "pre_buy_caution": {
+            "type": "noul",
+            "instructions": "Should a retail investor pause and inspect footnotes before buying based on this excerpt?",
+        },
+        "primary_focus": {
+            "type": "choice",
+            "instructions": "What is the primary financial driver highlighted in this excerpt?",
+            "criteria": {
+                "growth_momentum": "Top-line or profit expansion",
+                "margin_pressure": "Cost, EBITDA, or NIM compression",
+                "asset_quality": "GNPA, NNPA, provisions, or credit cost",
+                "balance_sheet_strength": "Capital adequacy, liquidity, cash flow, or low leverage",
+            },
+        },
+    }
+
+    sarvam = client or SarvamClient()
+    if sarvam.is_configured:
+        res = await sarvam.create_decision(state_text, questions)
+        return {
+            "filing_id": index.filing.filing_id,
+            "company": company_name,
+            "model": res.model,
+            "latency_ms": res.latency_ms,
+            "cited_pages": cited_pages,
+            "decisions": res.answers,
+            "usage": res.usage,
+        }
+
+    # Deterministic offline fallback for unit tests without live key
+    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+    return {
+        "filing_id": index.filing.filing_id,
+        "company": company_name,
+        "model": "offline-prism-fallback",
+        "latency_ms": latency_ms,
+        "cited_pages": cited_pages,
+        "decisions": {
+            "earnings_tone": {"type": "choice", "choice": "neutral", "confidence": 0.5, "probabilities": {"bullish": 0.34, "neutral": 0.36, "bearish": 0.30}},
+            "risk_severity": {"type": "score", "score": 1.5, "confidence": 0.5},
+            "pre_buy_caution": {"type": "noul", "noul": 0.45},
+            "primary_focus": {"type": "choice", "choice": "growth_momentum", "confidence": 0.5},
+        },
+        "usage": {},
+    }

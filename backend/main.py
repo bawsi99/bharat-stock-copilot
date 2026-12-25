@@ -27,6 +27,7 @@ from backend.ingest import (
     list_available_filings,
 )
 from backend.rag import (
+    score_filing_prism,
     FilingIndex,
     answer_question,
     compare_filings,
@@ -35,7 +36,7 @@ from backend.rag import (
 )
 from backend.demo_cache import demo_cache
 from backend.rate_limit import client_ip, live_limiter
-from backend.sarvam_client import SUPPORTED_LANGUAGES, SarvamClient
+from backend.sarvam_client import DUBBING_LANGUAGE_NAMES, SUPPORTED_LANGUAGES, SarvamClient
 
 app = FastAPI(
     title="Bhav",
@@ -54,6 +55,201 @@ _INDEX_CACHE: dict[str, FilingIndex] = {}
 _SARVAM_CLIENTS: dict[str, SarvamClient] = {}
 FRONTEND_DIR = ROOT_DIR / "frontend"
 FRONTEND_INDEX = FRONTEND_DIR / "index.html"
+
+
+
+class TranslateRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
+    source_language_code: str = Field(default="en-IN")
+    target_language_code: str = Field(default="hi-IN")
+    mode: str = Field(default="formal")
+
+
+class PrismTriageRequest(BaseModel):
+    filing_id: str = Field(..., min_length=1)
+    excerpt: str | None = Field(default=None, max_length=6000)
+
+
+class DubRequest(BaseModel):
+    filing_id: str = Field(..., min_length=1)
+    source_language_code: str = Field(default="en-IN")
+    target_language_codes: list[str] = Field(default_factory=lambda: ["hi-IN", "od-IN"])
+    text: str | None = Field(default=None, max_length=1500)
+    start_job: bool = Field(default=True)
+
+
+@app.post("/api/translate")
+async def translate_text_endpoint(request: Request, req: TranslateRequest) -> dict[str, Any]:
+    """Translate a Bhav answer, KPI summary, or briefing via Sarvam Mayura (POST /translate)."""
+    client = _get_sarvam_client()
+    if not client.is_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="SARVAM_API_KEY is not configured; set it in .env for live Mayura translation.",
+        )
+    if req.target_language_code not in SUPPORTED_LANGUAGES:
+        raise HTTPException(status_code=400, detail=f"Unsupported target_language_code: {req.target_language_code}")
+    src = req.source_language_code if req.source_language_code in SUPPORTED_LANGUAGES else "en-IN"
+    if src == req.target_language_code:
+        return {
+            "translated_text": req.text.strip(),
+            "source_language_code": src,
+            "target_language_code": req.target_language_code,
+            "model": client.translate_model,
+            "latency_ms": 0.0,
+        }
+    _reserve_live_call(request)
+    try:
+        res = await client.translate_text(
+            req.text,
+            source_language_code=src,
+            target_language_code=req.target_language_code,
+            mode=req.mode or "formal",
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Live translation is temporarily unavailable.") from exc
+    return {
+        "translated_text": res.translated_text,
+        "source_language_code": res.source_language_code,
+        "target_language_code": res.target_language_code,
+        "model": res.model,
+        "latency_ms": res.latency_ms,
+    }
+
+
+@app.post("/api/dictate")
+async def dictate_audio_endpoint(
+    request: Request,
+    audio: UploadFile = File(...),
+    language_code: str = Form(default="unknown"),
+    mode: str = Form(default="codemix"),
+) -> dict[str, Any]:
+    """Dictate a spoken financial query with domain vocabulary polish via Sarvam Dictate (POST /v2/dictate)."""
+    client = _get_sarvam_client()
+    if not client.is_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="SARVAM_API_KEY is not configured; set it in .env for live Sarvam Dictate.",
+        )
+    audio_bytes = await audio.read()
+    norm_bytes, norm_name, norm_ct = _normalize_audio_to_wav(
+        audio_bytes,
+        filename=audio.filename or "query.webm",
+        content_type=audio.content_type or "audio/webm",
+    )
+    _reserve_live_call(request)
+    lang_hint = (language_code or "unknown").strip()
+    if lang_hint not in SUPPORTED_LANGUAGES and lang_hint != "unknown":
+        lang_hint = "unknown"
+    try:
+        res = await client.dictate_audio(
+            norm_bytes,
+            filename=norm_name,
+            content_type=norm_ct,
+            language_code=lang_hint,
+            mode=mode or "codemix",
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Live dictation is temporarily unavailable.") from exc
+    return {
+        "text": res.text,
+        "transcript": res.transcript,
+        "language_code": res.language_code,
+        "corrections": res.corrections,
+        "degraded": res.degraded,
+        "latency_ms": res.latency_ms,
+        "model": res.model,
+    }
+
+
+@app.post("/api/prism-triage")
+async def prism_triage_endpoint(request: Request, req: PrismTriageRequest) -> dict[str, Any]:
+    """Run Sarvam Prism (POST /v2/systemone) calibrated System-1 pre-buy risk & tone scoring."""
+    idx = await _get_index(req.filing_id)
+    client = _get_sarvam_client()
+    if client.is_configured:
+        _reserve_live_call(request)
+    try:
+        return await score_filing_prism(idx, client=client, excerpt=req.excerpt)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Live Prism triage is temporarily unavailable.") from exc
+
+
+@app.post("/api/dub")
+async def create_dub_endpoint(request: Request, req: DubRequest) -> dict[str, Any]:
+    """Dub an English executive filing briefing into multiple Indian languages via Sarvam Content Studio."""
+    idx = await _get_index(req.filing_id)
+    client = _get_sarvam_client()
+    if not client.is_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="SARVAM_API_KEY is not configured; set it in .env for live Content Studio dubbing.",
+        )
+    valid_targets = [c for c in req.target_language_codes if c in DUBBING_LANGUAGE_NAMES]
+    if not valid_targets:
+        raise HTTPException(status_code=400, detail="Provide at least one supported target language code.")
+    _reserve_live_call(request)
+
+    brief_text = (req.text or "").strip()
+    if not brief_text:
+        company = display_company_name(idx.filing.filing_id, idx.filing.title)
+        snap = FILING_KPI_SNAPSHOTS.get(idx.filing.filing_id)
+        if snap and snap.get("kpis"):
+            kpi_bits = ", ".join(f"{k['label']} {k['value']} ({k['delta']})" for k in snap["kpis"][:4])
+            brief_text = f"{company} {snap.get('period', 'quarterly')} highlights: {kpi_bits}."
+        else:
+            top = idx.retrieve("revenue profit highlights", top_k=1)
+            brief_text = f"{company} filing brief: " + (top[0][0].text[:350] if top else "Executive summary.")
+
+    try:
+        tts = await client.text_to_speech(brief_text, language_code=req.source_language_code)
+        wav_bytes = client.decode_audio(tts.audio_base64)
+        job = await client.create_dubbing_job(
+            src_lang=req.source_language_code,
+            target_langs=valid_targets,
+            export_options=["audio", "srt"],
+            voice_cloning=True,
+            num_speakers=1,
+            job_name=f"bhav-{req.filing_id[:24]}",
+        )
+        status = job.status
+        if req.start_job and job.upload_url and wav_bytes:
+            await client.upload_dubbing_media(job.upload_url, wav_bytes, content_type="audio/wav")
+            await client.start_dubbing_job(job.job_id)
+            status = "queued"
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Live Content Studio dubbing is temporarily unavailable.") from exc
+
+    return {
+        "job_id": job.job_id,
+        "status": status,
+        "src_lang": job.src_lang,
+        "target_langs": job.target_langs,
+        "source_text": brief_text,
+        "latency_ms": job.latency_ms,
+        "product": "Content Studio Dubbing",
+    }
+
+
+@app.get("/api/dub/{job_id}")
+async def get_dub_status_endpoint(job_id: str) -> dict[str, Any]:
+    """Poll Content Studio Dubbing live status and export download URLs."""
+    client = _get_sarvam_client()
+    if not client.is_configured:
+        raise HTTPException(status_code=503, detail="SARVAM_API_KEY is not configured.")
+    try:
+        return await client.get_dubbing_status(job_id)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Unable to fetch dubbing status right now.") from exc
+
 
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
@@ -267,6 +463,11 @@ async def health() -> dict[str, Any]:
             "llm": client.chat_model,
             "stt": client.stt_model,
             "tts": "bulbul",
+            "translate": client.translate_model,
+            "dictate": "dictate (/v2/dictate)",
+            "embeddings": client.embeddings_model,
+            "prism": client.prism_model,
+            "dubbing": "content-studio (/dubbing/jobs)",
         },
         "languages": SUPPORTED_LANGUAGES,
         "filings_count": len(list_available_filings()),
