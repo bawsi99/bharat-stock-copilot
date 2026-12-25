@@ -78,7 +78,11 @@
     "ta-IN": "Tamil",
     "te-IN": "Telugu",
     "kn-IN": "Kannada",
+    "bn-IN": "Bengali",
     "mr-IN": "Marathi",
+    "gu-IN": "Gujarati",
+    "ml-IN": "Malayalam",
+    "pa-IN": "Punjabi",
   };
   function applyCompactSelectLabels() {
     const compact = isMobileWorkspace();

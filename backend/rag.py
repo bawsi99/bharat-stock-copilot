@@ -27,7 +27,7 @@ COMPANY_DISPLAY_NAMES: dict[str, str] = {
     "hdfc_bank_q2_fy27": "HDFC Bank",
 }
 
-# Vernacular (Hindi, Tamil, Telugu, Kannada) financial terms -> English filing tokens for BM25
+# Vernacular (Hindi, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, Punjabi) financial terms -> English filing tokens for BM25
 VERNACULAR_FIN_SYNONYMS: dict[str, list[str]] = {
     # Hindi (Devanagari)
     "राजस्व": ["revenue", "gross"],
@@ -83,6 +83,63 @@ VERNACULAR_FIN_SYNONYMS: dict[str, list[str]] = {
     "ವಿಪ್ರೋ": ["wipro"],
     "ಬ್ಯಾంಕ್": ["bank"],
     "ಬ್ಯಾಂಕ್": ["bank"],
+    # Bengali
+    "রাজস্ব": ["revenue", "gross"],
+    "আয়": ["income", "revenue"],
+    "লাভ": ["profit", "pat", "net"],
+    "মুনাফা": ["profit", "pat", "net", "income"],
+    "নিট": ["net"],
+    "সুদ": ["interest", "nii", "nim"],
+    "মার্জিন": ["margin", "operating"],
+    "আমানত": ["deposits", "balance", "sheet"],
+    "ঋণ": ["advances", "debt", "loan"],
+    "ব্যাংক": ["bank"],
+    "রিলায়েন্স": ["reliance", "industries"],
+    "উইপ্রো": ["wipro"],
+    # Marathi (Devanagari; many finance terms are shared with Hindi above)
+    "महसूल": ["revenue", "gross"],
+    "उत्पन्न": ["income", "revenue"],
+    "नफा": ["profit", "pat", "net"],
+    "निव्वळ": ["net"],
+    "व्याज": ["interest", "nii", "nim"],
+    "ठेवी": ["deposits", "balance", "sheet"],
+    "कर्जे": ["advances", "debt"],
+    # Gujarati
+    "આવક": ["income", "revenue"],
+    "મહેસૂલ": ["revenue", "gross"],
+    "નફો": ["profit", "pat", "net"],
+    "ચોખ્ખો": ["net"],
+    "વ્યાજ": ["interest", "nii", "nim"],
+    "માર્જિન": ["margin", "operating"],
+    "થાપણો": ["deposits", "balance", "sheet"],
+    "ધિરાણ": ["advances", "net"],
+    "બેંક": ["bank"],
+    "રિલાયન્સ": ["reliance", "industries"],
+    "વિપ્રો": ["wipro"],
+    # Malayalam
+    "വരുമാനം": ["revenue", "income"],
+    "ലാഭം": ["profit", "pat", "net"],
+    "അറ്റ": ["net"],
+    "പലിശ": ["interest", "nii", "nim"],
+    "മാർജിൻ": ["margin", "operating"],
+    "നിക്ഷേപം": ["deposits", "balance", "sheet"],
+    "വായ്പ": ["advances", "debt", "loan"],
+    "ബാങ്ക്": ["bank"],
+    "റിലയൻസ്": ["reliance", "industries"],
+    "വിപ്രോ": ["wipro"],
+    # Punjabi (Gurmukhi)
+    "ਆਮਦਨ": ["income", "revenue"],
+    "ਮਾਲੀਆ": ["revenue"],
+    "ਮੁਨਾਫ਼ਾ": ["profit", "pat", "net", "income"],
+    "ਮੁਨਾਫਾ": ["profit", "pat", "net", "income"],
+    "ਲਾਭ": ["profit", "pat", "net"],
+    "ਸ਼ੁੱਧ": ["net"],
+    "ਵਿਆਜ": ["interest", "nii", "nim"],
+    "ਮਾਰਜਿਨ": ["margin", "operating"],
+    "ਜਮ੍ਹਾਂ": ["deposits", "balance", "sheet"],
+    "ਬੈਂਕ": ["bank"],
+    "ਰਿਲਾਇੰਸ": ["reliance", "industries"],
+    "ਵਿਪਰੋ": ["wipro"],
 }
 
 NUMBER_RE = re.compile(r"(?<!\w)(?:₹|\$)?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d)\s*%?")
