@@ -568,22 +568,56 @@
     sculpture.add(particles);
 
     // Responsive sizing & composition offset
+    let mobileComposition = false;
+    let mobileLookY = 0.15;
+    const BASE_CAM_Z = 10.6;
+    const HALF_TAN = Math.tan(THREE.MathUtils.degToRad(36 / 2));
+
+    // World-space bounds of the sculpture (3 monoliths + orbiting waveform ring + bars), relative to its origin
+    const BOUND_X = 3.75;
+    const BOUND_TOP = 2.35;
+    const BOUND_BOTTOM = -2.45;
+
     function resize() {
       const w = canvas.clientWidth || window.innerWidth;
       const h = canvas.clientHeight || window.innerHeight;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      mobileComposition = false;
 
       if (w >= 1100) {
         sculpture.position.set(2.42, 0.18, 0);
         sculpture.scale.setScalar(0.94);
-      } else if (w >= 720) {
+      } else if (w > 768) {
         sculpture.position.set(1.45, 0.2, -0.8);
         sculpture.scale.setScalar(0.82);
       } else {
-        sculpture.position.set(0.05, 2.15, -2.2);
-        sculpture.scale.setScalar(0.60);
+        // Phone: fit all 3 monoliths + waveform ring inside the upper 3D stage,
+        // strictly above the editorial eyebrow. Solved in screen space so it holds
+        // for 360x800, 390x844 and short phones alike.
+        mobileComposition = true;
+        const navH = 58;
+        const eyebrow = document.querySelector(".hero-eyebrow");
+        const stage = canvas.parentElement;
+        let eyebrowTop = h * 0.46;
+        if (eyebrow && stage) {
+          eyebrowTop = eyebrow.getBoundingClientRect().top - stage.getBoundingClientRect().top;
+        }
+        const topPx = navH + 14;
+        const bottomPx = Math.max(topPx + 120, eyebrowTop - 22);
+        const dist = BASE_CAM_Z + 1.2;
+        const worldPerPx = (2 * dist * HALF_TAN) / h;
+        const availW = (w - 20) * worldPerPx;
+        const availH = (bottomPx - topPx) * worldPerPx;
+        const scale = Math.min(0.62, availW / (BOUND_X * 2), availH / (BOUND_TOP - BOUND_BOTTOM));
+        const centerPx = (topPx + bottomPx) / 2;
+        // Screen centre offset (px, +down) -> world y at the sculpture depth
+        const centerWorldY = -(centerPx - h / 2) * worldPerPx;
+        const boundMid = (BOUND_TOP + BOUND_BOTTOM) / 2;
+        sculpture.scale.setScalar(scale);
+        sculpture.position.set(0.0, centerWorldY - boundMid * scale, -1.2);
+        mobileLookY = 0.15;
       }
     }
     resize();
@@ -600,6 +634,23 @@
       targetMouseY = (e.clientY / window.innerHeight - 0.5) * 2;
     });
 
+    // Touch / pen parallax: passive listeners so a thumb swipe tilts the sculpture
+    // without ever blocking vertical page scroll.
+    const applyPointer = (x, y) => {
+      targetMouseX = (x / window.innerWidth - 0.5) * 2;
+      targetMouseY = (y / window.innerHeight - 0.5) * 2;
+    };
+    const stageEl = canvas.parentElement || canvas;
+    stageEl.addEventListener("touchstart", (e) => {
+      if (e.touches && e.touches[0]) applyPointer(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    stageEl.addEventListener("touchmove", (e) => {
+      if (e.touches && e.touches[0]) applyPointer(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    stageEl.addEventListener("pointermove", (e) => {
+      if (e.pointerType && e.pointerType !== "mouse") applyPointer(e.clientX, e.clientY);
+    }, { passive: true });
+
     const clock = new THREE.Clock();
 
     function animate() {
@@ -615,7 +666,7 @@
       // Gentle camera parallax
       camera.position.x = curMouseX * 0.55;
       camera.position.y = 0.35 - curMouseY * 0.35;
-      camera.lookAt(sculpture.position.x * 0.28, 0.15, 0);
+      camera.lookAt(sculpture.position.x * 0.28, mobileComposition ? mobileLookY : 0.15, 0);
 
       // Subtle breathing & levitation of the 3 filing monoliths
       monolithGroups.forEach((grp, idx) => {

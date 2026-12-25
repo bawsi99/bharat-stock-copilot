@@ -65,6 +65,57 @@
     }
   }
 
+  const MOBILE_WS_MQ = window.matchMedia("(max-width: 900px)");
+  function isMobileWorkspace() {
+    return MOBILE_WS_MQ.matches;
+  }
+
+  // Mobile pane switcher: "research" shows the tabbed research column, "inspector" shows the PDF page.
+  // Phones: compact select labels (company only / language name only) so nothing truncates at 16px.
+  const LANG_SHORT = {
+    "en-IN": "English",
+    "hi-IN": "Hindi/Hinglish",
+    "ta-IN": "Tamil",
+    "te-IN": "Telugu",
+    "kn-IN": "Kannada",
+    "mr-IN": "Marathi",
+  };
+  function applyCompactSelectLabels() {
+    const compact = isMobileWorkspace();
+    document.querySelectorAll("#filingSelect option").forEach((opt) => {
+      if (!opt.dataset.full) return;
+      opt.textContent = compact ? opt.dataset.short : opt.dataset.full;
+    });
+    document.querySelectorAll("#langSelect option").forEach((opt) => {
+      if (!opt.dataset.full) opt.dataset.full = opt.textContent;
+      opt.textContent = compact && LANG_SHORT[opt.value] ? LANG_SHORT[opt.value] : opt.dataset.full;
+    });
+  }
+
+  function setMobilePane(pane) {
+    const inspector = pane === "inspector";
+    document.body.classList.toggle("pane-inspector", inspector);
+    const rb = $("paneResearchBtn");
+    const ib = $("paneInspectorBtn");
+    if (rb) {
+      rb.classList.toggle("active", !inspector);
+      rb.setAttribute("aria-selected", String(!inspector));
+    }
+    if (ib) {
+      ib.classList.toggle("active", inspector);
+      ib.setAttribute("aria-selected", String(inspector));
+    }
+    if (inspector) {
+      const body = $("inspectorBody");
+      if (body) body.scrollTop = 0;
+    }
+  }
+
+  function updatePanePageLabel() {
+    const el = $("paneInspectorPage");
+    if (el) el.textContent = String(state.inspectorPage || 1);
+  }
+
   function switchTab(tabName) {
     document.querySelectorAll(".ws-tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tabName);
@@ -248,6 +299,13 @@
     }
 
     function drawWave(playing) {
+      const cssW = Math.round(canvas.clientWidth || 0);
+      const cssH = Math.round(canvas.clientHeight || 0);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (cssW > 0 && (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr))) {
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+      }
       const w = canvas.width;
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
@@ -405,9 +463,11 @@
     state.filings.forEach((f) => {
       const opt = document.createElement("option");
       opt.value = f.filing_id;
-      opt.textContent = (f.company || f.title) + " (" + (f.period || "PDF") + ")";
+      opt.dataset.full = (f.company || f.title) + " (" + (f.period || "PDF") + ")";
+      opt.dataset.short = String(f.company || f.title).replace(/\s+Industries$/i, "");
       sel.appendChild(opt);
     });
+    applyCompactSelectLabels();
     const countEl = $("homeFilingsCount");
     if (countEl) {
       countEl.textContent = "Q2 FY27 · " + state.filings.length + " NIFTY 50 FILINGS INDEXED";
@@ -432,7 +492,10 @@
       state.inspectorNumPages = data.num_pages || 1;
       $("inspectorTitle").textContent = data.title + " · Page " + data.page;
       $("inspectorParser").textContent = data.parser === "sarvam-vision" ? "SARVAM VISION" : data.parser;
-      $("pageCounter").textContent = "Page " + data.page + " / " + state.inspectorNumPages;
+      $("pageCounter").textContent = isMobileWorkspace()
+        ? data.page + "/" + state.inspectorNumPages
+        : "Page " + data.page + " / " + state.inspectorNumPages;
+      updatePanePageLabel();
       $("prevPageBtn").disabled = data.page <= 1;
       $("nextPageBtn").disabled = data.page >= state.inspectorNumPages;
       updateTelemetry({ parser: data.parser });
@@ -451,7 +514,8 @@
     const data = state.inspectorData;
     const body = $("inspectorBody");
     if (!data) return;
-    body.classList.toggle("split-view", state.inspectorView === "split");
+    const effectiveView = state.inspectorView === "split" && isMobileWorkspace() ? "pdf" : state.inspectorView;
+    body.classList.toggle("split-view", effectiveView === "split");
     body.innerHTML = "";
 
     const renderPdfStage = () => {
@@ -487,9 +551,9 @@
       return panel;
     };
 
-    if (state.inspectorView === "pdf") {
+    if (effectiveView === "pdf") {
       body.appendChild(renderPdfStage());
-    } else if (state.inspectorView === "markdown") {
+    } else if (effectiveView === "markdown") {
       body.appendChild(renderVisionPanel());
     } else {
       body.appendChild(renderPdfStage());
@@ -881,6 +945,8 @@
     const fid = btn.dataset.fid || state.activeFilingId;
     const pg = Number(btn.dataset.page) || 1;
     loadInspectorPage(fid, pg, true);
+    // On phones the inspector is its own pane — bring the cited page straight into view.
+    if (isMobileWorkspace()) setMobilePane("inspector");
   });
 
   async function init() {
@@ -912,6 +978,51 @@
     $("nextPageBtn").addEventListener("click", () => loadInspectorPage(state.inspectorFilingId, state.inspectorPage + 1));
     $("zoomOutBtn").addEventListener("click", () => { state.zoomPct = Math.max(60, state.zoomPct - 15); renderInspectorView(); });
     $("zoomInBtn").addEventListener("click", () => { state.zoomPct = Math.min(180, state.zoomPct + 15); renderInspectorView(); });
+
+    document.querySelectorAll(".mobile-pane-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setMobilePane(btn.dataset.pane));
+    });
+    $("backToResearchBtn").addEventListener("click", () => setMobilePane("research"));
+    const onMqChange = () => {
+      applyCompactSelectLabels();
+      if (!isMobileWorkspace()) setMobilePane("research");
+      if (state.inspectorData) {
+        $("pageCounter").textContent = isMobileWorkspace()
+          ? state.inspectorData.page + "/" + state.inspectorNumPages
+          : "Page " + state.inspectorData.page + " / " + state.inspectorNumPages;
+        renderInspectorView();
+      }
+    };
+    if (MOBILE_WS_MQ.addEventListener) MOBILE_WS_MQ.addEventListener("change", onMqChange);
+
+    // Two-finger pinch to zoom the rendered PDF page on touch devices
+    const inspectorBody = $("inspectorBody");
+    let pinchStartDist = 0;
+    let pinchStartZoom = 100;
+    let pinchDirty = false;
+    const touchDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    inspectorBody.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        pinchStartDist = touchDist(e.touches);
+        pinchStartZoom = state.zoomPct;
+        pinchDirty = false;
+      }
+    }, { passive: true });
+    inspectorBody.addEventListener("touchmove", (e) => {
+      if (e.touches.length !== 2 || !pinchStartDist) return;
+      const img = inspectorBody.querySelector(".pdf-stage img");
+      if (!img) return;
+      const ratio = touchDist(e.touches) / pinchStartDist;
+      state.zoomPct = Math.max(60, Math.min(260, Math.round(pinchStartZoom * ratio)));
+      img.style.width = state.zoomPct + "%";
+      $("zoomLabel").textContent = state.zoomPct + "%";
+      pinchDirty = true;
+    }, { passive: true });
+    const endPinch = (e) => {
+      if (e.touches.length < 2) pinchStartDist = 0;
+    };
+    inspectorBody.addEventListener("touchend", endPinch, { passive: true });
+    inspectorBody.addEventListener("touchcancel", endPinch, { passive: true });
 
     $("askForm").addEventListener("submit", (e) => {
       e.preventDefault();

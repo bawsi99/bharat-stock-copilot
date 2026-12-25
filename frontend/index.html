@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#060608" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Bharat Stock Co-Pilot — Vernacular Indian Equities Research</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23060608'/%3E%3Crect x='9' y='9' width='14' height='14' fill='%23d8b36a'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -135,13 +137,14 @@
         <span class="ws-divider"></span>
         <div class="brand-mark">
           <span class="brand-monolith"></span>
-          <span>Bharat Stock Co-Pilot</span>
+          <span class="brand-text"><span class="brand-full">Bharat Stock Co-Pilot</span><span class="brand-compact">Bharat Stock</span></span>
         </div>
         <span class="ws-divider"></span>
         <div class="ws-status">
           <span id="apiStatusDot" class="status-dot"></span>
           <span id="apiStatusText">CONNECTING…</span>
         </div>
+        <button type="button" id="openUploadBtn" class="ws-upload-btn" aria-label="Upload PDF"><span class="lbl-full">+ Upload PDF</span><span class="lbl-short" aria-hidden="true">+ PDF</span></button>
       </div>
 
       <div class="ws-controls">
@@ -154,11 +157,18 @@
           <option value="kn-IN">Kannada (kn-IN)</option>
           <option value="mr-IN">Marathi (mr-IN)</option>
         </select>
-        <button type="button" id="openUploadBtn" class="ws-upload-btn">+ Upload PDF</button>
       </div>
     </header>
 
     <section id="kpiLedger" class="kpi-ledger" aria-label="Headline Filing KPIs"></section>
+
+    <!-- Mobile-only pane switcher (Research | PDF Inspector) -->
+    <div class="mobile-pane-bar" id="mobilePaneBar">
+      <div class="mobile-pane-seg" role="tablist" aria-label="Workspace pane">
+        <button type="button" class="mobile-pane-btn active" data-pane="research" id="paneResearchBtn" role="tab" aria-selected="true">Research</button>
+        <button type="button" class="mobile-pane-btn" data-pane="inspector" id="paneInspectorBtn" role="tab" aria-selected="false">PDF Inspector · p.<span id="paneInspectorPage">1</span></button>
+      </div>
+    </div>
 
     <main class="ws-main">
       <section class="ws-left">
@@ -245,7 +255,8 @@
 
       <section class="ws-right">
         <div id="inspectorHeader" class="inspector-header">
-          <div class="inspector-title-group">
+          <button type="button" id="backToResearchBtn" class="inspector-back-btn">← Back to Research</button>
+        <div class="inspector-title-group">
             <div class="inspector-kicker">Cited Page Inspector</div>
             <div id="inspectorTitle" class="inspector-title">Select a filing or citation…</div>
           </div>
