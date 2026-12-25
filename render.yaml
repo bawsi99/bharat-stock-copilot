@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: bhav
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: LIVE_IP_HOURLY_LIMIT
+        value: "6"
+      - key: LIVE_IP_DAILY_LIMIT
+        value: "12"
+      - key: LIVE_GLOBAL_DAILY_LIMIT
+        value: "150"

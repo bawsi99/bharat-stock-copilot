@@ -11,11 +11,17 @@ __pycache__/
 
 # Generated caches, rendered page images & temporary audio
 data/cache/
-data/index_cache/
-data/page_images/
+data/index_cache/*
+!data/index_cache/*_vision.json
+data/page_images/*
+!data/page_images/*.png
 *.wav
 *.mp3
 .DS_Store
 
 # Local UI screenshots (never committed)
 ui_previews/
+
+# Runtime demo response cache (seed lives in data/demo_cache.json)
+data/demo_cache_runtime.json
+data/demo_cache_runtime.tmp

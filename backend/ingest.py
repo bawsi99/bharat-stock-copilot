@@ -197,6 +197,18 @@ async def ingest_pdf(
         if not want_vision or cached.parser == "sarvam-vision":
             return cached
 
+    # Always reuse a bundled/pre-parsed Sarvam Vision index when one exists on disk, even if no
+    # API key is configured, so the live host serves Vision-quality pages with zero Vision calls.
+    vision_index_file = CACHE_DIR / f"{fid}_vision.json"
+    if not force_refresh and vision_index_file.exists():
+        cached = load_cached_filing(vision_index_file)
+        if cached.parser == "sarvam-vision":
+            return cached
+    if not want_vision and not force_refresh and vision_raw_file.exists():
+        pages = extract_vision_pages(json.loads(vision_raw_file.read_text(encoding="utf-8")))
+        if pages:
+            return _build_filing_from_vision_pages(fid, path, pages)
+
     parsed: ParsedFiling | None = None
 
     if want_vision:

@@ -486,7 +486,7 @@
     body.innerHTML = '<div class="empty-state"><span class="spinner"></span> Rendering page…</div>';
     try {
       const res = await fetch("/api/filings/" + encodeURIComponent(filingId) + "/page/" + state.inspectorPage);
-      if (!res.ok) throw new Error("HTTP " + res.status);
+      if (!res.ok) { const errBody = await res.json().catch(() => ({})); throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status); }
       const data = await res.json();
       state.inspectorData = data;
       state.inspectorNumPages = data.num_pages || 1;
@@ -776,7 +776,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filing_id: fid, language_code: lang }),
       });
-      if (!res.ok) throw new Error("HTTP " + res.status);
+      if (!res.ok) { const errBody = await res.json().catch(() => ({})); throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status); }
       const data = await res.json();
       const qa = data.brief;
       out.innerHTML = "";
@@ -830,7 +830,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filing_id: fid, language_code: lang }),
       });
-      if (!res.ok) throw new Error("HTTP " + res.status);
+      if (!res.ok) { const errBody = await res.json().catch(() => ({})); throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status); }
       const data = await res.json();
       out.innerHTML = "";
 
@@ -894,7 +894,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filing_ids: selected, question: q, language_code: lang }),
       });
-      if (!res.ok) throw new Error("HTTP " + res.status);
+      if (!res.ok) { const errBody = await res.json().catch(() => ({})); throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status); }
       const data = await res.json();
       out.innerHTML = "";
 
