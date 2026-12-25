@@ -17,6 +17,8 @@ Bhav is a vernacular research terminal for Indian equities. Ask hard numeric que
 
 Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Manawat.
 
+> **2027 Money & Financial Discipline Resolution (*"Read the filing before you buy"*):** Built for both Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns dense Indian earnings releases into a 60-second pre-buy discipline check in your own language, with multi-turn follow-ups and clickable PDF page citations.
+
 ## Screenshots
 
 | Homepage | Research workspace |

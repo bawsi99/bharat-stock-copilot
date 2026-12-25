@@ -217,6 +217,86 @@ def detect_abstention(answer_text: str, explicit_flag: bool | None = None) -> bo
         return True
     return False
 
+# Strict native-script Unicode ranges for non-English Indian languages (hi-IN permits Devanagari or Hinglish)
+STRICT_NATIVE_SCRIPT_RANGES: dict[str, tuple[str, int, int]] = {
+    "mr-IN": ("Devanagari", 0x0900, 0x097F),
+    "bn-IN": ("Bengali", 0x0980, 0x09FF),
+    "pa-IN": ("Gurmukhi", 0x0A00, 0x0A7F),
+    "gu-IN": ("Gujarati", 0x0A80, 0x0AFF),
+    "ta-IN": ("Tamil", 0x0B80, 0x0BFF),
+    "te-IN": ("Telugu", 0x0C00, 0x0C7F),
+    "kn-IN": ("Kannada", 0x0C80, 0x0CFF),
+    "ml-IN": ("Malayalam", 0x0D00, 0x0D7F),
+}
+
+_RAW_JSON_KEY_RE = re.compile(
+    r'"(?:flags|answer|spoken_summary|cited_pages|severity|metric|detail|title)"\s*:',
+)
+
+
+def has_expected_script(text: str, language_code: str, min_chars: int = 8) -> bool:
+    """Return True when text contains sufficient native-script characters for strict regional languages."""
+    spec = STRICT_NATIVE_SCRIPT_RANGES.get(language_code or "")
+    if spec is None:
+        return True
+    _, lo, hi = spec
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return False
+    script_chars = sum(1 for ch in cleaned if lo <= ord(ch) <= hi)
+    alpha_chars = sum(1 for ch in cleaned if ch.isalpha())
+    threshold = min_chars if alpha_chars >= 20 else max(2, min(min_chars, alpha_chars // 2 or 1))
+    return script_chars >= threshold
+
+
+def looks_like_raw_json(text: str) -> bool:
+    """Detect raw/unparsed JSON blobs that should never be displayed or cached."""
+    s = (text or "").strip()
+    if not s:
+        return False
+    if s.startswith(FENCE_PREFIX):
+        return True
+    if (s.startswith("{") or s.startswith("[")) and _RAW_JSON_KEY_RE.search(s):
+        return True
+    if s.startswith('{"') or s.startswith('[{"'):
+        return True
+    return False
+
+
+def _normalize_history(
+    history: list[dict[str, str]] | None,
+    max_turns: int = 6,
+    max_chars: int = 700,
+) -> list[dict[str, str]]:
+    """Keep the last `max_turns` valid user/assistant turns, trimmed for token safety."""
+    if not history:
+        return []
+    cleaned: list[dict[str, str]] = []
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role", "")).strip().lower()
+        content = str(item.get("content", "")).strip()
+        if role in {"user", "assistant"} and content:
+            cleaned.append({"role": role, "content": content[:max_chars]})
+    return cleaned[-max_turns:]
+
+
+def _build_retrieval_query(question: str, history: list[dict[str, str]] | None) -> str:
+    """Augment follow-up questions with recent prior user topics so BM25 retrieves the right pages."""
+    if not history:
+        return question
+    prior_user_msgs = [
+        PAGE_TAG_RE.sub(" ", turn["content"]).strip()[:240]
+        for turn in history
+        if turn.get("role") == "user" and turn.get("content")
+    ]
+    if not prior_user_msgs:
+        return question
+    context_tail = " ".join(prior_user_msgs[-2:])
+    return f"{question} {context_tail}".strip()
+
+
 
 @dataclass
 class Citation:
@@ -345,8 +425,10 @@ def _build_grounding_messages(
     retrieved: list[tuple[DocumentChunk, float]],
     language_code: str,
     company_name: str = "",
+    history: list[dict[str, str]] | None = None,
 ) -> list[dict[str, str]]:
     lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", "English (India)")
+    script_spec = STRICT_NATIVE_SCRIPT_RANGES.get(language_code)
     context_blocks = []
     for chunk, _ in retrieved:
         block = f"[Page {chunk.page}]\n{chunk.text}"
@@ -356,28 +438,46 @@ def _build_grounding_messages(
     context_str = "\n\n---\n\n".join(context_blocks)
 
     scope_note = f"These excerpts are ONLY from {company_name}'s filing. " if company_name else ""
+    script_rule = (
+        f"Write the ENTIRE answer and spoken_summary strictly in {lang_label} using {script_spec[0]} script "
+        "(keep only company names, ticker symbols, [Page N] tags, and exact figures/units like ₹, $, %, bps, Cr, B, M as needed). "
+        "NEVER fall back to English prose."
+        if script_spec
+        else "Keep exact numeric digits and currency units like ₹ crore / ₹ billion / $ million intact."
+    )
+    clean_history = _normalize_history(history)
+    followup_rule = (
+        "\n7. FOLLOW-UP CONTEXT: Prior conversation turns are included below. Resolve references like 'that', "
+        "'last year', 'previous quarter', or 'compare' using the prior turns, while grounding every figure strictly in the Filing Excerpts."
+        if clean_history
+        else ""
+    )
     system_prompt = (
         "You are Bhav, a precise Indian equities analyst.\n"
         f"{scope_note}\n"
         "STRICT RULES:\n"
         "1. Answer ONLY using facts and numbers explicitly present in the provided filing excerpts.\n"
         "2. NEVER invent, estimate, guess, or extrapolate any number not present in the context.\n"
-        "3. ADVERSARIAL / UNANSWERABLE CHECK: If the question asks about a DIFFERENT company not covered in these excerpts, "
+        "3. NUMERIC & DIRECTION FIDELITY: Always preserve exact signs (+/-), basis points (bps), and direction "
+        "(increased/rose/expanded vs decreased/fell/contracted) from the source filing. Double-check QoQ and YoY "
+        "sign/direction before writing in any Indian language — NEVER invert a positive (+) increase into a decrease or a negative (-) decline into an increase.\n"
+        "4. ADVERSARIAL / UNANSWERABLE CHECK: If the question asks about a DIFFERENT company not covered in these excerpts, "
         "a future/unreported quarter's actual results (note: explicit management outlook/guidance IS answerable when present), "
         "or a metric/fact NOT disclosed in the excerpts (e.g. CEO salary, cryptocurrency holdings, unrelated divisions), "
         'you MUST abstain: set "abstained": true, explicitly state that the requested information is not reported in the filing excerpts, '
         "and DO NOT invent or substitute unrelated numbers.\n"
-        '4. When the requested information IS present, set "abstained": false and cite exact page numbers inline like [Page 1] or [Page 4]. '
+        '5. When the requested information IS present, set "abstained": false and cite exact page numbers inline like [Page 1] or [Page 4]. '
         "When the same figure appears on multiple pages, cite the earliest highlights/summary page first. When a filing reports both a headline consolidated figure (e.g. PAT including associates/JVs) and a segment/subtotal figure, always report the headline consolidated figure first.\n"
-        f"5. Respond in {lang_label} (keep exact numeric digits and currency units like ₹ crore / ₹ billion / $ million intact).\n"
-        "6. Return valid JSON with keys: "
+        f"6. Respond in {lang_label}. {script_rule}{followup_rule}\n"
+        "Return valid JSON with keys: "
         '{"answer": "detailed cited answer or clear refusal", "spoken_summary": "concise natural <=35-word voice summary in the target language", "cited_pages": [1], "abstained": false}.'
     )
     user_prompt = f"Filing Excerpts:\n{context_str}\n\nInvestor Question: {question}"
-    return [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_prompt},
-    ]
+    messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    for turn in clean_history:
+        messages.append({"role": turn["role"], "content": turn["content"]})
+    messages.append({"role": "user", "content": user_prompt})
+    return messages
 
 
 def _recover_answer_field(raw: str) -> str | None:
@@ -433,6 +533,128 @@ def _parse_llm_json(raw: str) -> dict[str, Any]:
         "cited_pages": pages,
         "abstained": detect_abstention(raw),
     }
+
+def _extract_balanced_json_objects(text: str) -> list[dict[str, Any]]:
+    """Recover all complete JSON object items from a possibly truncated JSON array."""
+    items: list[dict[str, Any]] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] != "{":
+            i += 1
+            continue
+        depth = 0
+        in_str = False
+        esc = False
+        start = i
+        j = i
+        while j < n:
+            ch = text[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            else:
+                if ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        candidate = text[start : j + 1]
+                        try:
+                            obj = json.loads(candidate)
+                            if isinstance(obj, dict) and ("title" in obj or "detail" in obj):
+                                items.append(obj)
+                        except json.JSONDecodeError:
+                            pass
+                        i = j
+                        break
+            j += 1
+        i += 1
+    return items
+
+
+def _recover_json_string_field(raw: str, field_name: str) -> str | None:
+    m = re.search(rf'"{re.escape(field_name)}"\s*:\s*"', raw)
+    if not m:
+        return None
+    i = m.end()
+    out: list[str] = []
+    while i < len(raw):
+        ch = raw[i]
+        if ch == "\\" and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            out.append({"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(nxt, nxt))
+            i += 2
+            continue
+        if ch == '"':
+            break
+        out.append(ch)
+        i += 1
+    val = "".join(out).strip()
+    return val or None
+
+
+def _parse_red_flags_json(raw: str) -> dict[str, Any]:
+    """Robustly parse Red-Flag JSON, handling fences, bare arrays, and mid-array truncation."""
+    text = (raw or "").strip()
+    if not text:
+        return {"flags": [], "spoken_summary": ""}
+
+    # Strip opening/closing markdown code fences even if closing fence was truncated
+    fence_re = re.compile(
+        re.escape(FENCE_PREFIX) + r"(?:json)?\s*(.*?)\s*" + re.escape(FENCE_PREFIX),
+        re.DOTALL,
+    )
+    m = fence_re.search(text)
+    if m:
+        candidate = m.group(1).strip()
+    elif text.startswith(FENCE_PREFIX):
+        candidate = re.sub(r"^" + re.escape(FENCE_PREFIX) + r"(?:json)?\s*", "", text).strip()
+    else:
+        candidate = text
+
+    for attempt in (candidate,):
+        try:
+            parsed = json.loads(attempt)
+            if isinstance(parsed, dict):
+                return parsed
+            if isinstance(parsed, list):
+                return {"flags": parsed, "spoken_summary": ""}
+        except json.JSONDecodeError:
+            pass
+
+    # Try outer {...} or [...]
+    start_obj, end_obj = candidate.find("{"), candidate.rfind("}")
+    if start_obj != -1 and end_obj > start_obj:
+        try:
+            parsed = json.loads(candidate[start_obj : end_obj + 1])
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+
+    start_arr, end_arr = candidate.find("["), candidate.rfind("]")
+    if start_arr != -1 and end_arr > start_arr:
+        try:
+            parsed = json.loads(candidate[start_arr : end_arr + 1])
+            if isinstance(parsed, list):
+                return {"flags": parsed, "spoken_summary": _recover_json_string_field(candidate, "spoken_summary") or ""}
+        except json.JSONDecodeError:
+            pass
+
+    # Truncated JSON recovery: salvage all complete flag objects inside "flags"
+    flags_match = re.search(r'"flags"\s*:\s*\[', candidate)
+    search_region = candidate[flags_match.end() :] if flags_match else candidate
+    recovered_flags = _extract_balanced_json_objects(search_region)
+    recovered_summary = _recover_json_string_field(candidate, "spoken_summary") or ""
+    return {"flags": recovered_flags, "spoken_summary": recovered_summary}
+
 
 
 def _is_offline_unanswerable(question: str, filing_id: str, context_text: str) -> bool:
@@ -520,27 +742,66 @@ async def answer_question(
     top_k: int = 4,
     client: SarvamClient | None = None,
     offline_fallback: bool = True,
+    history: list[dict[str, str]] | None = None,
 ) -> AskResponse:
     """Run hybrid retrieval + strictly grounded Sarvam 105B generation with numeric verification."""
     t0 = time.perf_counter()
-    retrieved = index.retrieve(question, top_k=top_k)
+    clean_history = _normalize_history(history)
+    retrieval_query = _build_retrieval_query(question, clean_history)
+    retrieved = index.retrieve(retrieval_query, top_k=top_k)
     context_text = "\n\n".join(c.text + "\n" + "\n".join(c.tables_md) for c, _ in retrieved)
     company_name = display_company_name(index.filing.filing_id, index.filing.title)
 
     sarvam = client or SarvamClient()
     model_used = "offline-extractive"
     if sarvam.is_configured:
-        messages = _build_grounding_messages(question, retrieved, language_code, company_name=company_name)
+        messages = _build_grounding_messages(
+            question,
+            retrieved,
+            language_code,
+            company_name=company_name,
+            history=clean_history,
+        )
         chat_res = await sarvam.chat_completion(messages)
         parsed = _parse_llm_json(chat_res.content)
         model_used = chat_res.model
+
+        # Strict native-script post-check for regional Indian languages (one automatic retry)
+        cand_answer = str(parsed.get("answer", "")).strip()
+        script_spec = STRICT_NATIVE_SCRIPT_RANGES.get(language_code)
+        if script_spec and (not has_expected_script(cand_answer, language_code) or looks_like_raw_json(cand_answer)):
+            lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", language_code)
+            retry_messages = messages + [
+                {"role": "assistant", "content": chat_res.content[:1200]},
+                {
+                    "role": "user",
+                    "content": (
+                        f"IMPORTANT: Your previous response was not written in {lang_label} ({script_spec[0]} script). "
+                        f"Rewrite the exact same grounded answer strictly in {lang_label} using {script_spec[0]} script, "
+                        "preserving all exact numbers, +/- signs, QoQ/YoY direction, and [Page N] citations. "
+                        'Return ONLY valid JSON: {"answer": "...", "spoken_summary": "...", "cited_pages": [...], "abstained": false}.'
+                    ),
+                },
+            ]
+            retry_res = await sarvam.chat_completion(retry_messages, temperature=0.0)
+            retry_parsed = _parse_llm_json(retry_res.content)
+            retry_ans = str(retry_parsed.get("answer", "")).strip()
+            if retry_ans and not looks_like_raw_json(retry_ans) and has_expected_script(retry_ans, language_code):
+                parsed = retry_parsed
+                model_used = retry_res.model
     elif offline_fallback:
-        parsed = _offline_extractive_answer(question, retrieved, filing_id=index.filing.filing_id)
+        parsed = _offline_extractive_answer(retrieval_query, retrieved, filing_id=index.filing.filing_id)
     else:
         raise RuntimeError("SARVAM_API_KEY is required when offline_fallback=False.")
 
     answer_text = str(parsed.get("answer", "")).strip()
+    if looks_like_raw_json(answer_text):
+        recovered = _recover_answer_field(answer_text)
+        if recovered and not looks_like_raw_json(recovered):
+            answer_text = recovered
     spoken_summary = str(parsed.get("spoken_summary") or answer_text[:300]).strip()
+    if looks_like_raw_json(spoken_summary):
+        spoken_summary = answer_text[:300]
     abstained = detect_abstention(answer_text, parsed.get("abstained"))
     raw_cited = parsed.get("cited_pages")
     inline_pages = [int(p) for p in re.findall(r"\[Page\s+(\d+)\]", answer_text)]
@@ -747,6 +1008,69 @@ async def compare_filings(
     )
 
 
+def _extract_valid_flags(
+    parsed: dict[str, Any],
+    valid_pages: set[int],
+    default_page: int,
+) -> list[RedFlagItem]:
+    raw_flags = parsed.get("flags") or []
+    flags: list[RedFlagItem] = []
+    if not isinstance(raw_flags, list):
+        return flags
+    for item in raw_flags[:5]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title", "")).strip()
+        metric = str(item.get("metric", "")).strip()
+        detail = str(item.get("detail", "")).strip()
+        if not title or not (detail or metric):
+            continue
+        if looks_like_raw_json(title) or looks_like_raw_json(detail):
+            continue
+        sev = str(item.get("severity", "watch")).lower().strip()
+        if sev not in {"high", "medium", "watch"}:
+            sev = "watch"
+        try:
+            pg = int(item.get("page", default_page))
+        except (TypeError, ValueError):
+            pg = default_page
+        if pg not in valid_pages and valid_pages:
+            pg = default_page
+        flags.append(
+            RedFlagItem(
+                title=title,
+                severity=sev,
+                metric=metric,
+                detail=detail or metric,
+                page=pg,
+            )
+        )
+    return flags
+
+
+def _offline_red_flags(
+    retrieved: list[tuple[DocumentChunk, float]],
+    company: str,
+) -> tuple[list[RedFlagItem], str]:
+    flags: list[RedFlagItem] = []
+    severities = ["high", "medium", "medium", "watch"]
+    for i, (chunk, _) in enumerate(retrieved[:4]):
+        lines = [ln.strip() for ln in chunk.text.splitlines() if len(ln.strip()) >= 20 and extract_numbers(ln)]
+        snippet = lines[0] if lines else chunk.text[:160].replace("\n", " ")
+        nums = extract_numbers(snippet)
+        flags.append(
+            RedFlagItem(
+                title=f"Page {chunk.page} Financial Watch-Out",
+                severity=severities[i % len(severities)],
+                metric=str(nums[0]) if nums else f"Page {chunk.page}",
+                detail=f"{snippet[:190]} [Page {chunk.page}]",
+                page=chunk.page,
+            )
+        )
+    summary = f"Extracted {len(flags)} grounded financial watch-outs for {company}."
+    return flags, summary
+
+
 async def scan_red_flags(
     index: FilingIndex,
     *,
@@ -758,6 +1082,7 @@ async def scan_red_flags(
     t0 = time.perf_counter()
     company = display_company_name(index.filing.filing_id, index.filing.title)
     lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", "English (India)")
+    script_spec = STRICT_NATIVE_SCRIPT_RANGES.get(language_code)
 
     risk_query = (
         "risk watch-out decline contraction margin pressure debt net debt attrition "
@@ -779,81 +1104,85 @@ async def scan_red_flags(
         context_blocks.append(block)
     context_text = "\n\n".join(c.text + "\n" + "\n".join(c.tables_md) for c, _ in retrieved)
 
+    valid_pages = {c.page for c, _ in retrieved}
+    default_page = retrieved[0][0].page if retrieved else 1
+
     sarvam = client or SarvamClient()
     model_used = "offline-extractive"
+    flags: list[RedFlagItem] = []
+    spoken_summary = ""
 
     if sarvam.is_configured:
+        script_rule = (
+            f"Write ALL titles, details, and spoken_summary strictly in {lang_label} using {script_spec[0]} script "
+            "(keep only company names, [Page N] tags, and exact numeric figures/units intact). NEVER fall back to English prose."
+            if script_spec
+            else f"Write titles, details, and spoken_summary in {lang_label} (keep numeric digits and currency units intact)."
+        )
         system_prompt = (
             f"You are Bhav, a sharp institutional equity analyst scanning {company}'s filing for investor watch-outs.\n"
             "STRICT RULES:\n"
             "1. Extract 4 to 5 concrete, number-backed watch-outs, red flags, margin/growth decelerations, debt/asset-quality points, or guidance shifts.\n"
-            "2. EVERY number and fact MUST come directly from the provided excerpts. NEVER invent or estimate figures.\n"
+            "2. EVERY number and fact MUST come directly from the provided excerpts. NEVER invent or estimate figures. Preserve exact +/- signs and QoQ/YoY direction.\n"
             "3. Assign each item a severity: 'high', 'medium', or 'watch', an exact integer 'page', a concise 'metric' callout (e.g. '₹117,140 Cr Net Debt' or '13.8% Attrition'), and a grounded 'detail' with [Page X].\n"
-            f"4. Write titles, details, and spoken_summary in {lang_label} (keep numeric digits and currency units intact).\n"
-            "5. Return valid JSON with keys: "
-            '{"flags": [{"title": "...", "severity": "high|medium|watch", "metric": "...", "detail": "... [Page 1]", "page": 1}], "spoken_summary": "<=65-word voice summary in target language"}.'
+            f"4. {script_rule}\n"
+            "5. Return ONLY raw valid JSON (no markdown fences, no commentary) with keys: "
+            '{"flags": [{"title": "...", "severity": "high|medium|watch", "metric": "...", "detail": "... [Page 1]", "page": 1}], "spoken_summary": "<=55-word voice summary in target language"}.'
         )
         user_prompt = f"Filing Excerpts:\n{'\n\n---\n\n'.join(context_blocks)}\n\nExtract 4-5 grounded investor red flags / watch-outs."
-        chat_res = await sarvam.chat_completion(
-            [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            max_tokens=1100,
-        )
-        parsed = _parse_llm_json(chat_res.content)
+        base_messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ]
+        chat_res = await sarvam.chat_completion(base_messages, max_tokens=1800)
+        parsed = _parse_red_flags_json(chat_res.content)
         model_used = chat_res.model
-    elif offline_fallback:
-        flags_raw: list[dict[str, Any]] = []
-        severities = ["high", "medium", "medium", "watch"]
-        for i, (chunk, _) in enumerate(retrieved[:4]):
-            lines = [ln.strip() for ln in chunk.text.splitlines() if len(ln.strip()) >= 20 and extract_numbers(ln)]
-            snippet = lines[0] if lines else chunk.text[:160].replace("\n", " ")
-            nums = extract_numbers(snippet)
-            metric_str = str(nums[0]) if nums else f"Page {chunk.page}"
-            flags_raw.append(
-                {
-                    "title": f"{company} Key Watch-Out #{i + 1}",
-                    "severity": severities[i % len(severities)],
-                    "metric": metric_str,
-                    "detail": f"{snippet} [Page {chunk.page}]",
-                    "page": chunk.page,
-                }
+        flags = _extract_valid_flags(parsed, valid_pages, default_page)
+        spoken_summary = str(parsed.get("spoken_summary") or "").strip()
+
+        combined_check = " ".join(f"{f.title} {f.detail}" for f in flags) + " " + spoken_summary
+        needs_retry = (
+            len(flags) == 0
+            or looks_like_raw_json(spoken_summary)
+            or (script_spec is not None and not has_expected_script(combined_check, language_code))
+        )
+        if needs_retry:
+            script_hint = (
+                f" Write all text strictly in {lang_label} ({script_spec[0]} script)."
+                if script_spec
+                else f" Write all text in {lang_label}."
             )
-        parsed = {
-            "flags": flags_raw,
-            "spoken_summary": f"Identified {len(flags_raw)} key watch-outs in {company}'s filing.",
-        }
+            retry_messages = base_messages + [
+                {
+                    "role": "user",
+                    "content": (
+                        "Your previous output could not be parsed as clean structured JSON or missed the target script. "
+                        "Return ONLY a single compact valid JSON object with 4 items in 'flags' and a short 'spoken_summary'. "
+                        f"No markdown fences, no extra text.{script_hint}"
+                    ),
+                }
+            ]
+            retry_res = await sarvam.chat_completion(retry_messages, max_tokens=1800, temperature=0.0)
+            retry_parsed = _parse_red_flags_json(retry_res.content)
+            retry_flags = _extract_valid_flags(retry_parsed, valid_pages, default_page)
+            retry_summary = str(retry_parsed.get("spoken_summary") or "").strip()
+            if retry_flags:
+                flags = retry_flags
+                spoken_summary = retry_summary
+                model_used = retry_res.model
+
+        if not flags:
+            # Never return empty or raw JSON braces — degrade to clean structured extraction and mark non-cacheable.
+            flags, spoken_summary = _offline_red_flags(retrieved, company)
+            model_used = "offline-extractive"
+    elif offline_fallback:
+        flags, spoken_summary = _offline_red_flags(retrieved, company)
     else:
         raise RuntimeError("SARVAM_API_KEY is required when offline_fallback=False.")
 
-    raw_flags = parsed.get("flags") or []
-    flags: list[RedFlagItem] = []
-    valid_pages = {c.page for c, _ in retrieved}
-    default_page = retrieved[0][0].page if retrieved else 1
-    for item in raw_flags[:5]:
-        if not isinstance(item, dict):
-            continue
-        sev = str(item.get("severity", "watch")).lower().strip()
-        if sev not in {"high", "medium", "watch"}:
-            sev = "watch"
-        try:
-            pg = int(item.get("page", default_page))
-        except (TypeError, ValueError):
-            pg = default_page
-        if pg not in valid_pages and valid_pages:
-            pg = default_page
-        flags.append(
-            RedFlagItem(
-                title=str(item.get("title", "Watch-out")).strip(),
-                severity=sev,
-                metric=str(item.get("metric", "")).strip(),
-                detail=str(item.get("detail", "")).strip(),
-                page=pg,
-            )
-        )
+    if not spoken_summary or looks_like_raw_json(spoken_summary):
+        spoken_summary = f"Found {len(flags)} investor watch-outs for {company}."
 
-    spoken_summary = str(parsed.get("spoken_summary") or f"Found {len(flags)} investor watch-outs for {company}.").strip()
     cited_pages = {f.page for f in flags}
     citations = [
         Citation(

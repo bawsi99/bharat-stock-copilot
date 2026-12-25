@@ -20,6 +20,13 @@
     recTimer: null,
     recSeconds: 0,
     selectedUploadFile: null,
+    chatHistoryByFiling: {},
+  };
+
+  const RESOLUTION_PROMPT = {
+    label: "2027 Resolution: Pre-Buy Check",
+    q: "Run a 2027 Pre-Buy Investing Resolution check on this filing: (1) headline revenue and profit growth, (2) operating margin or NIM trend with exact direction, (3) debt, cash, or asset quality strength, and (4) the single biggest financial watch-out — cite exact [Page N] for every figure.",
+    resolution: true,
   };
 
   const SAMPLE_PROMPTS = {
@@ -421,12 +428,13 @@
   function renderSamplePrompts() {
     const container = $("samplePrompts");
     if (!container) return;
-    const prompts = SAMPLE_PROMPTS[state.activeFilingId] || [
+    const basePrompts = SAMPLE_PROMPTS[state.activeFilingId] || [
       { label: "Revenue & Profit Summary", q: "Summarize headline revenue, profit, and margins in this filing with exact page citations." },
       { label: "Key Risks & Outlook", q: "What are the main financial watch-outs or management outlook disclosures in this filing?" },
     ];
+    const prompts = [RESOLUTION_PROMPT].concat(basePrompts);
     container.innerHTML = prompts
-      .map((p) => '<button type="button" class="prompt-chip" data-q="' + escapeHtml(p.q) + '">' + escapeHtml(p.label) + "</button>")
+      .map((p) => '<button type="button" class="prompt-chip' + (p.resolution ? " resolution-chip" : "") + '" data-q="' + escapeHtml(p.q) + '">' + escapeHtml(p.label) + "</button>")
       .join("");
     container.querySelectorAll(".prompt-chip").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -662,11 +670,12 @@
     $("questionInput").value = "";
     appendChatMessage("user", q, { lang });
     const loading = appendChatMessage("assistant", '<span class="spinner"></span> Querying Sarvam Vision index &amp; Sarvam 105B…');
+    const priorHistory = (state.chatHistoryByFiling[fid] || []).slice(-6);
     try {
       const res = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filing_id: fid, question: q, language_code: lang, top_k: 4 }),
+        body: JSON.stringify({ filing_id: fid, question: q, language_code: lang, top_k: 4, history: priorHistory }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -674,6 +683,11 @@
       }
       const data = await res.json();
       loading.remove();
+      const nextHistory = priorHistory.concat([
+        { role: "user", content: q },
+        { role: "assistant", content: String(data.answer || "").slice(0, 700) },
+      ]).slice(-6);
+      state.chatHistoryByFiling[fid] = nextHistory;
       appendChatMessage("assistant", renderRichMarkdown(data.answer, fid), {
         grounding: data.grounding,
         latencyMs: data.latency_ms,
@@ -838,13 +852,17 @@
       const data = await res.json();
       out.innerHTML = "";
 
+      const rawSummary = String(data.spoken_summary || "").trim();
+      const safeSummary = /^\s*[\{\[]/.test(rawSummary)
+        ? "Found " + ((data.flags || []).length) + " grounded investor watch-outs in this filing."
+        : rawSummary;
       const summary = document.createElement("div");
       summary.className = "msg-card";
       summary.innerHTML =
         '<div class="msg-meta"><span>Summary</span>' +
         metaCaption(data.grounding, [typeof data.latency_ms === "number" ? fmtSecs(data.latency_ms) : ""], { hideCount: true }) +
         "</div>" +
-        '<div class="msg-body">' + renderRichMarkdown(data.spoken_summary, fid) + "</div>";
+        '<div class="msg-body">' + renderRichMarkdown(safeSummary, fid) + "</div>";
       out.appendChild(summary);
 
       (data.flags || []).forEach((flag) => {

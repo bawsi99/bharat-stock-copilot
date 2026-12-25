@@ -102,11 +102,17 @@ FILING_KPI_SNAPSHOTS: dict[str, dict[str, Any]] = {
 }
 
 
+class HistoryTurn(BaseModel):
+    role: str = Field(..., pattern="^(user|assistant)$")
+    content: str = Field(..., min_length=1)
+
+
 class AskRequest(BaseModel):
     filing_id: str = Field(..., description="Filing identifier (stem of PDF in data/sample_filings/)")
     question: str = Field(..., min_length=2)
     language_code: str = Field(default="en-IN")
     top_k: int = Field(default=4, ge=1, le=8)
+    history: list[HistoryTurn] = Field(default_factory=list, description="Optional prior turns for multi-turn follow-ups (last 6 kept)")
 
 
 class AudioBriefRequest(BaseModel):
@@ -392,13 +398,17 @@ async def upload_and_ingest(
 
 @app.post("/api/ask")
 async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
-    hit = demo_cache.get("ask", req.filing_id, req.question, req.language_code)
-    if hit is not None:
-        return hit
+    history = [{"role": t.role, "content": t.content[:700]} for t in req.history[-6:]]
+    # Only read/write standalone first-turn answers in demo_cache so follow-ups never collide.
+    if not history:
+        hit = demo_cache.get("ask", req.filing_id, req.question, req.language_code)
+        if hit is not None:
+            return hit
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:
         _reserve_live_call(request)
+    extra_kwargs: dict[str, Any] = {"history": history} if history else {}
     try:
         res = await answer_question(
             idx,
@@ -406,16 +416,22 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
             language_code=req.language_code,
             top_k=req.top_k,
             client=client,
+            **extra_kwargs,
         )
     except Exception:
         if not client.is_configured:
             raise
         # Sarvam unavailable / rate-limited upstream: degrade to the grounded offline answer.
         res = await answer_question(
-            idx, req.question, language_code=req.language_code, top_k=req.top_k, client=SarvamClient(api_key="")
+            idx,
+            req.question,
+            language_code=req.language_code,
+            top_k=req.top_k,
+            client=SarvamClient(api_key=""),
+            **extra_kwargs,
         )
     payload = asdict(res)
-    if _is_live_response(payload):
+    if not history and _is_live_response(payload):
         demo_cache.put("ask", req.filing_id, req.question, req.language_code, payload)
     return payload
 

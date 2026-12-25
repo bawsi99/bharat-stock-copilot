@@ -960,6 +960,11 @@ body.view-workspace {
   border-color: var(--gold-border);
   color: var(--gold-bright);
 }
+.prompt-chip.resolution-chip {
+  border-color: var(--gold-border);
+  color: var(--gold-bright);
+  background: rgba(216, 179, 106, 0.06);
+}
 
 /* Research Feed — Institutional Notes, NOT SaaS Chat Bubbles */
 .scroll-feed {

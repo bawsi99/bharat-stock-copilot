@@ -10,8 +10,8 @@ services:
       - key: SARVAM_API_KEY
         sync: false
       - key: LIVE_IP_HOURLY_LIMIT
-        value: "6"
+        value: "20"
       - key: LIVE_IP_DAILY_LIMIT
-        value: "12"
+        value: "30"
       - key: LIVE_GLOBAL_DAILY_LIMIT
-        value: "150"
+        value: "250"

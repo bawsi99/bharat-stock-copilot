@@ -69,15 +69,15 @@ class LiveCallLimiter:
 
     @property
     def ip_hourly_limit(self) -> int:
-        return _env_int("LIVE_IP_HOURLY_LIMIT", 6)
+        return _env_int("LIVE_IP_HOURLY_LIMIT", 20)
 
     @property
     def ip_daily_limit(self) -> int:
-        return _env_int("LIVE_IP_DAILY_LIMIT", 12)
+        return _env_int("LIVE_IP_DAILY_LIMIT", 30)
 
     @property
     def global_daily_limit(self) -> int:
-        return _env_int("LIVE_GLOBAL_DAILY_LIMIT", 150)
+        return _env_int("LIVE_GLOBAL_DAILY_LIMIT", 250)
 
     def reset(self) -> None:
         with self._lock:

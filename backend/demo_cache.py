@@ -17,6 +17,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from backend.rag import has_expected_script, looks_like_raw_json
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SEED_CACHE_PATH = ROOT_DIR / "data" / "demo_cache.json"
 
@@ -39,6 +41,65 @@ def make_key(endpoint: str, filing_ids: list[str] | str, question: str | None, l
     lang = normalize_text(language_code) or "en-in"
     q = "" if endpoint in {"red-flags", "audio-brief"} else normalize_text(question)
     return "|".join([normalize_text(endpoint), "+".join(ids), q, lang])
+
+
+def is_valid_cacheable_response(
+    endpoint: str,
+    response: dict[str, Any] | None,
+    language_code: str | None = "en-IN",
+) -> bool:
+    """Reject empty, offline, malformed, raw-JSON, or wrong-script responses from cache."""
+    if not isinstance(response, dict):
+        return False
+    ep = normalize_text(endpoint)
+    lang = language_code or response.get("language_code") or "en-IN"
+
+    model = response.get("model")
+    if model is None and isinstance(response.get("brief"), dict):
+        model = response["brief"].get("model")
+    if not model or model == "offline-extractive":
+        return False
+
+    if ep in {"ask", "compare"}:
+        answer = str(response.get("answer") or "").strip()
+        if not answer or looks_like_raw_json(answer):
+            return False
+        if not has_expected_script(answer, lang):
+            return False
+        return True
+
+    if ep == "red flags" or ep == "red-flags":
+        flags = response.get("flags")
+        summary = str(response.get("spoken_summary") or "").strip()
+        if not isinstance(flags, list) or len(flags) == 0:
+            return False
+        if not summary or looks_like_raw_json(summary):
+            return False
+        combined_parts = [summary]
+        for item in flags:
+            if not isinstance(item, dict):
+                return False
+            title = str(item.get("title") or "").strip()
+            detail = str(item.get("detail") or "").strip()
+            if not title or not detail:
+                return False
+            if looks_like_raw_json(title) or looks_like_raw_json(detail):
+                return False
+            combined_parts.append(f"{title} {detail}")
+        if not has_expected_script(" ".join(combined_parts), lang):
+            return False
+        return True
+
+    if ep == "audio brief" or ep == "audio-brief":
+        brief = response.get("brief")
+        if not isinstance(brief, dict):
+            return False
+        answer = str(brief.get("answer") or "").strip()
+        if not answer or looks_like_raw_json(answer):
+            return False
+        return True
+
+    return True
 
 
 class DemoCache:
@@ -69,20 +130,28 @@ class DemoCache:
             self._entries = {}
             self._seed_keys = set()
             for entry in self._read(self.seed_path):
+                ep = entry.get("endpoint", "")
+                lang = entry.get("language_code", "en-IN")
+                if not is_valid_cacheable_response(ep, entry.get("response"), lang):
+                    continue
                 key = make_key(
-                    entry.get("endpoint", ""),
+                    ep,
                     entry.get("filing_ids") or [],
                     entry.get("question", ""),
-                    entry.get("language_code", "en-IN"),
+                    lang,
                 )
                 self._entries[key] = entry
                 self._seed_keys.add(key)
             for entry in self._read(self.runtime_path):
+                ep = entry.get("endpoint", "")
+                lang = entry.get("language_code", "en-IN")
+                if not is_valid_cacheable_response(ep, entry.get("response"), lang):
+                    continue
                 key = make_key(
-                    entry.get("endpoint", ""),
+                    ep,
                     entry.get("filing_ids") or [],
                     entry.get("question", ""),
-                    entry.get("language_code", "en-IN"),
+                    lang,
                 )
                 self._entries.setdefault(key, entry)
 
@@ -98,6 +167,8 @@ class DemoCache:
             entry = self._entries.get(key)
             if entry is None:
                 return None
+            if not is_valid_cacheable_response(endpoint, entry.get("response"), language_code or entry.get("language_code")):
+                return None
             resp = copy.deepcopy(entry["response"])
         resp["cached"] = True
         return resp
@@ -109,7 +180,9 @@ class DemoCache:
         question: str | None,
         language_code: str | None,
         response: dict[str, Any],
-    ) -> None:
+    ) -> bool:
+        if not is_valid_cacheable_response(endpoint, response, language_code):
+            return False
         if isinstance(filing_ids, str):
             filing_ids = [filing_ids]
         stored = copy.deepcopy(response)
@@ -125,9 +198,10 @@ class DemoCache:
         key = make_key(endpoint, filing_ids, question, language_code)
         with self._lock:
             if key in self._seed_keys:
-                return
+                return False
             self._entries[key] = entry
             self._persist_runtime_locked()
+        return True
 
     def _persist_runtime_locked(self) -> None:
         if os.getenv("DEMO_CACHE_PERSIST", "1").strip() == "0":
