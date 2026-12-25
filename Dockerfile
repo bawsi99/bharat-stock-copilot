@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # poppler-utils provides pdftoppm for the cited PDF page inspector images.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils \
+    && apt-get install -y --no-install-recommends poppler-utils ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -34,7 +34,7 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 ## What Bhav does
 
 - **Cited Q&A with a live PDF page inspector.** Every answer carries inline `[Page N]` citations; clicking one opens the exact rendered filing page next to Sarvam Vision's extracted Markdown.
-- **Voice in, voice out.** Browser microphone capture → Saaras transcription → grounded answer → Bulbul spoken reply.
+- **Voice in, voice out (`/api/transcribe` + `/api/ask` + `/api/voice-ask`).** Apple-style composer microphone button captures browser/mobile audio (WebM/OGG/WAV, auto-normalized via `ffmpeg` to 16kHz mono WAV) → Saaras codemix STT transcription into the composer → grounded Sarvam 105B answer → Bulbul spoken reply.
 - **60-second Executive Audio Briefs.** One-click spoken earnings summary in the selected language, with waveform playback, speed control, and WAV download.
 - **Red-Flag Scanner.** Surfaces concrete, number-backed risks and guidance shifts with severity labels and page citations.
 - **Cross-Company Comparison.** Side-by-side grounded comparison across filings with per-company page citations.
@@ -75,7 +75,8 @@ The language selector applies to typed Q&A, voice Q&A, red-flag scans, compariso
 flowchart LR
     PDF["PDF filing<br/>(BSE / NSE)"] --> VIS["Sarvam Vision<br/>Document AI"]
     VIS --> IDX["Page-indexed chunks<br/>+ Markdown tables"]
-    MIC["Voice query<br/>(microphone)"] --> STT["Saaras STT"]
+    MIC["Voice query<br/>(composer mic · WebM/OGG/WAV)"] --> CONV["ffmpeg 16kHz WAV<br/>(/api/transcribe)"]
+    CONV --> STT["Saaras STT<br/>(codemix + auto-detect)"]
     STT --> RAG["Hybrid retrieval<br/>(BM25 + vernacular finance terms)"]
     TEXT["Typed query"] --> RAG
     IDX --> RAG
@@ -92,7 +93,7 @@ PDF Filing (BSE/NSE) ──► Sarvam Vision (/doc-ai/v1/job/parse) [disk-cached
                                 ▼
              Page-Indexed Chunks + Clean Markdown Tables + pdftoppm PNG Cache
                                 │
-Voice Query ──► Saaras ──► Hybrid BM25 + Vernacular Financial-Term Retriever
+Voice Query (WebM/OGG/WAV) ──► /api/transcribe (ffmpeg → Saaras STT) ──► Hybrid BM25 + Vernacular Financial-Term Retriever
                                 │
                                 ▼
              Sarvam 105B (Ask · Compare · Red Flags · Audio Brief · Adversarial Guardrail)
@@ -103,6 +104,18 @@ Voice Query ──► Saaras ──► Hybrid BM25 + Vernacular Financial-Term R
                                 ▼
              Bulbul TTS ──► Split-Pane UI + Clickable PDF Page Inspector
 ```
+
+## 5 bundled Nifty 50 Q2 FY27 filings (instant load)
+
+All 5 official Q2 FY27 (quarter ended September 30, 2026) corporate filings are pre-parsed with **Sarvam Vision** and ship with headline KPI snapshots, pre-rendered PDF page images, and pre-warmed demo responses:
+
+| # | Company | Ticker | Sector | Filing |
+| :---: | --- | --- | --- | --- |
+| 1 | **Reliance Industries** | `NSE: RELIANCE` | Conglomerate · O2C · Retail · Digital | Q2 FY27 Consolidated Financial Results |
+| 2 | **HDFC Bank** | `NSE: HDFCBANK` | Private Sector Banking | Q2 FY27 Financial Results |
+| 3 | **ICICI Bank** | `NSE: ICICIBANK` | Private Sector Banking | Q2 FY27 Performance Review News Release |
+| 4 | **Bharti Airtel** | `NSE: BHARTIARTL` | Telecom · Digital · Africa | Q2 FY27 Consolidated Media Release |
+| 5 | **Wipro** | `NSE: WIPRO` | IT Services | Q2 FY27 Consolidated Financial Results |
 
 ## Verified eval benchmarks
 
@@ -140,7 +153,7 @@ uvicorn backend.main:app --reload --port 8000
 # Open http://localhost:8000
 ```
 
-Install `poppler-utils` for cited PDF page rendering (`pdftoppm`).
+Install `poppler-utils` for cited PDF page rendering (`pdftoppm`) and `ffmpeg` for browser WebM/OGG voice-to-WAV normalization.
 
 ### Docker
 

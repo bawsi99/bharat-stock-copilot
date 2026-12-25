@@ -19,12 +19,15 @@ FINANCIAL_TERMS = {
     "cash", "bookings", "attrition", "guidance", "outlook", "yoy", "qoq",
     "crore", "billion", "million", "rrvl", "jpl", "o2c", "standalone",
     "consolidated", "balance", "sheet", "assets", "liabilities",
+    "arpu", "subscribers", "customers", "ebitdaal", "casa", "airtel", "icici",
 }
 
 COMPANY_DISPLAY_NAMES: dict[str, str] = {
     "wipro_q2_fy27": "Wipro",
     "reliance_q2_fy27": "Reliance Industries",
     "hdfc_bank_q2_fy27": "HDFC Bank",
+    "icici_bank_q2_fy27": "ICICI Bank",
+    "bharti_airtel_q2_fy27": "Bharti Airtel",
 }
 
 # Vernacular (Hindi, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, Punjabi) financial terms -> English filing tokens for BM25

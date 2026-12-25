@@ -48,6 +48,18 @@
       { label: "Hinglish: Deposits & Advances", q: "September 2026 tak HDFC Bank ke standalone Deposits aur Net Advances kitne the?" },
       { label: "Adversarial: Jio Subs Check", q: "What was Reliance Jio's total subscriber count in Q2 FY27?" },
     ],
+    icici_bank_q2_fy27: [
+      { label: "NII, PAT & Core Profit", q: "What were ICICI Bank's Net Interest Income, Profit After Tax, and Core Operating Profit in Q2 FY27?" },
+      { label: "NIM & Capital Adequacy", q: "What were ICICI Bank's Net Interest Margin, Capital Adequacy Ratio, and CET-1 ratio in Q2 FY27?" },
+      { label: "Hinglish: Deposits & Advances", q: "September 2026 tak ICICI Bank ke total deposits aur advances kitne the?" },
+      { label: "Adversarial: HDFC PAT Check", q: "What was HDFC Bank's standalone PAT in Q2 FY27?" },
+    ],
+    bharti_airtel_q2_fy27: [
+      { label: "Revenue, EBITDA & Margin", q: "What were Bharti Airtel's consolidated revenue, EBITDA, and EBITDA margin in Q2 FY27?" },
+      { label: "Hinglish: Mobile ARPU & Data", q: "Q2 FY27 mein Bharti Airtel ka India mobile ARPU aur monthly data usage kitna tha?" },
+      { label: "Tamil: Customer Base & Africa", q: "Q2 FY27-ல் பாரதி ஏர்டெல் மொத்த வாடிக்கையாளர்கள் மற்றும் ஆப்பிரிக்கா வருவாய் வளர்ச்சி எவ்வளவு?" },
+      { label: "Adversarial: Jio ARPU Check", q: "What was Reliance Jio's Q2 FY27 ARPU?" },
+    ],
   };
 
   const $ = (id) => document.getElementById(id);
@@ -144,7 +156,9 @@
         (f.company && f.company.toLowerCase().includes(lower)) ||
         (lower.includes("wipro") && f.filing_id.includes("wipro")) ||
         (lower.includes("reliance") && f.filing_id.includes("reliance")) ||
-        (lower.includes("hdfc") && f.filing_id.includes("hdfc"))
+        (lower.includes("hdfc") && f.filing_id.includes("hdfc")) ||
+        (lower.includes("icici") && f.filing_id.includes("icici")) ||
+        ((lower.includes("airtel") || lower.includes("bharti")) && f.filing_id.includes("airtel"))
       ) {
         return f.filing_id;
       }
@@ -662,20 +676,36 @@
     return card;
   }
 
-  async function submitQuestion(qText) {
+  function setMicLabel(text) {
+    const lbl = $("micBtn") && $("micBtn").querySelector(".mic-label");
+    if (lbl) lbl.textContent = text;
+  }
+
+  async function submitQuestion(qText, opts) {
+    const options = opts || {};
     const q = (qText || "").trim();
     if (!q) return;
     const lang = $("langSelect").value;
     const fid = state.activeFilingId;
     $("questionInput").value = "";
-    appendChatMessage("user", q, { lang });
-    const loading = appendChatMessage("assistant", '<span class="spinner"></span> Querying Sarvam Vision index &amp; Sarvam 105B…');
+    appendChatMessage("user", q, { isVoice: Boolean(options.isVoice), lang: options.detectedLang || lang });
+    const loadingMsg = options.speak
+      ? '<span class="spinner"></span> Querying Sarvam Vision index &amp; Sarvam 105B → Bulbul voice reply…'
+      : '<span class="spinner"></span> Querying Sarvam Vision index &amp; Sarvam 105B…';
+    const loading = appendChatMessage("assistant", loadingMsg);
     const priorHistory = (state.chatHistoryByFiling[fid] || []).slice(-6);
     try {
       const res = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filing_id: fid, question: q, language_code: lang, top_k: 4, history: priorHistory }),
+        body: JSON.stringify({
+          filing_id: fid,
+          question: q,
+          language_code: lang,
+          top_k: 4,
+          history: priorHistory,
+          speak: Boolean(options.speak),
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -688,14 +718,27 @@
         { role: "assistant", content: String(data.answer || "").slice(0, 700) },
       ]).slice(-6);
       state.chatHistoryByFiling[fid] = nextHistory;
+      const totalMs = (options.sttMs || 0) + (data.latency_ms || 0) + (data.tts_latency_ms || 0);
+      const modelLabel = options.isVoice
+        ? "Saaras + " + data.model + (data.audio_base64 ? " + Bulbul" : "")
+        : data.model;
       appendChatMessage("assistant", renderRichMarkdown(data.answer, fid), {
         grounding: data.grounding,
-        latencyMs: data.latency_ms,
-        model: data.model,
+        latencyMs: options.isVoice ? totalMs : data.latency_ms,
+        model: modelLabel,
         citations: data.citations,
         abstained: data.abstained,
+        audioBase64: data.audio_base64 || "",
+        audioMimeType: data.audio_mime_type || "audio/wav",
       });
-      updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Q&A (" + lang + ") · " + Math.round(data.latency_ms) + " ms" });
+      updateTelemetry({
+        sttMs: options.sttMs,
+        llmMs: data.latency_ms,
+        ttsMs: data.tts_latency_ms,
+        actionLabel: options.isVoice
+          ? "Voice Round-Trip · " + Math.round(totalMs) + " ms"
+          : "Q&A (" + lang + ") · " + Math.round(data.latency_ms) + " ms",
+      });
       if (data.citations && data.citations.length) {
         loadInspectorPage(fid, data.citations[0].page, true);
       }
@@ -705,80 +748,113 @@
     }
   }
 
+  function pickRecorderMimeType() {
+    if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) return "";
+    const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
+    for (const c of candidates) {
+      if (MediaRecorder.isTypeSupported(c)) return c;
+    }
+    return "";
+  }
+
   async function toggleMicRecording() {
     const micBtn = $("micBtn");
+    if (!micBtn || micBtn.disabled) return;
     if (state.mediaRecorder && state.mediaRecorder.state === "recording") {
       state.mediaRecorder.stop();
       clearInterval(state.recTimer);
       micBtn.classList.remove("recording");
-      micBtn.textContent = "Voice";
+      setMicLabel("Record");
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+      appendChatMessage(
+        "assistant",
+        '<span style="color:var(--tone-watch)">Voice recording is not supported in this browser context (HTTPS or localhost required). You can type your question in any of 10 Indian languages below.</span>'
+      );
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       state.recordedChunks = [];
-      state.mediaRecorder = new MediaRecorder(stream);
+      const mimeType = pickRecorderMimeType();
+      state.mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       state.mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) state.recordedChunks.push(e.data);
+        if (e.data && e.data.size > 0) state.recordedChunks.push(e.data);
       };
       state.mediaRecorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(state.recordedChunks, { type: "audio/webm" });
-        sendVoiceAudio(blob);
+        const outType = (state.mediaRecorder && state.mediaRecorder.mimeType) || mimeType || "audio/webm";
+        const blob = new Blob(state.recordedChunks, { type: outType });
+        sendVoiceAudio(blob, outType);
       };
       state.mediaRecorder.start();
       state.recSeconds = 0;
       micBtn.classList.add("recording");
-      micBtn.textContent = "■ Stop 0s";
+      setMicLabel("Listening… 0s");
       state.recTimer = setInterval(() => {
         state.recSeconds += 1;
-        micBtn.textContent = "■ Stop " + state.recSeconds + "s";
+        setMicLabel("Listening… " + state.recSeconds + "s");
+        if (state.recSeconds >= 45 && state.mediaRecorder && state.mediaRecorder.state === "recording") {
+          toggleMicRecording();
+        }
       }, 1000);
     } catch (err) {
-      appendChatMessage("assistant", '<span style="color:var(--tone-danger)">Microphone unavailable: ' + escapeHtml(err.message) + "</span>");
+      const denied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
+      const msg = denied
+        ? "Microphone permission was denied. Allow mic access in your browser settings to speak in Indian languages, or type your question below."
+        : "Microphone unavailable: " + escapeHtml((err && err.message) || "check browser audio device") + ". You can still type in any of 10 Indian languages.";
+      appendChatMessage("assistant", '<span style="color:var(--tone-watch)">' + msg + "</span>");
     }
   }
 
-  async function sendVoiceAudio(blob) {
+  async function sendVoiceAudio(blob, mimeType) {
+    const micBtn = $("micBtn");
     const lang = $("langSelect").value;
-    const fid = state.activeFilingId;
-    const loadingCard = appendChatMessage("assistant", '<span class="spinner"></span> Transcribing via Saaras v4 → Sarvam 105B → Bulbul TTS…');
+    const ext = (mimeType || "").includes("ogg") ? "ogg" : (mimeType || "").includes("mp4") ? "m4a" : "webm";
+    if (micBtn) {
+      micBtn.disabled = true;
+      micBtn.classList.add("transcribing");
+      setMicLabel("Transcribing…");
+    }
     try {
       const fd = new FormData();
-      fd.append("audio", blob, "query.webm");
-      fd.append("filing_id", fid);
-      fd.append("language_code", lang);
-      const res = await fetch("/api/voice-ask", { method: "POST", body: fd });
+      fd.append("audio", blob, "query." + ext);
+      fd.append("language_code", lang || "unknown");
+      fd.append("mode", "codemix");
+      const res = await fetch("/api/transcribe", { method: "POST", body: fd });
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
         throw new Error(errBody.detail || "HTTP " + res.status);
       }
       const data = await res.json();
-      loadingCard.remove();
-      appendChatMessage("user", data.transcript, { isVoice: true, lang: data.detected_language || lang });
-      const qa = data.qa;
-      const brk = data.latency_breakdown_ms || {};
-      appendChatMessage("assistant", renderRichMarkdown(qa.answer, fid), {
-        grounding: qa.grounding,
-        latencyMs: brk.total_ms || qa.latency_ms,
-        model: "Saaras + " + qa.model + " + Bulbul",
-        citations: qa.citations,
-        abstained: qa.abstained,
-        audioBase64: data.audio_base64,
-        audioMimeType: data.audio_mime_type,
-      });
-      updateTelemetry({
-        sttMs: brk.stt_ms,
-        llmMs: brk.rag_llm_ms,
-        ttsMs: brk.tts_ms,
-        actionLabel: "Voice Round-Trip · " + Math.round(brk.total_ms || 0) + " ms",
-      });
-      if (qa.citations && qa.citations.length) {
-        loadInspectorPage(fid, qa.citations[0].page, true);
+      const transcript = (data.transcript || "").trim();
+      if (!transcript) {
+        appendChatMessage(
+          "assistant",
+          '<span style="color:var(--tone-watch)">Could not catch clear speech. Try speaking closer to the mic or type your question below.</span>'
+        );
+        return;
       }
+      const input = $("questionInput");
+      if (input) {
+        input.value = transcript;
+        input.focus();
+      }
+      await submitQuestion(transcript, {
+        isVoice: true,
+        speak: true,
+        sttMs: data.latency_ms || 0,
+        detectedLang: data.detected_language || lang,
+      });
     } catch (err) {
-      loadingCard.remove();
-      appendChatMessage("assistant", '<span style="color:var(--tone-danger)">Voice error: ' + escapeHtml(err.message) + "</span>");
+      appendChatMessage("assistant", '<span style="color:var(--tone-danger)">Voice transcription error: ' + escapeHtml(err.message) + "</span>");
+    } finally {
+      if (micBtn) {
+        micBtn.disabled = false;
+        micBtn.classList.remove("transcribing");
+        setMicLabel("Record");
+      }
     }
   }
 

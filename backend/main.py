@@ -7,6 +7,7 @@ import re
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -99,6 +100,32 @@ FILING_KPI_SNAPSHOTS: dict[str, dict[str, Any]] = {
             {"label": "Deposits / Advances", "value": "₹33,274B", "delta": "Adv ₹31,956B", "tone": "neutral", "page": 5},
         ],
     },
+    "icici_bank_q2_fy27": {
+        "company": "ICICI Bank",
+        "ticker": "NSE: ICICIBANK",
+        "period": "Q2 FY27",
+        "sector": "Private Sector Banking",
+        "kpis": [
+            {"label": "Net Interest Income", "value": "₹25,339 Cr", "delta": "+17.7% YoY", "tone": "positive", "page": 2},
+            {"label": "Profit After Tax", "value": "₹14,843 Cr", "delta": "+20.1% YoY", "tone": "positive", "page": 1},
+            {"label": "Net Interest Margin", "value": "4.18%", "delta": "vs 4.30% YoY", "tone": "neutral", "page": 2},
+            {"label": "Capital Adequacy", "value": "16.68%", "delta": "CET-1 16.01%", "tone": "positive", "page": 4},
+            {"label": "Deposits / Advances", "value": "₹20.50L Cr", "delta": "Adv ₹18.32L Cr", "tone": "positive", "page": 1},
+        ],
+    },
+    "bharti_airtel_q2_fy27": {
+        "company": "Bharti Airtel",
+        "ticker": "NSE: BHARTIARTL",
+        "period": "Q2 FY27",
+        "sector": "Telecom · Digital · Africa",
+        "kpis": [
+            {"label": "Consolidated Revenue", "value": "₹60,878 Cr", "delta": "+16.7% YoY", "tone": "positive", "page": 1},
+            {"label": "Consolidated EBITDA", "value": "₹35,240 Cr", "delta": "57.9% Margin", "tone": "positive", "page": 2},
+            {"label": "Net Income (Pre-Ex)", "value": "₹9,015 Cr", "delta": "+32.7% YoY", "tone": "positive", "page": 3},
+            {"label": "India Mobile ARPU", "value": "₹271", "delta": "vs ₹256 YoY", "tone": "positive", "page": 1},
+            {"label": "Customer Base", "value": "693 Mn", "delta": "India 499M · Africa 194M", "tone": "neutral", "page": 2},
+        ],
+    },
 }
 
 
@@ -113,6 +140,7 @@ class AskRequest(BaseModel):
     language_code: str = Field(default="en-IN")
     top_k: int = Field(default=4, ge=1, le=8)
     history: list[HistoryTurn] = Field(default_factory=list, description="Optional prior turns for multi-turn follow-ups (last 6 kept)")
+    speak: bool = Field(default=False, description="When true, synthesize a Bulbul TTS voice reply for spoken_summary")
 
 
 class AudioBriefRequest(BaseModel):
@@ -403,6 +431,18 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
     if not history:
         hit = demo_cache.get("ask", req.filing_id, req.question, req.language_code)
         if hit is not None:
+            if req.speak and not hit.get("audio_base64"):
+                client = _get_sarvam_client()
+                if client.is_configured:
+                    try:
+                        _reserve_live_call(request)
+                        tts = await client.text_to_speech(
+                            hit.get("spoken_summary") or _brief_speech_text(hit.get("answer", ""))[:500],
+                            language_code=req.language_code,
+                        )
+                        hit = {**hit, "audio_base64": tts.audio_base64, "audio_mime_type": tts.mime_type, "tts_latency_ms": tts.latency_ms}
+                    except Exception:
+                        pass
             return hit
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
@@ -433,6 +473,20 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
     payload = asdict(res)
     if not history and _is_live_response(payload):
         demo_cache.put("ask", req.filing_id, req.question, req.language_code, payload)
+    if req.speak and client.is_configured:
+        try:
+            tts = await client.text_to_speech(
+                payload.get("spoken_summary") or _brief_speech_text(payload.get("answer", ""))[:500],
+                language_code=req.language_code,
+            )
+            payload = {
+                **payload,
+                "audio_base64": tts.audio_base64,
+                "audio_mime_type": tts.mime_type,
+                "tts_latency_ms": tts.latency_ms,
+            }
+        except Exception:
+            pass
     return payload
 
 
@@ -485,6 +539,95 @@ async def red_flags(req: RedFlagsRequest, request: Request) -> dict[str, Any]:
     return payload
 
 
+_MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB upload cap for voice queries
+
+
+def _normalize_audio_to_wav(
+    audio_bytes: bytes,
+    filename: str = "query.webm",
+    content_type: str = "audio/webm",
+) -> tuple[bytes, str, str]:
+    """Validate uploaded audio and convert WebM/OGG/MP4/M4A to 16kHz mono WAV via ffmpeg."""
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Audio file is empty. Please record a short voice question.")
+    if len(audio_bytes) > _MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio file exceeds the 10 MB limit. Keep voice queries under 60 seconds.")
+
+    is_wav = audio_bytes[:4] == b"RIFF" and audio_bytes[8:12] == b"WAVE"
+    if is_wav:
+        return audio_bytes, "query.wav", "audio/wav"
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return audio_bytes, filename or "query.webm", content_type or "audio/webm"
+
+    ext = Path(filename or "query.webm").suffix or ".webm"
+    with tempfile.TemporaryDirectory() as td:
+        in_path = Path(td) / f"input{ext}"
+        out_path = Path(td) / "output.wav"
+        in_path.write_bytes(audio_bytes)
+        proc = subprocess.run(
+            [ffmpeg_bin, "-y", "-i", str(in_path), "-ar", "16000", "-ac", "1", "-f", "wav", str(out_path)],
+            capture_output=True,
+            timeout=25,
+        )
+        if proc.returncode == 0 and out_path.exists() and out_path.stat().st_size > 44:
+            return out_path.read_bytes(), "query.wav", "audio/wav"
+    return audio_bytes, filename or "query.webm", content_type or "audio/webm"
+
+
+@app.post("/api/transcribe")
+async def transcribe_audio(
+    request: Request,
+    audio: UploadFile = File(...),
+    language_code: str = Form(default="unknown"),
+    mode: str = Form(default="codemix"),
+) -> dict[str, Any]:
+    """Transcribe browser/mobile voice audio (WebM/OGG/WAV) via Sarvam Saaras STT."""
+    client = _get_sarvam_client()
+    if not client.is_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="SARVAM_API_KEY is not configured; set it in .env for live Saaras speech-to-text.",
+        )
+
+    audio_bytes = await audio.read()
+    norm_bytes, norm_name, norm_ct = _normalize_audio_to_wav(
+        audio_bytes,
+        filename=audio.filename or "query.webm",
+        content_type=audio.content_type or "audio/webm",
+    )
+    _reserve_live_call(request)
+
+    lang_hint = (language_code or "unknown").strip()
+    if lang_hint not in SUPPORTED_LANGUAGES and lang_hint != "unknown":
+        lang_hint = "unknown"
+
+    try:
+        stt = await client.speech_to_text(
+            norm_bytes,
+            filename=norm_name,
+            content_type=norm_ct,
+            language_code=lang_hint,
+            mode=mode or "codemix",
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Live transcription is temporarily unavailable. Type your question or try an instant sample query.",
+        ) from exc
+
+    return {
+        "transcript": stt.transcript,
+        "language_code": stt.language_code,
+        "detected_language": stt.language_code,
+        "latency_ms": stt.latency_ms,
+        "model": client.stt_model,
+    }
+
+
 @app.post("/api/voice-ask")
 async def voice_ask(
     request: Request,
@@ -521,10 +664,15 @@ async def _voice_ask_live(
     language_code: str,
     t0: float,
 ) -> dict[str, Any]:
-    stt = await client.speech_to_text(
+    norm_bytes, norm_name, norm_ct = _normalize_audio_to_wav(
         audio_bytes,
         filename=audio.filename or "query.wav",
         content_type=audio.content_type or "audio/wav",
+    )
+    stt = await client.speech_to_text(
+        norm_bytes,
+        filename=norm_name,
+        content_type=norm_ct,
         language_code=language_code,
         mode="codemix",
     )

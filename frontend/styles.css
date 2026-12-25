@@ -1463,10 +1463,25 @@ body.view-workspace {
   border-color: var(--gold-border);
   color: var(--gold-bright);
 }
+@keyframes micPulse {
+  0% { box-shadow: 0 0 0 0 rgba(217, 108, 108, 0.42); }
+  70% { box-shadow: 0 0 0 8px rgba(217, 108, 108, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(217, 108, 108, 0); }
+}
+.mic-btn .mic-icon {
+  flex-shrink: 0;
+}
 .mic-btn.recording {
   border-color: var(--tone-danger);
   color: var(--tone-danger);
   background: var(--tone-danger-bg);
+  animation: micPulse 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.mic-btn.transcribing {
+  border-color: var(--gold-border);
+  color: var(--gold-bright);
+  opacity: 0.85;
+  cursor: wait;
 }
 
 /* Right Pane: Cited Page Inspector — Clean Dark Drafting-Table Frame */
@@ -2998,150 +3013,3 @@ body.view-workspace {
 }
 .sev-tag.high { color: #c9807a; }
 .sev-tag.medium { color: #c9a56a; }
-.sev-tag.watch, .sev-tag.low { color: #9a978e; }
-
-/* Inline citations — editorial superscript links, no bordered boxes */
-.inline-cite {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 2px;
-  margin: 0 1px 0 3px;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: 0.8em;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: 0.01em;
-  color: var(--gold);
-  vertical-align: baseline;
-  white-space: nowrap;
-  text-decoration: underline;
-  text-decoration-color: rgba(216, 179, 106, 0.35);
-  text-underline-offset: 2px;
-  text-decoration-thickness: 1px;
-}
-.inline-cite:hover {
-  background: transparent;
-  color: var(--gold-bright);
-  text-decoration-color: var(--gold-bright);
-}
-.fin-table td .inline-cite,
-.fin-table th .inline-cite {
-  vertical-align: baseline;
-  font-size: 10.5px;
-}
-
-/* Sources row — only for cited pages not already linked inline */
-.sources-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-hairline);
-  font-family: var(--font-sans, "Inter", sans-serif);
-  font-size: 12px;
-  color: var(--text-stone);
-}
-.source-link,
-.sources-row .cite-pill {
-  display: inline;
-  padding: 0;
-  margin: 0;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--gold);
-  text-decoration: underline;
-  text-decoration-color: rgba(216, 179, 106, 0.35);
-  text-underline-offset: 3px;
-}
-.sources-row .cite-pill:hover {
-  background: transparent;
-  color: var(--gold-bright);
-}
-
-/* Audio player — one surface: no nested box, hairline dividers only */
-.audio-studio {
-  margin: 4px 0 16px;
-  padding: 4px 0 14px;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--border-hairline);
-  border-radius: 0;
-  box-shadow: none;
-}
-.audio-deck-label {
-  margin-bottom: 8px;
-  font-family: var(--font-sans, "Inter", sans-serif);
-  font-size: 12px;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text-ash);
-}
-.play-btn { border-radius: 50%; }
-.audio-tools-row {
-  font-family: var(--font-sans, "Inter", sans-serif);
-  font-size: 12px;
-}
-.speed-group > span { font-size: 12px; }
-.dl-btn {
-  border: none;
-  padding: 4px 2px;
-  font-family: var(--font-sans, "Inter", sans-serif);
-  font-size: 12px;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text-stone);
-}
-.dl-btn:hover { color: var(--gold-bright); }
-
-.spoken-script-box {
-  margin: 0 0 14px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  font-size: 12.5px;
-  color: var(--text-stone);
-}
-.spoken-script-box strong {
-  font-family: var(--font-sans, "Inter", sans-serif);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text-ash);
-  margin-right: 8px;
-}
-
-.inspector-parser {
-  font-family: var(--font-sans, "Inter", sans-serif);
-  font-size: 12px;
-  color: var(--text-ash);
-  white-space: nowrap;
-}
-
-@media (max-width: 720px) {
-  .home-nav .brand-mark {
-    font-size: 13px;
-    letter-spacing: -0.005em;
-  }
-  .brand-glyph { width: 15px; height: 15px; }
-}
-@media (max-width: 900px) {
-  .ws-header .brand-mark {
-    font-size: 13.5px;
-    letter-spacing: -0.005em;
-  }
-  .inline-cite {
-    padding: 2px 2px;
-  }
-}
