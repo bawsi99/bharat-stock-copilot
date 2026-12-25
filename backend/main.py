@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend.ingest import (
@@ -47,7 +48,11 @@ app.add_middleware(
 
 _INDEX_CACHE: dict[str, FilingIndex] = {}
 _SARVAM_CLIENTS: dict[str, SarvamClient] = {}
-FRONTEND_INDEX = ROOT_DIR / "frontend" / "index.html"
+FRONTEND_DIR = ROOT_DIR / "frontend"
+FRONTEND_INDEX = FRONTEND_DIR / "index.html"
+
+if FRONTEND_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 PAGE_IMAGES_DIR = ROOT_DIR / "data" / "page_images"
 
 # Grounded Q2 FY27 headline KPI cards for instant terminal snapshot (every figure verified with exact page)
