@@ -1,4 +1,4 @@
-# Objectives & Evals — Bharat Stock Co-Pilot
+# Objectives & Evals — Bhav
 
 **Hackathon:** Sarvam Year-End Hackathon (Dec 25–30, 2026)  
 **Builder:** Aaryan Manawat (`bawsi99`), building autonomously with Grok Bot  

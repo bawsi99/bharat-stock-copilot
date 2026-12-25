@@ -1,0 +1,154 @@
+{
+  "mode": "live",
+  "total_cases": 5,
+  "summary": {
+    "numeric_accuracy": 1.0,
+    "citation_recall": 1.0,
+    "hallucination_free_rate": 1.0,
+    "latency_p50_ms": 1823.4,
+    "targets_met": {
+      "numeric_accuracy_ge_90": true,
+      "citation_recall_ge_90": true,
+      "zero_hallucinations": true,
+      "text_latency_p50_lt_2000ms": true
+    }
+  },
+  "cases": [
+    {
+      "id": "cmp_01",
+      "companies": [
+        "Reliance Industries",
+        "HDFC Bank"
+      ],
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "citations_by_filing": {
+        "reliance_q2_fy27": [
+          1,
+          3,
+          5
+        ],
+        "hdfc_bank_q2_fy27": [
+          1,
+          2,
+          3,
+          4,
+          21
+        ]
+      },
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 1706.7,
+      "model": "sarvam-105b"
+    },
+    {
+      "id": "cmp_02",
+      "companies": [
+        "Wipro",
+        "Reliance Industries"
+      ],
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "citations_by_filing": {
+        "wipro_q2_fy27": [
+          1,
+          2,
+          5
+        ],
+        "reliance_q2_fy27": [
+          1,
+          10
+        ]
+      },
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 1619.1,
+      "model": "sarvam-105b"
+    },
+    {
+      "id": "cmp_03",
+      "companies": [
+        "Wipro",
+        "HDFC Bank"
+      ],
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "citations_by_filing": {
+        "wipro_q2_fy27": [
+          1
+        ],
+        "hdfc_bank_q2_fy27": [
+          1,
+          3,
+          14
+        ]
+      },
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 1823.4,
+      "model": "sarvam-105b"
+    },
+    {
+      "id": "cmp_04",
+      "companies": [
+        "Reliance Industries",
+        "HDFC Bank"
+      ],
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "citations_by_filing": {
+        "reliance_q2_fy27": [
+          1
+        ],
+        "hdfc_bank_q2_fy27": [
+          2,
+          5
+        ]
+      },
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 2139.8,
+      "model": "sarvam-105b"
+    },
+    {
+      "id": "cmp_05",
+      "companies": [
+        "Wipro",
+        "Reliance Industries",
+        "HDFC Bank"
+      ],
+      "numeric_accuracy": 1.0,
+      "missing_numbers": [],
+      "citation_recall": 1.0,
+      "citations_by_filing": {
+        "wipro_q2_fy27": [
+          1,
+          2,
+          8,
+          9
+        ],
+        "reliance_q2_fy27": [
+          1,
+          3,
+          5,
+          9
+        ],
+        "hdfc_bank_q2_fy27": [
+          1,
+          2,
+          3,
+          4,
+          21
+        ]
+      },
+      "hallucination_free": true,
+      "ungrounded_numbers": [],
+      "latency_ms": 2667.2,
+      "model": "sarvam-105b"
+    }
+  ]
+}

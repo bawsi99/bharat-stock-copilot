@@ -1,0 +1,406 @@
+{
+  "filing_id": "hdfc_bank_q2_fy27",
+  "title": "Hdfc Bank Q2 Fy27",
+  "source_path": "/workspace/bharat-stock-copilot/data/sample_filings/hdfc_bank_q2_fy27.pdf",
+  "num_pages": 45,
+  "parser": "sarvam-vision",
+  "chunks": [
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p1_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 1,
+      "text": "HDFC BANK\nQ2FY27 Earnings\nPresentation\nOctober 17, 2026",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p2_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 2,
+      "text": "HDFC BANK\nKey performance metrics for Q2 FY27\n➤ Deposits; average YoY ↑ ₹ 4.56 tn (16.8%) ; EOP YoY ↑ ₹ 5.26 tn (18.8%)\n✓ Average deposits QoQ ↑ ₹ 1.55 tn (5.1%) ; EOP QoQ ↑ ₹ 1.57 tn (4.9%)\n✓ Average CASA QoQ ↑ ₹ 0.14 tn (1.5%) ; EOP QoQ ↑ ₹ 0.27 tn (2.6%)\n✓ Average time deposits QoQ ↑ ₹ 1.41 tn (6.9%) ; EOP QoQ ↑ ₹ 1.30 tn (6.1%)\n➤ AUM; average YoY ↑ ₹ 3.93 tn (14.1%) ; EOP YoY ↑ ₹ 4.39 tn (15.3%)\n✓ Average AUM; QoQ ↑ ₹ 1.49 tn (4.9%) ; EOP QoQ ↑ ₹ 1.80 tn (5.8%)\n➤ Gross Advances; average YoY ↑ ₹ 4.35 tn (16.2%) ; EOP YoY ↑ ₹ 4.50 tn (16.3%)\n✓ Average Gross Advances; QoQ ↑ ₹ 1.54 tn (5.2%) ; EOP QoQ ↑ ₹ 1.59 tn (5.2%)\n➤ Asset quality continues to remain stable; GNPA ratio at 1.11%; ex-agri at 0.87%\n➤ PAT for the quarter ₹ 195 bn; RoA of 1.78%; RoE of 13.5%; Standalone EPS ₹ 12.7 for the quarter\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p3_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 3,
+      "text": "STANDALONE\nHDFC BANK\nKey financial parameters for Q2 FY27\nThe image is an infographic that presents financial data for a company. It is divided into two columns, each containing four sections. Each section has an icon, a title, and a percentage or value.\n\nOn the left column, from top to bottom:\n1. Average deposits at ₹ 31,664 bn, with a 16.8% YoY increase and a 5.1% QoQ increase.\n2. Average advances under management at ₹ 31,872 bn, with a 14.1% YoY increase and a 4.9% QoQ increase.\n3. Net interest margin of 3.16% and a Net interest margin (IEA) of 3.32%.\n4. Core cost-to-income ratio of 39.1%.\n\nOn the right column, from top to bottom:\n1. Profit after tax of ₹ 195 bn, with an EPS for the quarter of ₹ 12.7.\n2. Gross NPA at 1.11%, ex-agri 0.87%.\n3. Return on assets of 1.78%.\n4. Capital adequacy ratio at 18.9%, of which CET1 at 17.1%.\n\nEach section is accompanied by a relevant icon, such as a piggy bank for deposits, a building for advances, a percentage sign for margins, a wallet for costs, a money bag for profit, a graph for NPAs, a bar chart for return on assets, and a shield for capital adequacy. The infographic uses a blue and white color scheme, with arrows pointing to the right, indicating a flow of information.\nHDFC Bank Presentation Q2 FY2027\nStandalone Indian GAAP figures (bn = Billion); ₹ = Rupees; ^based on total assets, *based on interest earning assets",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p4_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 4,
+      "text": "STANDALONE\nHDFC BANK\nIncome statement\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [
+        "| P&L (₹ bn) | Q2 FY26 | Q1 FY27 | Q2 FY27 | QoQ | YoY |\n| --- | --- | --- | --- | --- | --- |\n| Net interest income | 315.5 | 335.3 | 346.2 | 3.2% | 9.7% |\n| Non-interest income | 143.5 | 128.2 | 138.3 | 7.9% | (3.6%) |\n| Net revenue | 459.0 | 463.6 | 484.5 | 4.5% | 5.6% |\n| Operating expenses | 179.8 | 181.9 | 189.7 | 4.3% | 5.5% |\n| Provisions | 35.0 | 30.6 | 35.7 | 16.8% | 2.1% |\n| Profit before tax | 244.2 | 251.1 | 259.1 | 3.2% | 6.1% |\n| Profit after tax | 186.4 | 190.6 | 195.1 | 2.4% | 4.7% |\n| Profit after tax (Excl. Treasury Trading gains) | 168.1 | 187.4 | 189.3 | 1.0% | 12.6% |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p5_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 5,
+      "text": "STANDALONE\nHDFC BANK\nAbridged balance sheet\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [
+        "| Balance sheet (₹ bn) | Sep'25 | Jun'26 | Sep'26 | QoQ | YoY |\n| --- | --- | --- | --- | --- | --- |\n| Net Advances | 27,464 | 30,373 | 31,956 | 1,583 | 4,492 |\n| Investments | 8,743 | 9,194 | 9,240 | 46 | 497 |\n| Government & debt securities | 8,533 | 8,979 | 9,019 | 40 | 486 |\n| Equity & other securities | 210 | 215 | 221 | 6 | 11 |\n| Cash & equivalent | 1,652 | 2,236 | 2,503 | 267 | 851 |\n| Fixed & other assets | 2,171 | 2,172 | 2,079 | (93) | (92) |\n| Total assets | 40,030 | 43,975 | 45,778 | 1,803 | 5,748 |\n| Deposits | 28,018 | 31,708 | 33,274 | 1,566 | 5,256 |\n| Borrowings | 5,096 | 4,618 | 4,890 | 272 | (206) |\n| Equity & reserves | 5,224 | 5,831 | 5,843 | 12 | 619 |\n| Other liabilities | 1,692 | 1,818 | 1,771 | (47) | 79 |\n| Total liabilities & equity | 40,030 | 43,975 | 45,778 | 1,803 | 5,748 |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p6_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 6,
+      "text": "HDFC BANK\nCapital and liquidity metrics\nCapital adequacy\n| | Total Capital | Tier 1 Capital |\n| --- | --- | --- |\n| Jun'25 | 19.9% | 17.8% |\n| Sep'25 | 20.0% | 17.9% |\n| Dec'25 | 19.9% | 17.8% |\n| Mar'26 | 19.7% | 17.7% |\n| Jun'26 | 19.6% | 17.8% |\n| Sep'26 | 18.9% | 17.2% |\nLiquidity ratios\n| | Average LCR | NSFR |\n| --- | --- | --- |\n| Jun'25 | 124% | 118% |\n| Sep'25 | 120% | 115% |\n| Dec'25 | 116% | 115% |\n| Mar'26 | 114% | 118% |\n| Jun'26 | 115% | 119% |\n| Sep'26 | 113% | 118% |\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p7_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 7,
+      "text": "BUSINESS GROWTH\nHDFC BANK\nGrowth in deposits\n| Quarter | Average Deposits (₹ bn) |\n| --- | --- |\n| Q1 Jun'25 | 26,576 |\n| Q2 Sep'25 | 27,105 |\n| Q3 Dec'25 | 27,524 |\n| Q4 Mar'26 | 28,511 |\n| Q1 Jun'26 | 30,115 |\n| Q2 Sep'26 | 31,664 |\n| | |\n| --- | --- |\n| Jun'25 | 27,641 |\n| Sep'25 | 28,018 |\n| Dec'25 | 28,601 |\n| Mar'26 | 31,053 |\n| Jun'26 | 31,708 |\n| Sep'26 | 33,274 |\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p8_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 8,
+      "text": "BUSINESS GROWTH\nHDFC BANK\nGrowth in advances\nAverage advances under management\n| Quarter | Value (₹ bn) |\n| --- | --- |\n| Q1 Jun'25 | 27,423 |\n| Q2 Sep'25 | 27,946 |\n| Q3 Dec'25 | 28,641 |\n| Q4 Mar'26 | 29,644 |\n| Q1 Jun'26 | 30,386 |\n| Q2 Sep'26 | 31,872 |\nEOP advances under management\nHDFC Bank Presentation Q2 FY2027\n| Characteristic | Value |\n| --- | --- |\n| Jun'25 | 27,820 |\n| Sep'25 | 28,688 |\n| Dec'25 | 29,460 |\n| Mar'26 | 30,573 |\n| Jun'26 | 31,272 |\n| Sep'26 | 33,074 |",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p9_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 9,
+      "text": "HIGH QUALITY DEPOSIT FRANCHISE\nHDFC BANK\nRetail branch driving deposits\nAverage Retail / Wholesale\n| | Retail branch | Wholesale |\n| --- | --- | --- |\n| Q1 Jun'25 | 82% | 18% |\n| Q2 Sep'25 | 83% | 17% |\n| Q3 Dec'25 | 83% | 17% |\n| Q4 Mar'26 | 82% | 18% |\n| Q1 Jun'26 | 80% | 20% |\n| Q2 Sep'26 | 80% | 20% |\nProportion of CASA deposits\n| | CA | SA |\n| --- | --- | --- |\n| Jun'25 | 2,980 | 6,390 |\n| Sep'25 | 2,964 | 6,527 |\n| Dec'25 | 2,995 | 6,617 |\n| Mar'26 | 3,545 | 7,058 |\n| Jun'26 | 3,245 | 7,008 |\n| Sep'26 | 3,356 | 7,163 |\n| CASA % | 34% | 34% | 34% | 34% | 32% | 32% |\nTime deposits EOP ; QoQ ↑ ₹ 1.30 tn (6.1%) : YoY ↑ ₹ 4.23 tn (22.8%)\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p10_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 10,
+      "text": "LOAN BOOK\nHDFC BANK\nMix across segments\nAdvances mix\nComposition of retail assets\nSep'26\n| Entity | Value |\n| --- | --- |\n| PL | 28% |\n| AL/TW | 22% |\n| Payments | 15% |\n| Agri | 16% |\n| Other retail | 19% |\nHDFC Bank Presentation Q2 FY2027\n*Q2 FY27 Retail Assets include FCNR leverage loans of ₹ 548 bn, excluding which the growth would be 9.1% YoY & 4.3% QoQ\nCertain figures reported above will not add-up due to rounding\nFigures of the previous periods have been regrouped / reclassified wherever necessary to conform to current period's classification.",
+      "tables_md": [
+        "| Loans (₹ bn) | Sep'25 | Jun'26 | Sep'26 | QoQ | YoY |\n| --- | --- | --- | --- | --- | --- |\n| Retail | 15,554 | 16,315 | 17,378 | 6.5% | 11.7% |\n| Mortgage | 8,565 | 9,005 | 9,205 | 2.2% | 7.5% |\n| Retail Assets* | 6,989 | 7,310 | 8,173 | 11.8% | 16.9% |\n| Small and mid-market | 5,718 | 6,556 | 7,061 | 7.7% | 23.5% |\n| Business Banking | 4,107 | 4,823 | 5,259 | 9.0% | 28.1% |\n| Commercial Transportation | 1,612 | 1,733 | 1,802 | 4.0% | 11.8% |\n| Corporate & other wholesale | 7,416 | 8,401 | 8,635 | 2.8% | 16.4% |\n| Advances under management | 28,688 | 31,272 | 33,074 | 5.8% | 15.3% |\n| IBPC/BRDS/Securitisation | (997) | (664) | (879) | 32.3% | (11.8%) |\n| Gross Advances | 27,692 | 30,608 | 32,195 | 5.2% | 16.3% |\n| Retail AUM Mix | 54% | 52% | 53% |  |  |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p11_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 11,
+      "text": "LOAN BOOK\nHDFC BANK\nRetail Assets and Business Banking YoY growth\n| | Retail Assets<br>(excluding Agri, Payments and FCNR Leverage Loans) | Business Banking |\n| --- | --- | --- |\n| Sep'25 | 7.9% | 19.4% |\n| Dec'25 | 7.1% | 19.8% |\n| Mar'26 | 7.4% | 20.0% |\n| Jun'26 | 9.1% | 22.3% |\n| Sep'26 | 11.3% | 28.1% |\nAccelerating Year on Year growth\n11 HDFC Bank Presentation Q2 FY2027\nFigures of the previous periods have been regrouped / reclassified wherever necessary to conform to current period's classification.",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p12_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 12,
+      "text": "BUILDING FRANCHISE STRENGTH\nHDFC BANK\nBranch expansion and vintage\nBranch network\nCharacteristic | Metro | Urban | Semi-Urban | Rural & Jun'25 | 28% | 21% | 34% | 17% & Sep'25 | 28% | 21% | 33% | 17% & Dec'25 | 29% | 21% | 33% | 17% & Mar'26 | 29% | 21% | 33% | 17% & Jun'26 | 29% | 21% | 33% | 17% & Sep'26 | 29% | 21% | 33% | 17%\nBranch vintage mix\nSep'26\n| Characteristic | Percentage |\n| --- | --- |\n| 0-3 years | 19% |\n| 3-5 years | 23% |\n| 5-10 years | 12% |\n| 10-15 years | 24% |\n| 15 years and above | 22% |\nDistribution strength enables reach for customer engagement\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [
+        "| YoY | 648 | 453 | 473 | 234 | 195 | 161 |\n| --- | --- | --- | --- | --- | --- | --- |\n| QoQ | 44 | 46 | 71 | 73 | 5 | 12 |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p13_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 13,
+      "text": "STANDALONE\nHDFC BANK\nNet revenues\nNet revenue\n| | |\n| --- | --- |\n| Q1 Jun'25* | 532 |\n| Q2 Sep'25 | 459 |\n| Q3 Dec'25 | 459 |\n| Q4 Mar'26 | 463 |\n| Q1 Jun'26 | 464 |\n| Q2 Sep'26 | 485 |\nNet revenue mix\n| | Net Interest Income | Non Interest Income |\n| --- | --- | --- |\n| Q1 Jun'25# | 71% | 29% |\n| Q2 Sep'25 | 69% | 31% |\n| Q3 Dec'25 | 71% | 29% |\n| Q4 Mar'26 | 71% | 29% |\n| Q1 Jun'26 | 72% | 28% |\n| Q2 Sep'26 | 71% | 29% |\n# excluding transaction gains\nHDFC Bank Presentation Q2 FY2027\n^excluding prior year transaction gains (HDBFS), certain provisions and tax credit, YoY growth is 5%\n* excluding transaction gains, YoY growth is 9% & QoQ growth is flat",
+      "tables_md": [
+        "| YoY | 31% | 10% | 9% | 5% | (13%)^ | 6% |\n| --- | --- | --- | --- | --- | --- | --- |\n| QoQ | 21% | (14%) | (0%) | 1% | 0% | 5% |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p14_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 14,
+      "text": "STANDALONE\nHDFC BANK\nNet interest income\n| | Q1 Jun'25 | Q2 Sep'25 | Q3 Dec'25 | Q4 Mar'26 | Q1 Jun'26 | Q2 Sep'26 |\n| --- | --- | --- | --- | --- | --- | --- |\n| | 314 | 316 | 326 | 331 | 335 | 346 |\n| YoY | 5% | 5% | 6% | 3% | 7% | 10% |\n| QoQ | (2%) | 0% | 3% | 1% | 1% | 3% |\nNet interest margin (NIM)\nCharacteristic | NIM | NIM (IEA) & Q1 Jun'25 | 3.4% | 3.5% & Q2 Sep'25 | 3.3% | 3.4% & Q3 Dec'25 | 3.4% | 3.5% & Q4 Mar'26 | 3.4% | 3.5% & Q1 Jun'26 | 3.3% | 3.4% & Q2 Sep'26 | 3.2% | 3.3%\nIEA: Interest Earning Assets\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p15_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 15,
+      "text": "STANDALONE\nHDFC BANK\nYield on assets and cost of funds\nYield on assets and cost of funds\n| | Yield on Assets | Cost of Funds (incl. Shareholders' Funds) |\n| --- | --- | --- |\n| Q1 Jun'25 | 8.1% | 4.8% |\n| Q2 Sep'25 | 7.8% | 4.6% |\n| Q3 Dec'25 | 7.8% | 4.5% |\n| Q4 Mar'26 | 7.8% | 4.4% |\n| Q1 Jun'26 | 7.7% | 4.4% |\n| Q2 Sep'26 | 7.6% | 4.4% |\nKey Balance Sheet Mix\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding\nFigures of the previous periods have been regrouped / reclassified wherever necessary to conform to current period's classification.",
+      "tables_md": [
+        "| Particulars | Sep'23 | Mar'24 | Mar'25 | Mar'26 | Jun'26 | Sep'26 |\n| --- | --- | --- | --- | --- | --- | --- |\n| AUM Mix |  |  |  |  |  |  |\n| Retail | 53% | 54% | 55% | 53% | 52% | 53% |\n| Mortgage | 29% | 30% | 30% | 29% | 29% | 28% |\n| Retail Assets | 24% | 24% | 25% | 24% | 23% | 25% |\n| Small and mid-market | 17% | 18% | 19% | 21% | 21% | 21% |\n| Business Banking | 12% | 12% | 13% | 15% | 15% | 16% |\n| Commercial Transportation | 5% | 5% | 6% | 6% | 6% | 5% |\n| Corporate & other wholesale | 30% | 28% | 26% | 26% | 27% | 26% |\n| CASA ratio | 38% | 38% | 35% | 34% | 32% | 32% |\n| Borrowings as a % of Total Liabilities | 21% | 18% | 14% | 11% | 11% | 11% |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p16_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 16,
+      "text": "STANDALONE\nHDFC BANK\nOther income\nOther income\n| | Fees & Commissions | FX & Derivative income | |\n| --- | --- | --- | --- |\n| Q1 Jun'25* | 76 | 16 | 101 |\n| Q2 Sep'25 | 88 | 16 | 24 |\n| Q3 Dec'25 | 92 | 14 | 9 |\n| Q4 Mar'26 | 92 | 15 | 8 |\n| Q1 Jun'26 | 85 | 13 | 27 |\n| Q2 Sep'26 | 97 | 16 | 8 |\nTreasury Trading gains\nOther Miscellaneous income\nFee income mix\n| | Third Party Products | Payments | Wholesale | Retail / Small and mid-market | Retail liabilities |\n| --- | --- | --- | --- | --- | --- |\n| Q1 Jun'25 | 22% | 36% | 19% | 17% | 6% |\n| Q2 Sep'25 | 24% | 34% | 19% | 16% | 7% |\n| Q3 Dec'25 | 23% | 35% | 19% | 17% | 6% |\n| Q4 Mar'26 | 25% | 32% | 20% | 17% | 6% |\n| Q1 Jun'26 | 21% | 36% | 20% | 16% | 7% |\n| Q2 Sep'26 | 24% | 32% | 21% | 15% | 8% |\nHDFC Bank Presentation Q2 FY2027\n^ excluding prior year transaction gains (HDBFS),YoY growth is 2%\n* excluding transaction gains, YoY growth is 18% & QoQ growth is 5%\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [
+        "| YoY | 104% | 25% | 16% | 10% | (41%)^ | (4%) |\n| --- | --- | --- | --- | --- | --- | --- |\n| QoQ | 81% | (34%) | (8%) | (0%) | (3%) | 8% |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p17_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 17,
+      "text": "STANDALONE\nHDFC BANK\nOperating expenses\nOperating expenses\n| | Staff costs | Other operating expenses |\n| --- | --- | --- |\n| Q1 Jun'25 | 62 | 113 |\n| Q2 Sep'25 | 65 | 115 |\n| Q3 Dec'25 | 64 | 116 |\n| Q4 Mar'26 | 63 | 122 |\n| Q1 Jun'26 | 64 | 118 |\n| Q2 Sep'26 | 68 | 122 |\nCost efficiency\n| | Cost to income ratio | Cost to assets |\n| --- | --- | --- |\n| Q1 Jun'25 | 39.6% | 1.9% |\n| Q2 Sep'25 | 39.2% | 1.9% |\n| Q3 Dec'25 | 39.2% | 1.9% |\n| Q4 Mar'26 | 39.9% | 1.9% |\n| Q1 Jun'26 | 39.2% | 1.8% |\n| Q2 Sep'26 | 39.1% | 1.7% |\nHDFC Bank Presentation Q2 FY2027\nQ3 Dec'25 excludes estimated impact of employee benefits under new labour code\n# including transaction gains cost to income would be 32.8%\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p18_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 18,
+      "text": "RISK MANAGEMENT\nHDFC BANK\nResilient asset quality\nGross NPA and Net NPA\n| | GNPA | NNPA |\n| --- | --- | --- |\n| Sep'25 | 1.2% | 0.4% |\n| Dec'25 | 1.2% | 0.4% |\n| Mar'26 | 1.2% | 0.4% |\n| Jun'26 | 1.2% | 0.4% |\n| Sep'26 | 1.1% | 0.4% |\nGNPA by Segment\n| | Retail | Retail (ex-Agri) | Others |\n| --- | --- | --- | --- |\n| Jun'26 | 1.2% | 0.7% | 1.1% |\n| Sep'26 | 1.1% | 0.6% | 1.1% |\nStable asset quality across segments\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [
+        "| GNPA (ex-agri) |  |  |  |  |\n| --- | --- | --- | --- | --- |\n| 1.0% | 1.0% | 0.9% | 0.9% | 0.9% |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p19_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 19,
+      "text": "RISK MANAGEMENT\nHDFC BANK\nMovement of NPAs\n₹ bn\n| | GNPA as on Jun'26 | Slippages | Upgrades & Recoveries | Write offs | GNPA as on Sep'26 |\n| --- | --- | --- | --- | --- | --- |\n| | (Ex-agri 91 bps) 117 bps<br>358 | 61<br>(Ex-agri : 54 bn) | 37 | -24 | 111 bps (Ex-agri 87 bps)<br>358 |\n| | ₹ bn | | | | |\n| | (Ex-agri 91 bps) 115 bps<br>341 | 80<br>(Ex-agri : 61 bn) | 40 | -23 | 117 bps (Ex-agri 91 bps)<br>358 |\n| | GNPA as on Mar'26 | Slippages | Upgrades & Recoveries | Write offs | GNPA as on Jun'26 |\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p20_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 20,
+      "text": "RISK MANAGEMENT\nHDFC BANK\nCredit cost and stock of provisions\nCredit cost\n| | Credit cost | Credit cost (net of recoveries) |\n| --- | --- | --- |\n| Q2 Sep'25 | 51 bps | 37 bps |\n| Q3 Dec'25* | 55 bps | 41 bps |\n| Q4 Mar'26 | 35 bps | 21 bps |\n| Q1 Jun'26 | 40 bps | 29 bps |\n| Q2 Sep'26 | 44 bps | 32 bps |\n\n| | ₹ bn |\n| --- | --- |\n| Q2 Sep'25 | 35 |\n| Q3 Dec'25* | 38 |\n| Q4 Mar'26 | 26 |\n| Q1 Jun'26 | 31 |\n| Q2 Sep'26 | 36 |\nStock of provisions\n| | Specific | Contingent | Floating | General |\n| --- | --- | --- | --- | --- |\n| Sep'25 | 228 | 167 | 214 | 113 |\n| Dec'25 | 232 | 157 | 214 | 115 |\n| Mar'26 | 229 | 157 | 214 | 115 |\n| Jun'26 | 235 | 156 | 214 | 119 |\n| Sep'26 | 240 | 154 | 214 | 127 |\n20 HDFC Bank Presentation Q2 FY2027\n| ex-agri | 70% | 70% | 71% | 70% | 70% |\n| --- | --- | --- | --- | --- | --- |\n| 67% | 66% | 67% | 66% | 67% |\n| Sep'25 | Dec'25 | Mar'26 | Jun'26 | Sep'26 |\n| Specific PCR | | | | |\n*Q3 Dec'25 - excludes release of provision in respect of large borrower group on fulfilment of condition\n# after release of provision in respect of large borrower group on fulfilment of condition\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p21_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 21,
+      "text": "HDFC BANK\nProfitability\nStandalone profit after tax\n| Characteristic | Values |\n| --- | --- |\n| Q1 Jun'25 | 182 |\n| Q2 Sep'25 | 186 |\n| Q3 Dec'25 | 187 |\n| Q4 Mar'26 | 192 |\n| Q1 Jun'26 | 191 |\n| Q2 Sep'26 | 195 |\nEarnings per share*\n| | EPS Standalone | # bn |\n| --- | --- | --- |\n| Q1 Jun'25 | 11.9 | 15.32 |\n| Q2 Sep'25 | 12.1 | 15.35 |\n| Q3 Dec'25 | 12.1 | 15.38 |\n| Q4 Mar'26 | 12.5 | 15.39 |\n| Q1 Jun'26 | 12.4 | 15.40 |\n| Q2 Sep'26 | 12.7 | 15.41 |\nHDFC Bank Presentation Q2 FY2027\n^ excluding prior year transaction gains (HDBFS), certain provisions and tax credit, YoY growth is 10%\n* EPS for the periods prior to Q2 Sep'25 are adjusted for bonus share issuance\nAverage number of shares for periods prior to Q2 Sep'25 are adjusted for bonus share issuance",
+      "tables_md": [
+        "| YoY | 12% | 11% | 12% | 9% | 5%* | 5% |\n| --- | --- | --- | --- | --- | --- | --- |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p22_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 22,
+      "text": "GROUP COMPANIES\nHDFC BANK\nStake held in key subsidiary entities – September 30, 2026\nHDFC Bank Presentation Q2 FY2027\nPAT (profit after tax), Book value per share and EPS of the entities are in accordance with GAAP as applicable to the respective entities",
+      "tables_md": [
+        "| Entity | Investment Amount (₹ bn) | Total shares outstanding by entity (mn) | % Stake held by HDFC Bank | PAT of the company (FTQ) (₹ bn) | Book value per share (₹) | EPS (FTQ) (₹) |\n| --- | --- | --- | --- | --- | --- | --- |\n| HDB Financial Services | 29 | 830.8 | 74.08% | 7.8 | 266.7 | 9.4 |\n| HDFC Life Insurance | 66 | 2,172.6 | 50.53% | 5.1 | 89.3 | 2.3 |\n| HDFC AMC | 2 | 429.1 | 52.29% | 7.5 | 200.9 | 17.5 |\n| HDFC ERGO General Insurance | 28 | 727.1 | 50.24% | 1.6 | 81.3 | 2.3 |\n| HDFC Securities | 13 | 17.9 | 93.93% | 2.7 | 2,098.0 | 148.4 |\n| All others | 4 |  | 0.7 |  |  |  |\n| Total | 142 |  |  |  |  |  |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p23_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 23,
+      "text": "GROUP COMPANIES\nHDFC BANK\nSubsidiaries – Q2FY27 update – HDB Financial Services\n• 74.08% stake held by the Bank as of September 30, 2026\n• 24.8 million customers serviced through a network of 1,701 branches across 1,156 cities/towns\n– Incrementally, 0.9 million customers have been added during Q2 FY27\n• Q2FY27 performance highlights\n– Loan book of ₹ 1,245 bn up by 11.7% YoY and 2.2% sequentially\n– Gross Stage 3 assets at 2.43% significant lower than prior year\n– Net interest margin of 8.2% improved year-on-year by 28 bps\n– Net profit of ₹ 7.8 bn, up 34% YoY and almost flat QoQ\n– RoA of 2.4%; EPS of ₹ 9.4; Book value per share at ₹ 266.7\n– RoE of 14.4%; Capital adequacy ratio at 21.4%\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p24_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 24,
+      "text": "GROUP COMPANIES\nHDFC BANK\nSubsidiaries – Q2FY27 update – HDFC Life Insurance\n• 50.53% stake held by the Bank as of September 30, 2026\n• 339k individual policies sold and overall 10.8 mn lives insured during the quarter\n• Individual weighted received premium market share of 16.2% for Q2FY27\n• Q2FY27 performance highlights\n– Premium earned of ₹ 224 bn, grew 16% over prior year and AUM at ₹ 4.1 tr up by 14% YoY\n– New Business Premium of ₹ 110 bn with new business margin at 24.5%\n– Value of new business for the quarter ₹ 11.6 bn\n– PAT of ₹ 5.1 bn up by 14% YoY\n– Solvency Ratio at 180% as of September 30, 2026\n– Embedded value at ₹ 665 bn improved 12% YoY\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p25_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 25,
+      "text": "GROUP COMPANIES\nHDFC BANK\nSubsidiaries – Q2FY27 update – HDFC AMC\n• 52.29% stake held by the Bank as of September 30, 2026\n• Quarterly average AUM of ₹ 9.7 trillion; 11.1% market share\n• 67% of quarterly average AUM is equity oriented with 63% in actively managed equity oriented\n• 17.7 million unique investors; 28% penetration in the Mutual Fund industry\n• Q2FY27 performance highlights\n– Total income of ₹ 12.4 bn, grew 11% over prior year\n– Net profit of ₹ 7.5 bn, grew 4% over prior year\n– EPS of ₹ 17.5\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p26_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 26,
+      "text": "GROUP COMPANIES\nHDFC BANK\nSubsidiaries – Q2FY27 update – HDFC ERGO General Insurance\n• 50.24% stake held by the Bank as of September 30, 2026\n• Q2FY27 Gross direct premium market share of 5.2% in overall industry and 7.7% amongst private sector insurers\n• Retail mix in business 58% for the quarter ended September 30, 2026\n• Distribution network of 189 branches and 714 digital offices\n• Q2FY27 performance highlights\n– Gross written premium of ₹ 52.6 bn; grew 31% YoY\n– Net profit after tax of ₹ 1.6 bn; lower by 10% YoY\n– EPS of ₹ 2.26\n– Solvency Ratio at 211% as of September 30, 2026\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p27_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 27,
+      "text": "GROUP COMPANIES\nHDFC BANK\nSubsidiaries – Q2FY27 update – HDFC Securities Limited\n• 93.93% stake held by the Bank as of September 30, 2026\n• 8.3 million customers serviced through a network of 126 branches across 99 cities\n* Around 97% of the active clients utilized the services offered through company's digital platforms.\n• Q2FY27 performance highlights\n– Net revenue of ₹ 9.6 bn; grew 37.3% YoY\n– Net profit of ₹ 2.7 bn; grew by 26.1% YoY\n– EPS of ₹ 148.4\n– Book value per share at ₹ 2,098 as of 30ᵗʰ September, 2026\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p28_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 28,
+      "text": "CONSOLIDATED\nHDFC BANK\nConsolidated income statement\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [
+        "| P&L (₹ bn) | Q2 FY26 | Q1 FY27 | Q2 FY27 | QoQ | YoY |\n| --- | --- | --- | --- | --- | --- |\n| Net revenue | 718.2 | 854.8 | 786.9 | (7.9%) | 9.6% |\n| Operating expenses | 408.8 | 544.9 | 458.2 | (15.9%) | 12.1% |\n| Provisions | 42.8 | 38.0 | 42.1 | 10.7% | (1.7%) |\n| Profit before tax | 266.6 | 271.9 | 286.6 | 5.4% | 7.5% |\n| Consolidated profit | 196.1 | 192.4 | 207.0 | 7.6% | 5.6% |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p29_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 29,
+      "text": "HDFC BANK\nESG at HDFC Bank\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [
+        "| Environmental | Social | Governance | Ratings & Indices FTSE4GOOD Emerging Indices Sept 30, 2026 MSCI ESG RATINGS CCC B BB BBB A AA AAA |\n| --- | --- | --- | --- |\n| Target to be carbon neutral by FY32Board approved Environmental Policy focusing on enhanced environmental targets and Sustainable ProcurementBoard approved Sustainable Finance Framework, along with a second party opinionIncreased Sustainable Finance portfolio to 27.8% in FY26Enhanced assessment and disclosure of Financed EmissionsIncreased Renewable Energy mix to 15.9% in FY 26 compared to 3.2% in the previous year | Leading responsiblyBanking the unbanked through inclusive banking initiatives;Supporting businesses;Enabling smart banking;Empowering communitiesGender diversity target 27% by FY27CSR initiatives cumulatively impacted over 107 mn beneficiariesPeople and work culture: Nurture, Care & Collaborate2-tiered governance structure for Diversity, Equity & Inclusion – at the corporate & regional level | Commitment to principles of independence, accountability, responsibility, transparency and fair & timely disclosuresDiversified and skilled boardCSR & ESG Committee of Board oversees the ESG strategy along with the ESG Apex CouncilHighest governance score of 1 by ISS, 2026ET Awards: Selected as the ‘Conscious Corporate of the Year’ for its work in CSR & ESG | S&P Global S&P Corporate Sustainability Assessment (82nd percentile) SES Stakeholders Empowerment Services Analyze » Educate » Empower ESG Score: 74/100 |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p30_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 30,
+      "text": "COMPOUNDING VALUE\nHDFC BANK\nBalance sheet and capital productivity\n| | Assets | ROA % |\n| --- | --- | --- |\n| FY17 | - | 1.9 |\n| FY18 | - | 1.9 |\n| FY19 | - | 1.9 |\n| FY20 | - | 2.0 |\n| FY21 | - | 2.0 |\n| FY22 | - | 2.0 |\n| FY23 | - | 2.1 |\n| FY24 | - | 2.0 |\n| FY25 | - | 1.9 |\n| FY26 | - | 1.9 |\n| Q1 Jun'26 | - | 1.9 |\n| Q2 Sep'26 | - | 1.8 |\n\n| | CET1 % | RoE % |\n| --- | --- | --- |\n| FY17 | 12.8 | 18.0 |\n| FY18 | 12.2 | 18.2 |\n| FY19 | 14.9 | 16.3 |\n| FY20 | 16.4 | 16.8 |\n| FY21 | 16.9 | 16.6 |\n| FY22 | 16.7 | 16.9 |\n| FY23 | 16.4 | 17.4 |\n| FY24 | 16.3 | 16.1 |\n| FY25 | 17.2 | 14.6 |\n| FY26 | 17.3 | 14.3 |\n| Q1 Jun'26 | 17.4 | 13.8 |\n| Q2 Sep'26 | 17.1 | 13.5 |\nHDFC Bank Presentation Q2 FY2027\nCET1 capital as per Basel III\nHDFC Limited merged with HDFC Bank effective July 1, 2023. Prior period numbers are not comparable.",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p31_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 31,
+      "text": "COMPOUNDING VALUE\nHDFC BANK\nBook value performance\n| | Standalone book value per share |\n| --- | --- |\n| Q2 Sep'23 | 267 |\n| Q3 Dec'23 | 278 |\n| Q4 Mar'24 | 290 |\n| Q1 Jun'24 | 301 |\n| Q2 Sep'24 | 304 |\n| Q3 Dec'24 | 316 |\n| Q4 Mar'25 | 328 |\n| Q1 Jun'25 | 341 |\n| Q2 Sep'25 | 340 |\n| Q3 Dec'25 | 353 |\n| Q4 Mar'26 | 366 |\n| Q1 Jun'26 | 379 |\n| Q2 Sep'26 | 379 |\n\n| | Consolidated book value per share* |\n| --- | --- |\n| Q2 Sep'23 | 277 |\n| Q3 Dec'23 | 288 |\n| Q4 Mar'24 | 301 |\n| Q1 Jun'24 | 313 |\n| Q2 Sep'24 | 316 |\n| Q3 Dec'24 | 329 |\n| Q4 Mar'25 | 341 |\n| Q1 Jun'25 | 354 |\n| Q2 Sep'25 | 354 |\n| Q3 Dec'25 | 367 |\n| Q4 Mar'26 | 381 |\n| Q1 Jun'26 | 394 |\n| Q2 Sep'26 | 395 |\nHDFC Bank Presentation Q2 FY2027\n* Book value per share for period prior to Q2 Sep'25 are adjusted for bonus share issuance",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p32_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 32,
+      "text": "HDFC BANK\nAPPENDIX\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p33_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 33,
+      "text": "CONSOLIDATED\nHDFC BANK\nIndustry-wise distribution*\n*As per Pillar 3 Disclosure\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [
+        "| Industry (₹ bn) | Total Outstanding (FB + NFB) | As a (%) |\n| --- | --- | --- |\n| Consumer Loans | 10,043 | 25.6% |\n| NBFC | 2,186 | 5.6% |\n| Business Services | 1,564 | 4.0% |\n| Real Estate & Property Services | 1,417 | 3.6% |\n| Retail Trade | 1,404 | 3.6% |\n| Consumer Services | 1,315 | 3.3% |\n| Infrastructure Development | 1,138 | 2.9% |\n| Financial Institutions | 1,133 | 2.9% |\n| Power | 1,039 | 2.6% |\n| Road Transportation | 1,018 | 2.6% |\n| Wholesale Trade - Non Industrial | 965 | 2.5% |\n| Wholesale Trade - Industrial | 928 | 2.4% |\n| Food and Beverage | 922 | 2.3% |\n| Engineering | 888 | 2.3% |\n| Iron and Steel | 880 | 2.2% |\n| Textiles & Garments | 735 | 1.9% |\n| Agri-Allied | 718 | 1.8% |\n| Automobile & Auto Ancillary | 696 | 1.8% |\n| Banks | 611 | 1.6% |\n| Coal & Petroleum Products | 637 | 1.6% |\n| Agri Production - Food | 561 | 1.4% |",
+        "| Industry (₹ bn) | Total Outstanding (FB + NFB) | As a (%) |\n| --- | --- | --- |\n| Housing Finance Companies | 508 | 1.3% |\n| Capital Market Intermediaries | 506 | 1.3% |\n| Chemical and Products | 393 | 1.0% |\n| Telecom | 309 | 0.8% |\n| Financial Intermediaries | 308 | 0.8% |\n| Mining and Minerals | 304 | 0.8% |\n| Non-ferrous Metals | 268 | 0.7% |\n| Consumer Durables | 266 | 0.7% |\n| Gems and Jewellery | 260 | 0.7% |\n| Agri Production - Non food | 226 | 0.6% |\n| Drugs and Pharmaceuticals | 206 | 0.5% |\n| Agri Produce Trade | 192 | 0.5% |\n| Paper, Printing and Stationery | 182 | 0.5% |\n| Plastic & Products | 179 | 0.5% |\n| Cement & Products | 166 | 0.4% |\n| Fertilisers & Pesticides | 150 | 0.4% |\n| Information Technology | 132 | 0.3% |\n| Other Non-metalic Mineral Products | 130 | 0.3% |\n| Animal Husbandry | 109 | 0.3% |\n| FMCG & Personal Care | 107 | 0.3% |\n| Other Industries | 3,605 | 9.2% |\n| Total | 39,304 | 100.0% |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p34_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 34,
+      "text": "HDFC BANK\nTop 20 borrower exposure as a % of total exposure\n| Characteristic | Value |\n| --- | --- |\n| Jun'25 | 9.7% |\n| Sep'25 | 9.4% |\n| Dec'25 | 9.2% |\n| Mar'26 | 9.4% |\n| Jun'26 | 10.2% |\n| Sep'26 | 9.5% |\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p35_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 35,
+      "text": "HDFC BANK\nRisk Weighted Assets\n| | RWA to Total Assets | Risk Weight Density* |\n| --- | --- | --- |\n| Jun'25 | 69% | 65% |\n| Sep'25 | 70% | 65% |\n| Dec'25 | 70% | 66% |\n| Mar'26 | 68% | 64% |\n| Jun'26 | 69% | 65% |\n| Sep'26 | 69% | 65% |\nHDFC Bank Presentation Q2 FY2027\n* Risk Weight Density = RWA / (FB + NFB (post CCF))",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p36_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 36,
+      "text": "HDFC BANK\nCorporate rating mix – September'26\nRating mix % of externally rated wholesale book (corporate & mid corporate)\n|Characteristic|Value|\n|---|---|\n|AA and above|77.1%|\n|A|12.0%|\n|BBB|7.0%|\n|BB and below|3.9%|\nHDFC Bank Presentation Q2 FY2027\nCertain figures reported above will not add-up due to rounding",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p37_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 37,
+      "text": "HDFC BANK\nHDFC Bank: 6 years in perspective\nSep-20 to Sep-26\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p38_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 38,
+      "text": "HDFC BANK\nDistribution: expanding foundational pillars, sustained productivity gains\nEnhanced investment in distribution\n| | Sep'20 | Sep'26 |\n| --- | --- | --- |\n| Branch count | 5,430 | 9,706 |\n| HDFC Bank Branch Share | 3.6% | 5.7%* |\nProductivity gains – Investments in place to\ndrive future growth\nCharacteristic | Value & Sep'20 | 2.33 & Sep'26 | 3.46\nBalanced growth across geographies\nCharacteristic | SURU | Metro/Urban & Sep'20 | 50.1% | 49.9% & Sep'26 | 50.1% | 49.9%\nEmployee addition to aid deeper engagement\nCharacteristic | Value & Sep'20 | 1,17,082 & Sep'26 | 2,10,109\n#s\nHDFC Bank Presentation Q2 FY2027\nSURU : Semi Urban & Rural\n*HDFC Bank Branches shares in system wide branches based on last reported RBI data as of June'26",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p39_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 39,
+      "text": "HDFC BANK\nBrand value significantly enhanced; we own the brand since Jul'23\nHDFC Bank top ranked Indian bank brand Kantar BrandZ Most Valuable Global Brands 2026\nCharacteristic | Value & Sep'20 | 20.3 & Sep'26 | 47.5\nStrong customer base aided by brand & distribution\nCharacteristic | Value & Sep'20 | 58.6 & Sep'26 | 103.6\n63rd globally ranked brand and\nOnly Indian Bank in Top 100 globally ranked brands\nHDFC Bank Presentation Q2 FY2027\nSep'20 data corresponds to Kantar 2020 BrandZ™ Top 75 Most Valuable Indian Brand survey\nSep'26 data corresponds to Kantar BrandZ Top 100 Most Valuable Global Brands 2026 survey",
+      "tables_md": [
+        "| Global Rank | Kantar BrandZ'26 Top Global Banks | Brand Value (USD bn) |\n| --- | --- | --- |\n| 36 | JP Morgan | 76.7 |\n| 43 | Chase | 63.1 |\n| 54 | Wells Fargo | 52.9 |\n| 55 | RBC | 51.5 |\n| 57 | ICBC | 50.5 |\n| 63 | HDFC Bank | 47.5 |"
+      ],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p40_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 40,
+      "text": "HDFC BANK\nDeposits: significant growth and market share gains\nRobust deposit growth; faster than system\nCharacteristic | Value & Sep'20 | 12,293 & Sep'26 | 33,274\nCASA growth consistently higher than system\nSystem Deposits\n| | Sep'20 | Sep'26 |\n| --- | --- | --- |\n| HDFCB Share | 8.3% | 11.5% |\n| Value | 1,47,594 | 2,88,405 |\nCharacteristic | Value & Sep'20 | 5,115 & Sep'26 | 10,519\nSystem CASA Deposits*\n| | Sep'20 | Jun'26 |\n| --- | --- | --- |\n| HDFCB Share | 8.3% | 10.2% |\n| | 61,887 | 1,00,942 |\nHDFC Bank Presentation Q2 FY2027\n*System CASA deposits growth & market share based on last reported RBI data as of June'26",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p41_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 41,
+      "text": "HDFC BANK\nAdvances growth strong; Balance Sheet is granular\nStrong broad based loan growth\nCharacteristic | Value & Sep'20 | 10,478 & Sep'26 | 32,195\nAverage Deposits granularity key strength\nSystem advances growth\nCharacteristic | Retail branch | Wholesale & Sep'20 | 80% | 20% & Sep'26 | 80% | 20%\n| | Sep'20 | Sep'26 |\n| --- | --- | --- |\n| HDFCB Share | 10.0% | 14.0% |\n| Value | 1,05,013 | 2,30,360 |\nMortgage in the mix now\nCharacteristic | 11% | 35% | 17% | 37% & Sep'26 | 28% | 25% | 21% | 26%\nRetail Mortgage Retail Non-Mortgage Small/mid Market Corporate\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p42_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 42,
+      "text": "HDFC BANK\nCapital and Risk Metrics: remains strong, built further resiliency\nMaintained strong capital ratios\nCharacteristic | CET 1 | Total CAR & Sep'20 | 17.0% | 19.1% & Sep'26 | 17.1% | 18.9%\nLow GNPA ratio; further improved post merger\nStrengthened Stock of Provisions\n| | Floating | Contingent | General | Specific | Total |\n| --- | --- | --- | --- | --- | --- |\n| Sep'20 Proforma | 15 | 52 | 47 | 107 | 220 |\n| Sep'26 | 214 | 154 | 127 | 240 | 735 |\nCharacteristic | Value & Sep'20 Proforma | 1.37% & Sep'26 | 1.11%\nLow and stable Net NPA\nCharacteristic | Value & Sep'20 Proforma | 0.35% & Sep'26 | 0.37%\nHDFC Bank Presentation Q2 FY2027\nPost merger Sep'23 GNPA ratio at 1.34%\nProvision stock and GNPA & NNPA ratios for Sep'20 are based on proforma NPA classification approach. This considers impact of continuing NPA recognition post 31st Aug'20 including inputs from analytical models.",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p43_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 43,
+      "text": "HDFC BANK\nHealthy profit growth; revenues primarily driven by NII\nStrong revenue growth\nCharacteristic | Value & Sep'20 | 837 & Sep'26 | 1,870\nRevenue mix stable\nConsistently healthy profit growth\nCharacteristic | NII (TTM) | Non-NII (TTM) & Sep'20 | 73% | 27% & Sep'26 | 72% | 28%\nCharacteristic | Value & Sep'20 | 285 & Sep'26 | 764\nSteady growth in earnings\nCharacteristic | Value & Sep'20 | 26 & Sep'26 | 50\nHDFC Bank Presentation Q2 FY2027\nTTM = Trailing twelve months",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p44_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 44,
+      "text": "HDFC BANK\nProfitability metrics maintained, ROA in historical range\nCost efficiencies achieved while increasing\ninvestments\n| | Sep'20 TTM | Sep'26 TTM |\n| --- | --- | --- |\n| Credit cost to EOP loans* | 1.1% | 0.4% |\nHDFC Bank Presentation Q2 FY2027\nTTM = Trailing twelve months\n^^Tech cost represents tech spends as a % of total operating expenses for FY21 & FY26 respectively\n*Credit cost for Sep'20 TTM excludes contingent build on account of Covid; reported credit cost to loans is 1.38%",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p45_c0",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 45,
+      "text": "HDFC BANK\nSafe harbour statement\nWe have included statements in this report which contain words or phrases such as “will”, “aim”, “will likely result”, “believe”, “expect”, “will continue”, “anticipate”, “estimate”, “intend”, “plan”, “contemplate”, “seek to”, “future”, “objective”, “goal”, “project”, “should”, “will pursue” and similar expressions or variations of these expressions, that are “forward-looking statements”. Actual results may differ materially from those suggested by the forward-looking statements due to certain risks or uncertainties associated with our expectations with respect to, but not limited to, our ability to implement our strategy successfully, the market acceptance of and demand for various banking services, our ability to realize all of the anticipated benefits of the Transaction, future levels of our non-performing/ impaired assets, our growth and expansion, the adequacy of our management of credit risks and our provision/allowance for credit and investment losses, technological changes, the adequacy of our information technology and telecommunication systems, including against cybersecurity threats, negative publicity, volatility in investment income, our ability to market new products, cash flow projections, the outcome of any legal, tax or regulatory proceedings in India and in other jurisdictions we are or become a party to, the future impact of new accounting standards, our ability to pay dividends, the impact of changes in banking regulations and other regulatory changes on us in India and other jurisdictions, our ability to roll over our short term funding sources and our exposure to market and operational risks. By their nature, certain of the market risk disclosures are only estimates and could be materially different from what may actually occur in the future. As a result, actual future gains, losses or impact on net income could materially differ from those that have been estimated.\nIn addition, other factors that could cause actual results to differ materially from those estimated by the forward-looking statements contained in this document include, but are not limited to: the war in Iran, involving the United States, Israel and some neighbouring countries, and the geopolitical conflict between Israel and Hamas, which have complicated the geopolitical landscape and contributed to significant volatility in oil and energy",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    },
+    {
+      "chunk_id": "hdfc_bank_q2_fy27_p45_c1",
+      "filing_id": "hdfc_bank_q2_fy27",
+      "page": 45,
+      "text": "he war in Iran, involving the United States, Israel and some neighbouring countries, and the geopolitical conflict between Israel and Hamas, which have complicated the geopolitical landscape and contributed to significant volatility in oil and energy prices; geopolitical tensions between India and Pakistan, with a lingering risk of sudden escalation in military conflict; geopolitical tensions between India and China; general economic and political conditions; instability or uncertainty in India and the other countries which have an impact on our business activities or investments caused by any factor, including terrorist attacks in India, the United States or elsewhere, anti-terrorist or other attacks by the United States, a United States-led coalition or any other country, such as the joint strike launched by the United States and the United Kingdom in Yemen following the Houthis group's attack on international ships in the Red Sea; the ongoing war between Russia and Ukraine; military armament or social unrest in any part of India; the monetary and interest rate policies of the RBI; natural calamities, pandemics, inflation, deflation, unanticipated turbulence in interest rates, foreign exchange rates, equity prices or other rates or prices; the performance of the financial markets in India and globally; compliance with and changes in Indian and foreign laws and regulations, including tax, accounting, banking regulations, insurance regulations and securities regulations; changes in competition and the pricing environment in India; regional or general changes in asset valuations; and uncertainties arising out of foreign trade and tariff policies followed by major global economies, such as the United States and China.\nHDFC Bank Presentation Q2 FY2027",
+      "tables_md": [],
+      "parser": "sarvam-vision"
+    }
+  ]
+}

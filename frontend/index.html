@@ -2,2206 +2,333 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bharat Stock Co-Pilot · Indian Equities Terminal</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f141d'/%3E%3Crect x='1' y='1' width='30' height='30' rx='6' fill='none' stroke='%2310b981' stroke-opacity='.5'/%3E%3Ctext x='16' y='21' font-family='monospace' font-size='13' font-weight='700' fill='%2310b981' text-anchor='middle'%3EBS%3C/text%3E%3C/svg%3E" />
-  <style>
-    :root {
-      --bg-canvas: #090c11;
-      --bg-surface: #0f141d;
-      --bg-elevated: #151c28;
-      --bg-hover: #1b2434;
-      --border: #222c3e;
-      --border-subtle: #192130;
-      --text-primary: #e7edf5;
-      --text-secondary: #95a4b8;
-      --text-muted: #64748b;
-      --accent-emerald: #10b981;
-      --accent-emerald-bg: rgba(16, 185, 129, 0.12);
-      --accent-amber: #f59e0b;
-      --accent-amber-bg: rgba(245, 158, 11, 0.12);
-      --accent-red: #ef4444;
-      --accent-red-bg: rgba(239, 68, 68, 0.12);
-      --accent-sky: #38bdf8;
-      --accent-sky-bg: rgba(56, 189, 248, 0.12);
-      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-      --radius-sm: 6px;
-      --radius-md: 8px;
-      --radius-lg: 10px;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    html, body {
-      height: 100%;
-      background: var(--bg-canvas);
-      color: var(--text-primary);
-      font-family: var(--font-sans);
-      font-size: 13.5px;
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .mono {
-      font-family: var(--font-mono);
-      font-variant-numeric: tabular-nums;
-    }
-
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #263246; border-radius: 3px; }
-    ::-webkit-scrollbar-thumb:hover { background: #364763; }
-
-    .app-shell {
-      display: flex;
-      flex-direction: column;
-      height: 100vh;
-      overflow: hidden;
-    }
-
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 10px 18px;
-      background: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-
-    .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: 6px;
-      background: var(--accent-emerald-bg);
-      border: 1px solid rgba(16, 185, 129, 0.35);
-      display: grid;
-      place-items: center;
-      color: var(--accent-emerald);
-      font-weight: 700;
-      font-family: var(--font-mono);
-      font-size: 13px;
-      flex-shrink: 0;
-    }
-
-    .brand-title {
-      font-size: 14.5px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      color: var(--text-primary);
-      white-space: nowrap;
-    }
-
-    .brand-tag {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: var(--text-muted);
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      padding: 2px 6px;
-      border-radius: 4px;
-      white-space: nowrap;
-    }
-
-    .topbar-controls {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    select.ctrl-select, button.ctrl-btn {
-      background: var(--bg-elevated);
-      color: var(--text-primary);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 6px 10px;
-      font-size: 12.5px;
-      font-family: var(--font-sans);
-      cursor: pointer;
-      outline: none;
-      transition: border-color 0.15s, background 0.15s;
-    }
-
-    select.ctrl-select:hover, button.ctrl-btn:hover {
-      border-color: #364763;
-      background: var(--bg-hover);
-    }
-
-    button.ctrl-btn.primary {
-      background: var(--accent-emerald);
-      color: #052e16;
-      border-color: var(--accent-emerald);
-      font-weight: 600;
-    }
-
-    button.ctrl-btn.primary:hover {
-      background: #0ea572;
-    }
-
-    button.ctrl-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    .status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 9px;
-      border-radius: var(--radius-sm);
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      font-size: 11.5px;
-      color: var(--text-secondary);
-      white-space: nowrap;
-    }
-
-    .status-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--accent-amber);
-    }
-
-    .status-dot.live {
-      background: var(--accent-emerald);
-      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
-    }
-
-    /* Headline KPI Snapshot Strip */
-    .kpi-strip {
-      display: flex;
-      align-items: stretch;
-      gap: 10px;
-      padding: 9px 18px;
-      background: #0c1017;
-      border-bottom: 1px solid var(--border);
-      overflow-x: auto;
-      flex-shrink: 0;
-    }
-
-    .kpi-entity {
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      padding-right: 14px;
-      border-right: 1px solid var(--border);
-      min-width: 170px;
-      flex-shrink: 0;
-    }
-
-    .kpi-ticker {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: var(--accent-sky);
-      letter-spacing: 0.04em;
-    }
-
-    .kpi-company {
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--text-primary);
-    }
-
-    .kpi-sector {
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .kpi-cards {
-      display: flex;
-      gap: 8px;
-      flex: 1;
-      min-width: 0;
-    }
-
-    .kpi-card {
-      flex: 1;
-      min-width: 142px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      padding: 7px 10px;
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-
-    .kpi-card:hover {
-      border-color: rgba(56, 189, 248, 0.45);
-      background: var(--bg-elevated);
-    }
-
-    .kpi-label-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .kpi-pg {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--accent-sky);
-    }
-
-    .kpi-val-row {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 6px;
-      margin-top: 3px;
-    }
-
-    .kpi-val {
-      font-family: var(--font-mono);
-      font-variant-numeric: tabular-nums;
-      font-size: 14.5px;
-      font-weight: 600;
-      color: var(--text-primary);
-    }
-
-    .kpi-delta {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 500;
-    }
-
-    .kpi-delta.positive { color: var(--accent-emerald); }
-    .kpi-delta.watch { color: var(--accent-amber); }
-    .kpi-delta.neutral { color: var(--text-secondary); }
-
-    /* Sarvam Stack Telemetry Bar */
-    .telemetry-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 5px 18px;
-      background: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
-      font-size: 11.5px;
-      color: var(--text-muted);
-      flex-shrink: 0;
-      overflow-x: auto;
-    }
-
-    .telemetry-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      white-space: nowrap;
-    }
-
-    .tel-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 2px 8px;
-      border-radius: 4px;
-      background: var(--bg-canvas);
-      border: 1px solid var(--border-subtle);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-secondary);
-      transition: border-color 0.2s, color 0.2s;
-    }
-
-    .tel-chip.active {
-      border-color: rgba(16, 185, 129, 0.45);
-      color: var(--text-primary);
-    }
-
-    .tel-chip .dot {
-      width: 5px;
-      height: 5px;
-      border-radius: 50%;
-      background: var(--text-muted);
-    }
-
-    .tel-chip.active .dot {
-      background: var(--accent-emerald);
-    }
-
-    /* Main Split Workspace */
-    .workspace {
-      display: grid;
-      grid-template-columns: minmax(0, 54%) minmax(0, 46%);
-      flex: 1;
-      min-height: 0;
-      overflow: hidden;
-    }
-
-    .pane {
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      overflow: hidden;
-    }
-
-    .left-pane {
-      border-right: 1px solid var(--border);
-      background: var(--bg-canvas);
-    }
-
-    .right-pane {
-      background: #0c1017;
-    }
-
-    .mode-tabs {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      padding: 8px 16px 0;
-      background: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-
-    .tab-btn {
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      color: var(--text-secondary);
-      padding: 8px 12px;
-      font-size: 12.5px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: color 0.15s, border-color 0.15s;
-      font-family: var(--font-sans);
-    }
-
-    .tab-btn:hover { color: var(--text-primary); }
-
-    .tab-btn.active {
-      color: var(--text-primary);
-      border-bottom-color: var(--accent-sky);
-    }
-
-    .tab-panel {
-      display: none;
-      flex-direction: column;
-      flex: 1;
-      min-height: 0;
-      overflow: hidden;
-    }
-
-    .tab-panel.active { display: flex; }
-
-    .prompts-bar {
-      display: flex;
-      gap: 6px;
-      padding: 10px 16px;
-      overflow-x: auto;
-      border-bottom: 1px solid var(--border-subtle);
-      background: #0c1017;
-      flex-shrink: 0;
-    }
-
-    .prompt-chip {
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      color: var(--text-secondary);
-      border-radius: 999px;
-      padding: 4px 10px;
-      font-size: 11.5px;
-      white-space: nowrap;
-      cursor: pointer;
-      transition: border-color 0.15s, color 0.15s;
-    }
-
-    .prompt-chip:hover {
-      border-color: var(--accent-sky);
-      color: var(--text-primary);
-    }
-
-    .chat-feed, .panel-scroll {
-      flex: 1;
-      overflow-y: auto;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .empty-state {
-      margin: auto;
-      text-align: center;
-      max-width: 440px;
-      color: var(--text-secondary);
-      padding: 24px;
-    }
-
-    .empty-state h3 {
-      color: var(--text-primary);
-      font-size: 15px;
-      margin-bottom: 6px;
-      font-weight: 600;
-    }
-
-    .msg-card {
-      border-radius: var(--radius-md);
-      padding: 12px 14px;
-      border: 1px solid var(--border);
-      background: var(--bg-surface);
-    }
-
-    .msg-card.user {
-      background: var(--bg-elevated);
-      border-color: #293548;
-      align-self: flex-end;
-      max-width: 86%;
-    }
-
-    .msg-card.assistant {
-      align-self: stretch;
-    }
-
-    .msg-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 6px;
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .badge-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 7px;
-      border-radius: 4px;
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 500;
-    }
-
-    .badge.ok {
-      background: var(--accent-emerald-bg);
-      color: var(--accent-emerald);
-      border: 1px solid rgba(16, 185, 129, 0.28);
-    }
-
-    .badge.warn {
-      background: var(--accent-amber-bg);
-      color: var(--accent-amber);
-      border: 1px solid rgba(245, 158, 11, 0.28);
-    }
-
-    .badge.danger {
-      background: var(--accent-red-bg);
-      color: var(--accent-red);
-      border: 1px solid rgba(239, 68, 68, 0.28);
-    }
-
-    .badge.info {
-      background: var(--accent-sky-bg);
-      color: var(--accent-sky);
-      border: 1px solid rgba(56, 189, 248, 0.28);
-    }
-
-    .msg-body {
-      color: var(--text-primary);
-      font-size: 13.5px;
-      line-height: 1.6;
-      word-break: break-word;
-    }
-
-    .md-heading {
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--text-primary);
-      margin: 2px 0 8px;
-    }
-
-    .msg-body p { margin-bottom: 8px; }
-    .msg-body p:last-child { margin-bottom: 0; }
-
-    .md-table-wrap {
-      overflow-x: auto;
-      margin: 10px 0;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-    }
-
-    table.fin-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-      font-family: var(--font-mono);
-      font-variant-numeric: tabular-nums;
-    }
-
-    table.fin-table th {
-      background: var(--bg-elevated);
-      color: var(--text-secondary);
-      text-align: left;
-      padding: 6px 10px;
-      border-bottom: 1px solid var(--border);
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    table.fin-table td {
-      padding: 6px 10px;
-      border-bottom: 1px solid var(--border-subtle);
-      color: var(--text-primary);
-    }
-
-    table.fin-table tr:last-child td { border-bottom: none; }
-    table.fin-table tr:hover td { background: rgba(255, 255, 255, 0.02); }
-
-    .citations-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 10px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border-subtle);
-    }
-
-    .cite-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      background: var(--accent-sky-bg);
-      color: var(--accent-sky);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      border-radius: 4px;
-      padding: 2px 8px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-    }
-
-    .cite-pill:hover {
-      background: rgba(56, 189, 248, 0.22);
-      border-color: var(--accent-sky);
-    }
-
-    .inline-cite {
-      display: inline-block;
-      background: var(--accent-sky-bg);
-      color: var(--accent-sky);
-      border: 1px solid rgba(56, 189, 248, 0.28);
-      border-radius: 4px;
-      padding: 0 5px;
-      margin: 0 1px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      cursor: pointer;
-      vertical-align: baseline;
-      white-space: nowrap;
-    }
-
-    .inline-cite:hover {
-      background: rgba(56, 189, 248, 0.25);
-    }
-
-    .composer {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 12px 16px;
-      background: var(--bg-surface);
-      border-top: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-
-    .composer input {
-      flex: 1;
-      background: var(--bg-canvas);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 9px 12px;
-      color: var(--text-primary);
-      font-size: 13px;
-      font-family: var(--font-sans);
-      outline: none;
-    }
-
-    .composer input:focus { border-color: var(--accent-sky); }
-
-    .mic-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      color: var(--text-primary);
-      border-radius: var(--radius-sm);
-      padding: 8px 11px;
-      font-size: 12.5px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .mic-btn:hover { border-color: #3b4b68; }
-
-    .mic-btn.recording {
-      background: var(--accent-red-bg);
-      border-color: var(--accent-red);
-      color: var(--accent-red);
-      animation: pulse-rec 1.2s infinite;
-    }
-
-    @keyframes pulse-rec {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.35); }
-      50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
-    }
-
-    /* Studio Audio Player + Waveform */
-    .audio-studio {
-      margin-top: 10px;
-      margin-bottom: 10px;
-      background: #0b0f16;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 10px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .audio-controls-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .play-btn {
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      background: var(--accent-emerald);
-      color: #052e16;
-      border: none;
-      font-weight: 700;
-      cursor: pointer;
-      display: grid;
-      place-items: center;
-      flex-shrink: 0;
-    }
-
-    .play-btn:hover { background: #0ea572; }
-
-    canvas.wave-canvas {
-      flex: 1;
-      height: 34px;
-      width: 100%;
-      border-radius: 4px;
-      background: #0e141e;
-      cursor: pointer;
-    }
-
-    .audio-time {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-secondary);
-      min-width: 72px;
-      text-align: right;
-    }
-
-    .audio-tools-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .speed-group {
-      display: inline-flex;
-      gap: 4px;
-      align-items: center;
-    }
-
-    .speed-btn, .dl-btn {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      color: var(--text-secondary);
-      border-radius: 4px;
-      padding: 2px 7px;
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      cursor: pointer;
-      text-decoration: none;
-    }
-
-    .speed-btn.active {
-      background: var(--accent-sky-bg);
-      color: var(--accent-sky);
-      border-color: rgba(56, 189, 248, 0.35);
-    }
-
-    .dl-btn:hover, .speed-btn:hover { color: var(--text-primary); border-color: #3a4c6a; }
-
-    /* Red Flags Cards */
-    .flag-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--accent-amber);
-      border-radius: var(--radius-md);
-      padding: 12px 14px;
-    }
-
-    .flag-card.high { border-left-color: var(--accent-red); }
-    .flag-card.medium { border-left-color: var(--accent-amber); }
-    .flag-card.watch { border-left-color: var(--accent-sky); }
-
-    .flag-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 6px;
-    }
-
-    .flag-title { font-weight: 600; font-size: 13.5px; color: var(--text-primary); }
-
-    .flag-metric {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--text-primary);
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      padding: 2px 8px;
-      border-radius: 4px;
-      display: inline-block;
-      margin-bottom: 6px;
-    }
-
-    .compare-box {
-      padding: 14px 16px;
-      background: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      flex-shrink: 0;
-    }
-
-    .check-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .check-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 5px 10px;
-      font-size: 12px;
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .check-pill input { accent-color: var(--accent-sky); }
-
-    /* Right Pane: Cited Page Inspector */
-    .inspector-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 9px 14px;
-      background: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-      transition: background 0.3s;
-    }
-
-    .inspector-header.flash {
-      background: rgba(56, 189, 248, 0.14);
-    }
-
-    .inspector-title-wrap {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-    }
-
-    .inspector-title {
-      font-weight: 600;
-      font-size: 13px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .seg-control {
-      display: inline-flex;
-      background: var(--bg-canvas);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 2px;
-      gap: 2px;
-    }
-
-    .seg-btn {
-      background: transparent;
-      border: none;
-      color: var(--text-secondary);
-      padding: 4px 8px;
-      font-size: 11.5px;
-      border-radius: 4px;
-      cursor: pointer;
-    }
-
-    .seg-btn.active {
-      background: var(--bg-elevated);
-      color: var(--text-primary);
-    }
-
-    .inspector-toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 14px;
-      background: #0d121a;
-      border-bottom: 1px solid var(--border-subtle);
-      flex-shrink: 0;
-      font-size: 12px;
-    }
-
-    .nav-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .mini-btn {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      color: var(--text-primary);
-      border-radius: 4px;
-      padding: 3px 8px;
-      font-size: 11.5px;
-      font-family: var(--font-mono);
-      cursor: pointer;
-    }
-
-    .mini-btn:hover { border-color: #3a4c6a; }
-    .mini-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
-    .inspector-body {
-      flex: 1;
-      min-height: 0;
-      overflow: auto;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .inspector-body.split-view {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      align-items: start;
-    }
-
-    .pdf-stage {
-      background: #070a0f;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 10px;
-      overflow: auto;
-      text-align: center;
-      min-height: 300px;
-    }
-
-    .pdf-stage img {
-      display: inline-block;
-      border-radius: 4px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-      transition: width 0.15s ease;
-      background: #ffffff;
-    }
-
-    .vision-panel {
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 12px;
-      overflow: auto;
-      max-height: 100%;
-    }
-
-    .vision-panel h4 {
-      font-size: 11.5px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-muted);
-      margin-bottom: 8px;
-      font-family: var(--font-mono);
-    }
-
-    .vision-text {
-      white-space: pre-wrap;
-      font-size: 12px;
-      color: var(--text-secondary);
-      line-height: 1.55;
-      font-family: var(--font-mono);
-    }
-
-    /* Upload Modal */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(5, 8, 13, 0.78);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 100;
-      padding: 16px;
-    }
-
-    .modal-backdrop.open { display: flex; }
-
-    .modal-card {
-      width: 100%;
-      max-width: 460px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 18px;
-    }
-
-    .dropzone {
-      border: 1.5px dashed #334155;
-      border-radius: var(--radius-md);
-      padding: 28px 16px;
-      text-align: center;
-      background: var(--bg-canvas);
-      cursor: pointer;
-      margin: 12px 0;
-      transition: border-color 0.15s, background 0.15s;
-    }
-
-    .dropzone.dragover {
-      border-color: var(--accent-sky);
-      background: rgba(56, 189, 248, 0.06);
-    }
-
-    .spinner {
-      display: inline-block;
-      width: 13px;
-      height: 13px;
-      border: 2px solid rgba(255, 255, 255, 0.2);
-      border-top-color: var(--accent-sky);
-      border-radius: 50%;
-      animation: spin 0.7s linear infinite;
-      vertical-align: middle;
-    }
-
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    @media (max-width: 720px) {
-      .topbar { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
-      .brand { width: 100%; }
-      .brand-title { overflow: hidden; text-overflow: ellipsis; }
-      .topbar-controls { width: 100%; display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
-      #filingSelect { grid-column: 1 / -1; width: 100%; min-width: 0; }
-      #langSelect { width: 100%; min-width: 0; }
-      .kpi-strip { padding: 8px 12px; }
-      .kpi-delta { white-space: nowrap; }
-      .kpi-label-row { white-space: nowrap; }
-      .telemetry-bar { padding: 5px 12px; }
-      .tab-btn { padding: 8px 10px; white-space: nowrap; }
-      .empty-state { padding: 20px 14px; }
-      .empty-state .mono { white-space: nowrap; }
-      .composer { padding: 10px 12px; }
-      .inspector-header { flex-wrap: wrap; }
-      .inspector-toolbar { flex-wrap: wrap; }
-      .mini-btn, .seg-btn { white-space: nowrap; }
-      .inspector-body { padding: 10px; }
-      table.fin-table td, table.fin-table th { padding: 6px 8px; }
-    }
-
-    @media (max-width: 1024px) {
-      .app-shell { height: auto; overflow: visible; }
-      .workspace { grid-template-columns: 1fr; overflow: visible; }
-      .left-pane { border-right: none; border-bottom: 1px solid var(--border); min-height: 560px; }
-      .right-pane { min-height: 560px; }
-      .inspector-body.split-view { grid-template-columns: 1fr; }
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#060608" />
+  <meta name="description" content="Bhav — voice-first Indian earnings & filings AI. Ask Nifty 50 filings by voice in 10 Indian languages — English, Hindi, Hinglish, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, and Punjabi — with every number cited to the exact PDF page." />
+  <meta name="application-name" content="Bhav" />
+  <meta property="og:title" content="Bhav — Voice-first Indian filings AI" />
+  <meta property="og:site_name" content="Bhav" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Bhav — Voice-first Indian filings AI</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23060608%27/%3E%3Crect x=%276%27 y=%276%27 width=%273%27 height=%2720%27 rx=%271.5%27 fill=%27%23ece7dc%27/%3E%3Crect x=%2714.5%27 y=%2712%27 width=%273%27 height=%2714%27 rx=%271.5%27 fill=%27%23d8b36a%27/%3E%3Crect x=%2723%27 y=%2718%27 width=%273%27 height=%278%27 rx=%271.5%27 fill=%27%23ece7dc%27 fill-opacity=%270.55%27/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
 </head>
-<body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark">BS</div>
-        <div class="brand-title">Bharat Stock Co-Pilot</div>
-        <span class="brand-tag">NIFTY 50 · Q2 FY27</span>
+<body class="view-home">
+  <!-- VIEW 1: ARCHITECTURAL 3D HOMEPAGE -->
+  <div id="homeView">
+    <nav class="home-nav">
+      <div class="brand-mark">
+        <svg class="brand-glyph" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2.25" y="2.5" width="1.5" height="11" rx="0.75" fill="#ece7dc"/><rect x="6.25" y="5.5" width="1.5" height="8" rx="0.75" fill="#d8b36a"/><rect x="10.25" y="8.5" width="1.5" height="5" rx="0.75" fill="#ece7dc" opacity="0.55"/></svg>
+        <span>Bhav</span>
       </div>
-      <div class="topbar-controls">
-        <select id="filingSelect" class="ctrl-select" aria-label="Select Filing"></select>
-        <select id="langSelect" class="ctrl-select" aria-label="Select Language">
-          <option value="en-IN">English (IN)</option>
-          <option value="hi-IN">Hindi / Hinglish</option>
-          <option value="ta-IN">Tamil (தமிழ்)</option>
-          <option value="te-IN">Telugu (తెలుగు)</option>
-          <option value="kn-IN">Kannada (ಕನ್ನಡ)</option>
-        </select>
-        <button id="openUploadBtn" class="ctrl-btn">+ Upload PDF</button>
-        <div class="status-pill" id="apiStatusPill">
-          <span class="status-dot" id="apiStatusDot"></span>
-          <span id="apiStatusText">Connecting…</span>
+      <div class="home-nav-center">
+        <span id="homeFilingsCount">Q2 FY27 · 3 Nifty 50 filings</span>
+      </div>
+      <button type="button" id="navOpenTerminalBtn" class="btn-architectural">Open Terminal →</button>
+    </nav>
+
+    <section class="hero-stage">
+      <canvas id="hero3dCanvas" aria-label="Interactive 3D Financial Filing Sculpture"></canvas>
+      <div class="hero-vignette"></div>
+
+      <div class="hero-inner">
+        <div class="hero-editorial">
+          <div class="hero-eyebrow">Vernacular Equity Research · Sarvam AI</div>
+          <h1 class="hero-title">Interrogate Indian filings <em>by voice.</em></h1>
+          <p class="hero-subcopy">
+            Ask any Nifty 50 annual report or quarterly earnings release in any of 10 Indian languages, including Hindi, Hinglish, Tamil, Bengali, and Marathi — every number verified to the exact PDF page.
+          </p>
+          <div class="hero-actions">
+            <button type="button" id="heroEnterTerminalBtn" class="btn-primary-hero">Enter Terminal →</button>
+            <button type="button" id="heroHdfcDemoBtn" class="btn-secondary-hero">Try HDFC Hinglish Demo</button>
+          </div>
         </div>
+      </div>
+
+      <div class="hero-telemetry-bar">
+        <div class="hero-telemetry-grid">
+          <div class="hero-tel-cell">
+            <span class="hero-tel-value gold">₹362,268 Cr</span>
+            <div class="hero-tel-meta">
+              <span class="hero-tel-label">Reliance Q2 FY27</span>
+              <span class="hero-tel-sub">Cited Page 1 · Vision OCR</span>
+            </div>
+          </div>
+          <div class="hero-tel-cell">
+            <span class="hero-tel-value">0%</span>
+            <div class="hero-tel-meta">
+              <span class="hero-tel-label">Hallucinations</span>
+              <span class="hero-tel-sub">41 Live Sarvam AI Evals</span>
+            </div>
+          </div>
+          <div class="hero-tel-cell">
+            <span class="hero-tel-value">851 ms</span>
+            <div class="hero-tel-meta">
+              <span class="hero-tel-label">P50 Text Latency</span>
+              <span class="hero-tel-sub">Sarvam 105B + Vision</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">01 · Pre-Indexed Corporate Filings</div>
+          <h2 class="section-title">Q2 FY27 Nifty 50 Coverage</h2>
+        </div>
+        <p class="section-note">
+          Every multi-column financial statement parsed via Sarvam Vision. Select any filing to enter the terminal with live page inspection.
+        </p>
+      </div>
+      <div id="homeFilingsGrid" class="filings-showcase"></div>
+    </section>
+
+    <section class="home-section">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">02 · Sovereign Financial Stack</div>
+          <h2 class="section-title">Four Sarvam Models, One Research Desk</h2>
+        </div>
+        <p class="section-note">
+          Built natively on Sarvam's document intelligence, vernacular reasoning, and Indian speech pipeline with deterministic numeric grounding.
+        </p>
+      </div>
+      <div class="stack-grid">
+        <div class="stack-cell">
+          <div class="stack-num">01 / DOCUMENT OCR</div>
+          <div class="stack-name">Sarvam Vision</div>
+          <p class="stack-role">Extracts dense multi-column Indian balance sheets, standalone vs. consolidated tables, and footnotes into structured Markdown.</p>
+          <div class="stack-spec">98 Pages Indexed · 100% Table Recall</div>
+        </div>
+        <div class="stack-cell">
+          <div class="stack-num">02 / REASONING</div>
+          <div class="stack-name">Sarvam 105B</div>
+          <p class="stack-role">Answers financial queries across 10 Indian languages with strict inline page citations and clean refusal on unstated figures.</p>
+          <div class="stack-spec">851 ms P50 · 0% Hallucinations</div>
+        </div>
+        <div class="stack-cell">
+          <div class="stack-num">03 / SPEECH INPUT</div>
+          <div class="stack-name">Saaras v4</div>
+          <p class="stack-role">Code-mixed speech recognition engineered for natural Hinglish and Indian-language investor queries across 10 languages.</p>
+          <div class="stack-spec">Codemix STT · Live Mic Ready</div>
+        </div>
+        <div class="stack-cell">
+          <div class="stack-num">04 / VOICE SYNTHESIS</div>
+          <div class="stack-name">Bulbul</div>
+          <p class="stack-role">Renders 60-second vernacular executive earnings briefs and spoken Q&amp;A responses as downloadable 24kHz WAV audio.</p>
+          <div class="stack-spec">3.53s Live Voice Round-Trip</div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="home-footer">
+      <span>Bhav · Voice-first Indian earnings &amp; filings AI</span>
+      <span>Powered by Sarvam AI · Q2 FY27 Filings</span>
+    </footer>
+  </div>
+
+  <!-- VIEW 2: INSTITUTIONAL RESEARCH WORKSPACE -->
+  <div id="workspaceView">
+    <header class="ws-header">
+      <div class="ws-header-left">
+        <button type="button" id="wsBackHomeBtn" class="ws-home-btn">← Home</button>
+        <span class="ws-divider"></span>
+        <div class="brand-mark">
+          <svg class="brand-glyph" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2.25" y="2.5" width="1.5" height="11" rx="0.75" fill="#ece7dc"/><rect x="6.25" y="5.5" width="1.5" height="8" rx="0.75" fill="#d8b36a"/><rect x="10.25" y="8.5" width="1.5" height="5" rx="0.75" fill="#ece7dc" opacity="0.55"/></svg>
+          <span class="brand-text"><span class="brand-full">Bhav</span><span class="brand-compact">Bhav</span></span>
+        </div>
+        <span class="ws-divider"></span>
+        <div class="ws-status">
+          <span id="apiStatusText">CONNECTING…</span>
+        </div>
+        <button type="button" id="openUploadBtn" class="ws-upload-btn" aria-label="Upload PDF"><span class="lbl-full">+ Upload PDF</span><span class="lbl-short" aria-hidden="true">+ PDF</span></button>
+      </div>
+
+      <div class="ws-controls">
+        <select id="filingSelect" class="ws-select" aria-label="Select Filing"></select>
+        <select id="langSelect" class="ws-select" aria-label="Select Language">
+          <option value="en-IN">English (en-IN)</option>
+          <option value="hi-IN">Hindi / Hinglish (hi-IN)</option>
+          <option value="ta-IN">Tamil (ta-IN)</option>
+          <option value="te-IN">Telugu (te-IN)</option>
+          <option value="kn-IN">Kannada (kn-IN)</option>
+          <option value="bn-IN">Bengali (bn-IN)</option>
+          <option value="mr-IN">Marathi (mr-IN)</option>
+          <option value="gu-IN">Gujarati (gu-IN)</option>
+          <option value="ml-IN">Malayalam (ml-IN)</option>
+          <option value="pa-IN">Punjabi (pa-IN)</option>
+        </select>
       </div>
     </header>
 
-    <section class="kpi-strip" id="kpiStrip">
-      <div class="kpi-entity">
-        <span class="kpi-ticker" id="kpiTicker">NSE: WIPRO</span>
-        <span class="kpi-company" id="kpiCompany">Wipro</span>
-        <span class="kpi-sector" id="kpiSector">IT Services · Q2 FY27</span>
-      </div>
-      <div class="kpi-cards" id="kpiCards"></div>
-    </section>
+    <section id="kpiLedger" class="kpi-ledger" aria-label="Headline Filing KPIs"></section>
 
-    <section class="telemetry-bar">
-      <div class="telemetry-group">
-        <span style="font-weight:600;color:var(--text-secondary);">SARVAM STACK</span>
-        <span class="tel-chip active" id="telVision"><span class="dot"></span>Sarvam Vision · <span id="telVisionVal">Cached</span></span>
-        <span class="tel-chip" id="telLlm"><span class="dot"></span>Sarvam 105B · <span id="telLlmVal">Ready</span></span>
-        <span class="tel-chip" id="telStt"><span class="dot"></span>Saaras v4 · <span id="telSttVal">Ready</span></span>
-        <span class="tel-chip" id="telTts"><span class="dot"></span>Bulbul · <span id="telTtsVal">Ready</span></span>
+    <!-- Mobile-only pane switcher (Research | PDF Inspector) -->
+    <div class="mobile-pane-bar" id="mobilePaneBar">
+      <div class="mobile-pane-seg" role="tablist" aria-label="Workspace pane">
+        <button type="button" class="mobile-pane-btn active" data-pane="research" id="paneResearchBtn" role="tab" aria-selected="true">Research</button>
+        <button type="button" class="mobile-pane-btn" data-pane="inspector" id="paneInspectorBtn" role="tab" aria-selected="false">PDF Inspector · p.<span id="paneInspectorPage">1</span></button>
       </div>
-      <div class="telemetry-group mono" id="telLastAction">
-        Grounded Citations · Zero-Hallucination Guardrail
-      </div>
-    </section>
+    </div>
 
-    <main class="workspace">
-      <section class="pane left-pane">
-        <nav class="mode-tabs" role="tablist">
-          <button class="tab-btn active" data-tab="ask">Ask &amp; Voice</button>
-          <button class="tab-btn" data-tab="brief">Audio Brief</button>
-          <button class="tab-btn" data-tab="redflags">Red Flags</button>
-          <button class="tab-btn" data-tab="compare">Compare</button>
+    <main class="ws-main">
+      <section class="ws-left">
+        <nav class="ws-tabs" role="tablist">
+          <button type="button" class="ws-tab active" data-tab="ask">Ask &amp; Voice</button>
+          <button type="button" class="ws-tab" data-tab="brief">60s Audio Brief</button>
+          <button type="button" class="ws-tab" data-tab="flags">Red Flags</button>
+          <button type="button" class="ws-tab" data-tab="compare">Compare</button>
         </nav>
 
-        <div class="tab-panel active" id="tab-ask">
-          <div class="prompts-bar" id="samplePrompts"></div>
-          <div class="chat-feed" id="chatFeed">
+        <div id="tab-ask" class="tab-panel active">
+          <div id="samplePrompts" class="prompt-strip"></div>
+          <div id="chatFeed" class="scroll-feed">
             <div class="empty-state">
-              <h3>Ask any question in English, Hinglish, Tamil, Telugu, or Kannada</h3>
-              <p>Every figure is extracted from Sarvam Vision tables and verified against the retrieved filing pages. Click any <span class="mono" style="color:var(--accent-sky)">[Page X]</span> badge to inspect the exact source page.</p>
+              <h3>Interrogate the filing</h3>
+              <p>Ask any question in any of 10 Indian languages — English, Hindi, Hinglish, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, or Punjabi — or select a sample query above. Click any footnote marker to inspect the exact PDF page.</p>
             </div>
           </div>
-          <form class="composer" id="askForm">
-            <button type="button" id="micBtn" class="mic-btn" title="Click to record voice question (Saaras v4)">
-              <span id="micIcon">●</span> <span id="micLabel">Voice</span>
-            </button>
-            <input type="text" id="questionInput" placeholder="Ask about revenue, PAT, margins, debt, or attrition… (English / Hinglish / Tamil)" autocomplete="off" />
-            <button type="submit" id="sendBtn" class="ctrl-btn primary">Ask</button>
+          <form id="askForm" class="composer-bar">
+            <button type="button" id="micBtn" class="mic-btn" title="Record live voice query via Saaras v4">Voice</button>
+            <input
+              type="text"
+              id="questionInput"
+              class="composer-input"
+              placeholder="Ask about revenue, PAT, margins, debt, or guidance in any Indian language…"
+              autocomplete="off"
+            />
+            <button type="submit" class="btn-action">Ask →</button>
           </form>
         </div>
 
-        <div class="tab-panel" id="tab-brief">
-          <div class="compare-box">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-              <div>
-                <div style="font-weight:600;font-size:13.5px;">60-Second Vernacular Earnings Audio Brief</div>
-                <div style="font-size:12px;color:var(--text-secondary);">Synthesizes headline results, growth drivers, and watch-outs via Sarvam 105B + Bulbul TTS.</div>
-              </div>
-              <button id="genBriefBtn" class="ctrl-btn primary">Generate Brief</button>
-            </div>
+        <div id="tab-brief" class="tab-panel">
+          <div class="panel-action-bar">
+            <div class="panel-action-desc">Generate a grounded 60-second executive earnings brief spoken in your selected Indian language via Bulbul TTS.</div>
+            <button type="button" id="genBriefBtn" class="btn-action">Synthesize Brief</button>
           </div>
-          <div class="panel-scroll" id="briefOutput">
+          <div id="briefOutput" class="scroll-feed">
             <div class="empty-state">
-              <h3>Ready to generate Earnings Audio Brief</h3>
-              <p>Select a filing and language in the top bar, then click <strong>Generate Brief</strong> for a voiced executive summary with clickable page citations and <span class="mono">.wav</span> download.</p>
+              <h3>60-Second Vernacular Earnings Brief</h3>
+              <p>Covers headline revenue, profit, margin trajectory, key growth drivers, and watch-outs — complete with a playable waveform deck and downloadable WAV file.</p>
             </div>
           </div>
         </div>
 
-        <div class="tab-panel" id="tab-redflags">
-          <div class="compare-box">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-              <div>
-                <div style="font-weight:600;font-size:13.5px;">Earnings Red-Flag &amp; Guidance Scanner</div>
-                <div style="font-size:12px;color:var(--text-secondary);">Extracts 4–5 concrete, number-backed watch-outs, margin shifts, or debt/NPA risks with exact source pages.</div>
-              </div>
-              <button id="scanFlagsBtn" class="ctrl-btn primary">Scan Red Flags</button>
-            </div>
+        <div id="tab-flags" class="tab-panel">
+          <div class="panel-action-bar">
+            <div class="panel-action-desc">Audit the active filing for margin compression, debt shifts, asset-quality stress, attrition, and guidance risks.</div>
+            <button type="button" id="scanFlagsBtn" class="btn-action">Run Audit Scan</button>
           </div>
-          <div class="panel-scroll" id="flagsOutput">
+          <div id="flagsOutput" class="scroll-feed">
             <div class="empty-state">
-              <h3>No scan run yet for this filing</h3>
-              <p>Click <strong>Scan Red Flags</strong> to surface grounded investor watch-outs with severity tags and one-click PDF page verification.</p>
+              <h3>Red-Flag &amp; Guidance Audit</h3>
+              <p>Extracts high-priority financial watch-outs directly from the filing with exact figures and clickable source page verification.</p>
             </div>
           </div>
         </div>
 
-        <div class="tab-panel" id="tab-compare">
-          <div class="compare-box">
-            <div style="font-size:12px;color:var(--text-secondary);font-weight:500;">Select 2–3 filings to compare side-by-side:</div>
-            <div class="check-row" id="compareCheckboxes"></div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="prompt-chip cmp-preset" data-q="Compare Q2 FY27 headline Profit After Tax and YoY PAT growth for each selected company.">Compare PAT &amp; YoY Growth</button>
-              <button type="button" class="prompt-chip cmp-preset" data-q="Compare Q2 FY27 gross revenue and YoY revenue growth across the selected companies.">Compare Revenue Growth</button>
-              <button type="button" class="prompt-chip cmp-preset" data-q="Compare profitability margins and balance sheet strength (debt, cash, deposits, or advances) across these filings.">Margins &amp; Balance Sheet</button>
+        <div id="tab-compare" class="tab-panel">
+          <div class="compare-controls">
+            <div id="compareCheckboxes" class="check-row"></div>
+            <div class="prompt-strip" style="padding:0;border:none;background:transparent;">
+              <button type="button" class="prompt-chip cmp-preset" data-q="Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table.">Revenue &amp; PAT Table</button>
+              <button type="button" class="prompt-chip cmp-preset" data-q="Compare operating margins, profitability, and balance sheet strength (cash, debt, or capital adequacy) across these companies.">Margins &amp; Balance Sheet</button>
+              <button type="button" class="prompt-chip cmp-preset" data-q="Summarize the single biggest growth driver and biggest risk for each company in Q2 FY27.">Drivers vs. Risks</button>
             </div>
-            <form id="compareForm" style="display:flex;gap:8px;">
-              <input type="text" id="compareInput" style="flex:1;background:var(--bg-canvas);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;color:var(--text-primary);font-size:13px;" placeholder="Ask a cross-company comparison question…" value="Compare Q2 FY27 headline Profit After Tax and YoY PAT growth for each selected company." />
-              <button type="submit" id="compareBtn" class="ctrl-btn primary">Compare</button>
+            <form id="compareForm" style="display:flex;gap:10px;">
+              <input
+                type="text"
+                id="compareInput"
+                class="composer-input"
+                value="Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table."
+              />
+              <button type="submit" id="runCompareBtn" class="btn-action">Compare</button>
             </form>
           </div>
-          <div class="panel-scroll" id="compareOutput">
+          <div id="compareOutput" class="scroll-feed">
             <div class="empty-state">
-              <h3>Cross-Company Side-by-Side Comparison</h3>
-              <p>Select 2 or 3 Nifty 50 filings above and run a grounded comparison. Clicking any <span class="mono" style="color:var(--accent-sky)">[Company, Page X]</span> badge loads that exact company's page on the right.</p>
+              <h3>Cross-Company Ledger Comparison</h3>
+              <p>Compare 2 or 3 Nifty 50 filings side by side. Every cell citation routes directly to that company's exact PDF page.</p>
             </div>
           </div>
         </div>
       </section>
 
-      <aside class="pane right-pane">
-        <div class="inspector-header" id="inspectorHeader">
-          <div class="inspector-title-wrap">
-            <span class="inspector-title" id="inspectorTitle">Cited Page Inspector</span>
-            <span class="badge info" id="inspectorParser">Sarvam Vision</span>
+      <section class="ws-right">
+        <div id="inspectorHeader" class="inspector-header">
+          <button type="button" id="backToResearchBtn" class="inspector-back-btn">← Back to Research</button>
+        <div class="inspector-title-group">
+            <div class="inspector-kicker">Cited Page Inspector</div>
+            <div id="inspectorTitle" class="inspector-title">Select a filing or citation…</div>
           </div>
-          <div class="seg-control" role="group" aria-label="Inspector View Mode">
-            <button class="seg-btn active" data-view="pdf">PDF Page</button>
-            <button class="seg-btn" data-view="split">Side-by-Side</button>
-            <button class="seg-btn" data-view="markdown">Vision MD</button>
-          </div>
+          <span id="inspectorParser" class="inspector-parser">Sarvam Vision</span>
         </div>
+
         <div class="inspector-toolbar">
-          <div class="nav-group">
-            <button id="prevPageBtn" class="mini-btn">← Prev</button>
-            <span class="mono" id="pageCounter" style="color:var(--text-primary);">Page 1 / 1</span>
-            <button id="nextPageBtn" class="mini-btn">Next →</button>
+          <div class="seg-group">
+            <button type="button" class="seg-btn active" data-view="pdf">PDF Page</button>
+            <button type="button" class="seg-btn" data-view="split">Side-by-Side</button>
+            <button type="button" class="seg-btn" data-view="markdown">Vision MD</button>
           </div>
-          <div class="nav-group">
-            <button id="zoomOutBtn" class="mini-btn" title="Zoom Out">−</button>
-            <span class="mono" id="zoomLabel" style="min-width:40px;text-align:center;color:var(--text-secondary);">100%</span>
-            <button id="zoomInBtn" class="mini-btn" title="Zoom In">+</button>
-            <button id="zoomFitBtn" class="mini-btn" title="Reset Zoom">Fit</button>
+          <div class="tool-ctrl-group">
+            <button type="button" id="zoomOutBtn" class="icon-btn" title="Zoom Out">−</button>
+            <span id="zoomLabel">100%</span>
+            <button type="button" id="zoomInBtn" class="icon-btn" title="Zoom In">+</button>
+          </div>
+          <div class="tool-ctrl-group">
+            <button type="button" id="prevPageBtn" class="icon-btn" title="Previous Page">←</button>
+            <span id="pageCounter">Page 1 / 1</span>
+            <button type="button" id="nextPageBtn" class="icon-btn" title="Next Page">→</button>
           </div>
         </div>
-        <div class="inspector-body" id="inspectorBody">
+
+        <div id="inspectorBody" class="inspector-body">
           <div class="empty-state">
-            <h3>Loading filing page…</h3>
+            <h3>Document Verification</h3>
+            <p>Rendered PDF pages and Sarvam Vision tables appear here whenever you click a KPI cell or inline footnote citation.</p>
           </div>
         </div>
-      </aside>
+      </section>
     </main>
+
+    <footer class="ws-telemetry">
+      <div class="tel-items">
+        <span id="telVision" class="tel-item">VISION <span id="telVisionVal" class="tel-val">READY</span></span>
+        <span id="telLlm" class="tel-item">105B <span id="telLlmVal" class="tel-val">—</span></span>
+        <span id="telStt" class="tel-item">SAARAS V4 <span id="telSttVal" class="tel-val">—</span></span>
+        <span id="telTts" class="tel-item">BULBUL <span id="telTtsVal" class="tel-val">—</span></span>
+      </div>
+      <span id="telLastAction">STANDBY · Q2 FY27</span>
+    </footer>
   </div>
 
-  <div class="modal-backdrop" id="uploadModal">
+  <!-- Upload PDF Modal -->
+  <div id="uploadModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
     <div class="modal-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <h3 style="font-size:15px;">Upload Earnings Release or Concall PDF</h3>
-        <button id="closeUploadBtn" class="mini-btn">✕</button>
+      <div class="modal-header">
+        <h3 id="uploadModalTitle">Index Corporate Filing</h3>
+        <button type="button" id="closeUploadBtn" class="icon-btn">✕</button>
       </div>
-      <p style="font-size:12px;color:var(--text-secondary);margin-top:4px;">
-        Parsed via Sarvam Vision (with automatic PyMuPDF fallback) and immediately indexed for Q&amp;A, Red Flags, and Comparison.
-      </p>
-      <div class="dropzone" id="dropzone">
-        <div style="font-weight:600;color:var(--text-primary);margin-bottom:4px;">Drop PDF here or click to browse</div>
-        <div style="font-size:11.5px;color:var(--text-muted);" id="uploadFileName">Supports NSE/BSE quarterly results, annual reports, investor decks (.pdf)</div>
-        <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" style="display:none;" />
+      <div id="dropzone" class="dropzone">
+        <div class="micro-label" style="color:var(--gold);margin-bottom:6px;">Drop PDF Filing Here</div>
+        <div style="font-size:12.5px;color:var(--text-stone);">Or click to browse annual reports, earnings releases, or concall transcripts</div>
+        <input type="file" id="pdfFileInput" accept=".pdf" style="display:none;" />
       </div>
-      <div id="uploadStatus" style="font-size:12px;color:var(--text-secondary);min-height:18px;"></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
-        <button id="cancelUploadBtn" class="ctrl-btn">Cancel</button>
-        <button id="submitUploadBtn" class="ctrl-btn primary" disabled>Upload &amp; Index</button>
+      <div id="uploadStatus" style="font-size:12px;color:var(--text-stone);min-height:20px;margin-bottom:14px;"></div>
+      <div class="modal-footer">
+        <button type="button" id="cancelUploadBtn" class="btn-architectural">Cancel</button>
+        <button type="button" id="submitUploadBtn" class="btn-action" disabled>Ingest via Vision</button>
       </div>
     </div>
   </div>
 
-  <script>
-    const state = {
-      filings: [],
-      activeFilingId: "wipro_q2_fy27",
-      inspectorFilingId: "wipro_q2_fy27",
-      inspectorPage: 1,
-      inspectorNumPages: 1,
-      inspectorView: "pdf",
-      inspectorData: null,
-      zoomPct: 100,
-      mediaRecorder: null,
-      recordedChunks: [],
-      recTimer: null,
-      recSeconds: 0,
-      selectedUploadFile: null,
-    };
-
-    const SAMPLE_PROMPTS = {
-      wipro_q2_fy27: [
-        { label: "Revenue & YoY growth", q: "What was Wipro's gross revenue in ₹ billion and YoY growth percentage in Q2 FY27?" },
-        { label: "Hinglish: Margin & Bookings", q: "Wipro ka Q2 FY27 IT operating margin aur total bookings kitna tha?" },
-        { label: "Q3 Outlook & Attrition", q: "What is Wipro's Q3 FY27 IT Services revenue outlook and TTM voluntary attrition?" },
-        { label: "Adversarial: Infosys Check", q: "What was Infosys's Q2 FY27 revenue and operating margin?" },
-      ],
-      reliance_q2_fy27: [
-        { label: "Revenue, EBITDA & PAT", q: "What were Reliance Industries' consolidated gross revenue, EBITDA, and PAT in Q2 FY27?" },
-        { label: "Hinglish: Debt & Cash", q: "Q2 FY27 mein Reliance ka outstanding debt, cash aur net debt kitna tha?" },
-        { label: "Tamil: Retail (RRVL)", q: "Q2 FY27-ல் ரிலையன்ஸ் ரீடெய்ல் (RRVL) வருவாய் மற்றும் EBITDA எவ்வளவு?" },
-        { label: "Adversarial: Q4 FY27 ARPU", q: "What was Reliance Jio's exact ARPU in Q4 FY27?" },
-      ],
-      hdfc_bank_q2_fy27: [
-        { label: "NII & Standalone PAT", q: "What were HDFC Bank's standalone Net Interest Income and Profit After Tax in Q2 FY27?" },
-        { label: "NIM, GNPA & CAR", q: "What were HDFC Bank's Net Interest Margin, Gross NPA, and Capital Adequacy Ratio in Q2 FY27?" },
-        { label: "Hinglish: Deposits & Advances", q: "September 2026 tak HDFC Bank ke standalone Deposits aur Net Advances kitne the?" },
-        { label: "Adversarial: Jio Subs Check", q: "What was Reliance Jio's total subscriber count in Q2 FY27?" },
-      ],
-    };
-
-    const $ = (id) => document.getElementById(id);
-
-    function escapeHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    function resolveFilingIdFromCompany(companyLabel) {
-      const lower = (companyLabel || "").toLowerCase();
-      for (const f of state.filings) {
-        if (
-          f.filing_id.toLowerCase() === lower ||
-          (f.company && f.company.toLowerCase().includes(lower)) ||
-          (lower.includes("wipro") && f.filing_id.includes("wipro")) ||
-          (lower.includes("reliance") && f.filing_id.includes("reliance")) ||
-          (lower.includes("hdfc") && f.filing_id.includes("hdfc"))
-        ) {
-          return f.filing_id;
-        }
-      }
-      return state.activeFilingId;
-    }
-
-    // Matches multi-page citations such as [Page 3, Page 2], [Page 4, 5] or [Pages 4 & 5].
-    const MULTI_PAGE_CITE_RE = /\[Pages?\s+\d+(?:\s*(?:,|&|and)\s*(?:Pages?\s+)?\d+)+\]/gi;
-    function multiPageCiteButtons(match, filingId) {
-      const fid = escapeHtml(filingId);
-      return (match.match(/\d+/g) || [])
-        .map((pg) => `<button type="button" class="inline-cite" data-fid="${fid}" data-page="${pg}">Page ${pg}</button>`)
-        .join(" ");
-    }
-
-    function renderRichMarkdown(mdText, defaultFilingId) {
-      state.tableFilingId = defaultFilingId || null;
-      const lines = String(mdText || "").split("\n");
-      let html = "";
-      let i = 0;
-      while (i < lines.length) {
-        const line = lines[i].trim();
-        if (line.startsWith("|") && i + 1 < lines.length && lines[i + 1].trim().startsWith("|") && lines[i + 1].includes("---")) {
-          const tableLines = [];
-          while (i < lines.length && lines[i].trim().startsWith("|")) {
-            tableLines.push(lines[i].trim());
-            i++;
-          }
-          html += renderMarkdownTable(tableLines);
-          continue;
-        }
-        if (line === "") {
-          i++;
-          continue;
-        }
-        const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
-        if (headingMatch) {
-          html += `<div class="md-heading">${escapeHtml(headingMatch[2]).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</div>`;
-          i++;
-          continue;
-        }
-        let formatted = escapeHtml(line)
-          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-          .replace(/\[([^\],]+),\s*Page\s+(\d+)\]/gi, (_, comp, pg) => {
-            const fid = resolveFilingIdFromCompany(comp.trim());
-            return `<button type="button" class="inline-cite" data-fid="${escapeHtml(fid)}" data-page="${pg}">${escapeHtml(comp.trim())}, p.${pg}</button>`;
-          })
-          .replace(MULTI_PAGE_CITE_RE, (m) => multiPageCiteButtons(m, defaultFilingId || state.activeFilingId))
-          .replace(/\[Page\s+(\d+)\]/gi, (_, pg) => {
-            return `<button type="button" class="inline-cite" data-fid="${escapeHtml(defaultFilingId || state.activeFilingId)}" data-page="${pg}">Page ${pg}</button>`;
-          });
-        html += `<p>${formatted}</p>`;
-        i++;
-      }
-      return html;
-    }
-
-    function renderMarkdownTable(lines) {
-      const linkCell = (c, colFilingId) => escapeHtml(c.trim())
-        .replace(/\[([^\],]+),\s*Page\s+(\d+)\]/gi, (_, comp, pg) => {
-          const fid = resolveFilingIdFromCompany(comp.trim());
-          return `<button type="button" class="inline-cite" data-fid="${escapeHtml(fid)}" data-page="${pg}">${escapeHtml(comp.trim())}, p.${pg}</button>`;
-        })
-        .replace(MULTI_PAGE_CITE_RE, (m) => multiPageCiteButtons(m, colFilingId || state.tableFilingId || state.activeFilingId))
-        .replace(/\[Page\s+(\d+)\]/gi, (_, pg) => {
-          return `<button type="button" class="inline-cite" data-fid="${escapeHtml(colFilingId || state.tableFilingId || state.activeFilingId)}" data-page="${pg}">Page ${pg}</button>`;
-        });
-      const rawCells = (r) => r.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
-      const rawHeaders = rawCells(lines[0]);
-      // Bare [Page N] citations inside a company column belong to that column's company.
-      const columnFiling = (idx) => {
-        const h = (rawHeaders[idx] || "").toLowerCase();
-        const hit = (state.filings || []).find((f) =>
-          (f.company && h.includes(f.company.toLowerCase())) ||
-          (h.includes("wipro") && f.filing_id.includes("wipro")) ||
-          (h.includes("reliance") && f.filing_id.includes("reliance")) ||
-          (h.includes("hdfc") && f.filing_id.includes("hdfc")));
-        return hit ? hit.filing_id : null;
-      };
-      const parseRow = (r) => rawCells(r).map((c, idx) => linkCell(c, columnFiling(idx)));
-      // Header cells are plain labels: drop citation tags the model may append to company names.
-      const headers = rawHeaders.map((h) => escapeHtml(h.replace(/\[[^\]]*Pages?\s*\d+[^\]]*\]/gi, "").replace(/\s{2,}/g, " ").trim()));
-      const bodyRows = lines.slice(2).map(parseRow);
-      let out = '<div class="md-table-wrap"><table class="fin-table"><thead><tr>';
-      headers.forEach((h) => { out += `<th>${h}</th>`; });
-      out += "</tr></thead><tbody>";
-      bodyRows.forEach((row) => {
-        out += "<tr>";
-        headers.forEach((_, idx) => { out += `<td>${row[idx] || ""}</td>`; });
-        out += "</tr>";
-      });
-      out += "</tbody></table></div>";
-      return out;
-    }
-
-    function updateTelemetry({ llmMs, sttMs, ttsMs, parser, actionLabel }) {
-      if (parser) {
-        $("telVisionVal").textContent = parser === "sarvam-vision" ? "Vision Active" : parser;
-        $("telVision").classList.add("active");
-      }
-      if (typeof llmMs === "number") {
-        $("telLlmVal").textContent = `${Math.round(llmMs)} ms`;
-        $("telLlm").classList.add("active");
-      }
-      if (typeof sttMs === "number") {
-        $("telSttVal").textContent = `${Math.round(sttMs)} ms`;
-        $("telStt").classList.add("active");
-      }
-      if (typeof ttsMs === "number" && ttsMs > 0) {
-        $("telTtsVal").textContent = `${Math.round(ttsMs)} ms`;
-        $("telTts").classList.add("active");
-      }
-      if (actionLabel) {
-        $("telLastAction").textContent = actionLabel;
-      }
-    }
-
-    function createAudioStudio(base64Audio, mimeType, filenameStem) {
-      const wrap = document.createElement("div");
-      wrap.className = "audio-studio";
-      const srcUrl = `data:${mimeType || "audio/wav"};base64,${base64Audio}`;
-      const audio = new Audio(srcUrl);
-
-      wrap.innerHTML = `
-        <div class="audio-controls-row">
-          <button type="button" class="play-btn" title="Play / Pause">▶</button>
-          <canvas class="wave-canvas" width="380" height="34"></canvas>
-          <span class="audio-time">0:00 / 0:00</span>
-        </div>
-        <div class="audio-tools-row">
-          <div class="speed-group">
-            <span style="margin-right:4px;">Speed:</span>
-            <button type="button" class="speed-btn active" data-rate="1">1x</button>
-            <button type="button" class="speed-btn" data-rate="1.25">1.25x</button>
-            <button type="button" class="speed-btn" data-rate="1.5">1.5x</button>
-          </div>
-          <a class="dl-btn" href="${srcUrl}" download="${escapeHtml(filenameStem || "bharat_copilot_brief")}.wav">↓ Download .wav</a>
-        </div>
-      `;
-
-      const playBtn = wrap.querySelector(".play-btn");
-      const canvas = wrap.querySelector(".wave-canvas");
-      const ctx = canvas.getContext("2d");
-      const timeEl = wrap.querySelector(".audio-time");
-      const bars = Array.from({ length: 46 }, (_, idx) => 0.25 + 0.65 * Math.abs(Math.sin(idx * 0.65 + 1.1) * Math.cos(idx * 0.23)));
-      let rafId = null;
-
-      function fmt(sec) {
-        if (!isFinite(sec)) return "0:00";
-        const m = Math.floor(sec / 60);
-        const s = Math.floor(sec % 60);
-        return `${m}:${s < 10 ? "0" : ""}${s}`;
-      }
-
-      function drawWave(playing) {
-        const w = canvas.width;
-        const h = canvas.height;
-        ctx.clearRect(0, 0, w, h);
-        const progress = audio.duration ? audio.currentTime / audio.duration : 0;
-        const barW = w / bars.length;
-        const now = performance.now() / 160;
-        bars.forEach((amp, idx) => {
-          const ratio = idx / bars.length;
-          const jitter = playing ? 0.18 * Math.sin(now + idx * 0.7) : 0;
-          const barH = Math.max(4, Math.min(h - 6, (amp + jitter) * (h - 8)));
-          const x = idx * barW + 2;
-          const y = (h - barH) / 2;
-          ctx.fillStyle = ratio <= progress ? "#10b981" : "#2b3952";
-          ctx.fillRect(x, y, Math.max(2, barW - 3), barH);
-        });
-        timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
-        if (playing) {
-          rafId = requestAnimationFrame(() => drawWave(true));
-        }
-      }
-
-      audio.addEventListener("loadedmetadata", () => drawWave(false));
-      audio.addEventListener("timeupdate", () => { if (audio.paused) drawWave(false); });
-      audio.addEventListener("ended", () => {
-        playBtn.textContent = "▶";
-        if (rafId) cancelAnimationFrame(rafId);
-        drawWave(false);
-      });
-
-      playBtn.addEventListener("click", () => {
-        if (audio.paused) {
-          audio.play();
-          playBtn.textContent = "❚❚";
-          drawWave(true);
-        } else {
-          audio.pause();
-          playBtn.textContent = "▶";
-          if (rafId) cancelAnimationFrame(rafId);
-          drawWave(false);
-        }
-      });
-
-      canvas.addEventListener("click", (e) => {
-        if (!audio.duration) return;
-        const rect = canvas.getBoundingClientRect();
-        const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-        audio.currentTime = pct * audio.duration;
-        drawWave(!audio.paused);
-      });
-
-      wrap.querySelectorAll(".speed-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          wrap.querySelectorAll(".speed-btn").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          audio.playbackRate = parseFloat(btn.dataset.rate);
-        });
-      });
-
-      drawWave(false);
-      return wrap;
-    }
-
-    function renderActiveFilingMeta() {
-      const f = state.filings.find((x) => x.filing_id === state.activeFilingId) || state.filings[0];
-      if (!f) return;
-      $("kpiTicker").textContent = f.ticker || "NSE FILING";
-      $("kpiCompany").textContent = f.company || f.title;
-      $("kpiSector").textContent = `${f.sector || "Corporate Filing"} · ${f.period || ""}`;
-
-      const cardsEl = $("kpiCards");
-      cardsEl.innerHTML = "";
-      if (f.kpis && f.kpis.length) {
-        f.kpis.forEach((k) => {
-          const card = document.createElement("div");
-          card.className = "kpi-card";
-          card.title = `Click to inspect Page ${k.page} in PDF Inspector`;
-          card.innerHTML = `
-            <div class="kpi-label-row">
-              <span>${escapeHtml(k.label)}</span>
-              <span class="kpi-pg">p.${k.page}</span>
-            </div>
-            <div class="kpi-val-row">
-              <span class="kpi-val">${escapeHtml(k.value)}</span>
-              <span class="kpi-delta ${k.tone || "neutral"}">${escapeHtml(k.delta)}</span>
-            </div>
-          `;
-          card.addEventListener("click", () => loadInspectorPage(f.filing_id, k.page, true));
-          cardsEl.appendChild(card);
-        });
-      } else {
-        const card = document.createElement("div");
-        card.className = "kpi-card";
-        card.innerHTML = `
-          <div class="kpi-label-row"><span>Uploaded PDF</span><span class="kpi-pg">p.1</span></div>
-          <div class="kpi-val-row"><span class="kpi-val">${f.size_kb || 0} KB</span><span class="kpi-delta positive">Indexed</span></div>
-        `;
-        card.addEventListener("click", () => loadInspectorPage(f.filing_id, 1, true));
-        cardsEl.appendChild(card);
-      }
-
-      const prompts = SAMPLE_PROMPTS[f.filing_id] || [
-        { label: "Headline Revenue & PAT", q: "What were the headline revenue, profit after tax, and key margins in this filing?" },
-        { label: "Key Risks & Watch-outs", q: "What are the main risks, guidance changes, or watch-outs mentioned in this filing?" },
-      ];
-      const pBar = $("samplePrompts");
-      pBar.innerHTML = "";
-      prompts.forEach((p) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "prompt-chip";
-        btn.textContent = p.label;
-        btn.addEventListener("click", () => {
-          $("questionInput").value = p.q;
-          submitQuestion(p.q);
-        });
-        pBar.appendChild(btn);
-      });
-    }
-
-    async function loadInspectorPage(filingId, pageNum, flash = false) {
-      state.inspectorFilingId = filingId;
-      state.inspectorPage = Math.max(1, Number(pageNum) || 1);
-      const body = $("inspectorBody");
-      body.innerHTML = '<div class="empty-state"><span class="spinner"></span> Loading page…</div>';
-      try {
-        const res = await fetch(`/api/filings/${encodeURIComponent(filingId)}/page/${state.inspectorPage}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        state.inspectorData = data;
-        state.inspectorNumPages = data.num_pages || 1;
-        $("inspectorTitle").textContent = `${data.title} · Page ${data.page}`;
-        $("inspectorParser").textContent = data.parser === "sarvam-vision" ? "Sarvam Vision" : data.parser;
-        $("pageCounter").textContent = `Page ${data.page} / ${state.inspectorNumPages}`;
-        $("prevPageBtn").disabled = data.page <= 1;
-        $("nextPageBtn").disabled = data.page >= state.inspectorNumPages;
-        updateTelemetry({ parser: data.parser });
-        renderInspectorView();
-        if (flash) {
-          const hdr = $("inspectorHeader");
-          hdr.classList.add("flash");
-          setTimeout(() => hdr.classList.remove("flash"), 500);
-        }
-      } catch (err) {
-        body.innerHTML = `<div class="empty-state"><h3>Could not load page</h3><p>${escapeHtml(err.message)}</p></div>`;
-      }
-    }
-
-    function renderInspectorView() {
-      const data = state.inspectorData;
-      const body = $("inspectorBody");
-      if (!data) return;
-      body.classList.toggle("split-view", state.inspectorView === "split");
-      body.innerHTML = "";
-
-      const renderPdfStage = () => {
-        const stage = document.createElement("div");
-        stage.className = "pdf-stage";
-        const img = document.createElement("img");
-        img.src = data.image_url;
-        img.alt = `${data.title} Page ${data.page}`;
-        img.style.width = `${state.zoomPct}%`;
-        stage.appendChild(img);
-        return stage;
-      };
-
-      const renderVisionPanel = () => {
-        const panel = document.createElement("div");
-        panel.className = "vision-panel";
-        let tablesHtml = "";
-        if (data.tables_md && data.tables_md.length) {
-          tablesHtml += `<h4>Extracted Markdown Tables (${data.tables_md.length})</h4>`;
-          data.tables_md.forEach((tbl) => {
-            const tblLines = tbl.trim().split("\n").filter((l) => l.trim().startsWith("|"));
-            if (tblLines.length >= 2) {
-              tablesHtml += renderMarkdownTable(tblLines);
-            } else {
-              tablesHtml += `<pre class="vision-text">${escapeHtml(tbl)}</pre>`;
-            }
-          });
-        }
-        panel.innerHTML = `
-          ${tablesHtml}
-          <h4 style="margin-top:${tablesHtml ? "12px" : "0"}">Sarvam Vision Page Text (Page ${data.page})</h4>
-          <div class="vision-text">${escapeHtml(data.text || "No text extracted on this page.")}</div>
-        `;
-        return panel;
-      };
-
-      if (state.inspectorView === "pdf") {
-        body.appendChild(renderPdfStage());
-      } else if (state.inspectorView === "markdown") {
-        body.appendChild(renderVisionPanel());
-      } else {
-        body.appendChild(renderPdfStage());
-        body.appendChild(renderVisionPanel());
-      }
-      $("zoomLabel").textContent = `${state.zoomPct}%`;
-    }
-
-    function appendChatMessage(role, contentHtml, meta = {}) {
-      const feed = $("chatFeed");
-      const empty = feed.querySelector(".empty-state");
-      if (empty) empty.remove();
-
-      const card = document.createElement("div");
-      card.className = `msg-card ${role}`;
-
-      if (role === "user") {
-        card.innerHTML = `
-          <div class="msg-meta"><span>${meta.isVoice ? "Voice Query (Saaras v4)" : "You"}</span><span class="mono">${escapeHtml(meta.lang || "")}</span></div>
-          <div class="msg-body">${escapeHtml(contentHtml)}</div>
-        `;
-      } else {
-        const badges = [];
-        if (meta.abstained) {
-          badges.push('<span class="badge warn">Abstained · Not in Filing</span>');
-        } else if (meta.grounding && meta.grounding.hallucination_free) {
-          badges.push(`<span class="badge ok">✓ Grounded (${meta.grounding.checked_count || 0} figs)</span>`);
-        } else if (meta.grounding) {
-          badges.push('<span class="badge danger">Unverified Fig</span>');
-        }
-        if (meta.latencyMs) {
-          badges.push(`<span class="badge info">${Math.round(meta.latencyMs)} ms</span>`);
-        }
-        if (meta.model) {
-          badges.push(`<span class="badge" style="background:var(--bg-elevated);color:var(--text-secondary);border:1px solid var(--border);">${escapeHtml(meta.model)}</span>`);
-        }
-
-        let citesHtml = "";
-        if (meta.citations && meta.citations.length) {
-          const seen = new Set();
-          const pills = [];
-          meta.citations.forEach((c) => {
-            const fid = c.filing_id || state.activeFilingId;
-            const key = `${fid}:${c.page}`;
-            if (seen.has(key)) return;
-            seen.add(key);
-            pills.push(`<button type="button" class="cite-pill" data-fid="${escapeHtml(fid)}" data-page="${c.page}">Inspect Page ${c.page} →</button>`);
-          });
-          citesHtml = `<div class="citations-row">${pills.join("")}</div>`;
-        }
-
-        card.innerHTML = `
-          <div class="msg-meta">
-            <span>Bharat Stock Co-Pilot</span>
-            <div class="badge-row">${badges.join("")}</div>
-          </div>
-          <div class="msg-body">${contentHtml}</div>
-          ${citesHtml}
-        `;
-
-        if (meta.audioBase64) {
-          card.appendChild(createAudioStudio(meta.audioBase64, meta.audioMimeType, `${state.activeFilingId}_voice_reply`));
-        }
-      }
-
-      feed.appendChild(card);
-      feed.scrollTop = feed.scrollHeight;
-      return card;
-    }
-
-    async function submitQuestion(question) {
-      const q = (question || "").trim();
-      if (!q) return;
-      const lang = $("langSelect").value;
-      const fid = state.activeFilingId;
-      appendChatMessage("user", q, { lang });
-      $("questionInput").value = "";
-      $("sendBtn").disabled = true;
-
-      const loadingCard = appendChatMessage("assistant", '<span class="spinner"></span> Retrieving tables &amp; querying Sarvam 105B…');
-      try {
-        const res = await fetch("/api/ask", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filing_id: fid, question: q, language_code: lang }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        loadingCard.remove();
-        appendChatMessage("assistant", renderRichMarkdown(data.answer, fid), {
-          grounding: data.grounding,
-          latencyMs: data.latency_ms,
-          model: data.model,
-          citations: data.citations,
-          abstained: data.abstained,
-        });
-        updateTelemetry({
-          llmMs: data.latency_ms,
-          actionLabel: data.abstained ? "Abstained cleanly · 0 hallucinations" : `Ask · ${Math.round(data.latency_ms)} ms · Grounded`,
-        });
-        if (data.citations && data.citations.length) {
-          loadInspectorPage(fid, data.citations[0].page, true);
-        }
-      } catch (err) {
-        loadingCard.remove();
-        appendChatMessage("assistant", `<span style="color:var(--accent-red)">Error: ${escapeHtml(err.message)}</span>`);
-      } finally {
-        $("sendBtn").disabled = false;
-      }
-    }
-
-    async function toggleMicRecording() {
-      const micBtn = $("micBtn");
-      if (state.mediaRecorder && state.mediaRecorder.state === "recording") {
-        state.mediaRecorder.stop();
-        clearInterval(state.recTimer);
-        micBtn.classList.remove("recording");
-        $("micLabel").textContent = "Voice";
-        return;
-      }
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        appendChatMessage("assistant", '<span style="color:var(--accent-amber)">Browser microphone access is unavailable in this context. Type your query below or use Audio Brief.</span>');
-        return;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        state.recordedChunks = [];
-        const mr = new MediaRecorder(stream);
-        state.mediaRecorder = mr;
-        mr.ondataavailable = (e) => { if (e.data.size > 0) state.recordedChunks.push(e.data); };
-        mr.onstop = async () => {
-          stream.getTracks().forEach((t) => t.stop());
-          const blob = new Blob(state.recordedChunks, { type: mr.mimeType || "audio/webm" });
-          await sendVoiceAudio(blob);
-        };
-        mr.start();
-        state.recSeconds = 0;
-        micBtn.classList.add("recording");
-        $("micLabel").textContent = "Stop 0s";
-        state.recTimer = setInterval(() => {
-          state.recSeconds += 1;
-          $("micLabel").textContent = `Stop ${state.recSeconds}s`;
-        }, 1000);
-      } catch (err) {
-        appendChatMessage("assistant", `<span style="color:var(--accent-amber)">Microphone permission denied: ${escapeHtml(err.message)}</span>`);
-      }
-    }
-
-    async function sendVoiceAudio(blob) {
-      const lang = $("langSelect").value;
-      const fid = state.activeFilingId;
-      const loadingCard = appendChatMessage("assistant", '<span class="spinner"></span> Transcribing via Saaras v4 → Sarvam 105B → Bulbul TTS…');
-      try {
-        const fd = new FormData();
-        fd.append("audio", blob, "query.webm");
-        fd.append("filing_id", fid);
-        fd.append("language_code", lang);
-        const res = await fetch("/api/voice-ask", { method: "POST", body: fd });
-        if (!res.ok) {
-          const errBody = await res.json().catch(() => ({}));
-          throw new Error(errBody.detail || `HTTP ${res.status}`);
-        }
-        const data = await res.json();
-        loadingCard.remove();
-        appendChatMessage("user", data.transcript, { isVoice: true, lang: data.detected_language || lang });
-        const qa = data.qa;
-        const brk = data.latency_breakdown_ms || {};
-        appendChatMessage("assistant", renderRichMarkdown(qa.answer, fid), {
-          grounding: qa.grounding,
-          latencyMs: brk.total_ms || qa.latency_ms,
-          model: `Saaras + ${qa.model} + Bulbul`,
-          citations: qa.citations,
-          abstained: qa.abstained,
-          audioBase64: data.audio_base64,
-          audioMimeType: data.audio_mime_type,
-        });
-        updateTelemetry({
-          sttMs: brk.stt_ms,
-          llmMs: brk.rag_llm_ms,
-          ttsMs: brk.tts_ms,
-          actionLabel: `Voice Round-Trip · ${Math.round(brk.total_ms || 0)} ms`,
-        });
-        if (qa.citations && qa.citations.length) {
-          loadInspectorPage(fid, qa.citations[0].page, true);
-        }
-      } catch (err) {
-        loadingCard.remove();
-        appendChatMessage("assistant", `<span style="color:var(--accent-red)">Voice error: ${escapeHtml(err.message)}</span>`);
-      }
-    }
-
-    async function generateAudioBrief() {
-      const fid = state.activeFilingId;
-      const lang = $("langSelect").value;
-      const out = $("briefOutput");
-      $("genBriefBtn").disabled = true;
-      out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Generating 60-second vernacular Earnings Brief via Sarvam 105B + Bulbul…</div>';
-      try {
-        const res = await fetch("/api/audio-brief", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filing_id: fid, language_code: lang }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const qa = data.brief;
-        out.innerHTML = "";
-
-        const card = document.createElement("div");
-        card.className = "msg-card";
-        const badges = [];
-        if (qa.grounding && qa.grounding.hallucination_free) {
-          badges.push(`<span class="badge ok">✓ Grounded (${qa.grounding.checked_count || 0} figs)</span>`);
-        }
-        badges.push(`<span class="badge info">LLM ${Math.round(qa.latency_ms)} ms</span>`);
-        if (data.tts_latency_ms) {
-          badges.push(`<span class="badge info">Bulbul ${Math.round(data.tts_latency_ms)} ms</span>`);
-        }
-
-        const citePills = (qa.citations || []).map((c) => `<button type="button" class="cite-pill" data-fid="${escapeHtml(fid)}" data-page="${c.page}">Page ${c.page}</button>`).join("");
-        card.innerHTML = `
-          <div class="msg-meta">
-            <span>Executive Audio Brief · ${escapeHtml(lang)}</span>
-            <div class="badge-row">${badges.join("")}</div>
-          </div>
-          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;padding:8px 10px;background:var(--bg-canvas);border:1px solid var(--border-subtle);border-radius:6px;">
-            <strong style="color:var(--text-primary);">Spoken Script:</strong> ${escapeHtml(data.spoken_text || qa.spoken_summary)}
-          </div>
-          <div class="msg-body">${renderRichMarkdown(qa.answer, fid)}</div>
-          ${citePills ? `<div class="citations-row">${citePills}</div>` : ""}
-        `;
-        if (data.audio_base64) {
-          card.insertBefore(createAudioStudio(data.audio_base64, data.audio_mime_type, `${fid}_${lang}_brief`), card.children[1]);
-        }
-        out.appendChild(card);
-        updateTelemetry({
-          llmMs: qa.latency_ms,
-          ttsMs: data.tts_latency_ms,
-          actionLabel: `Audio Brief (${lang}) · LLM ${Math.round(qa.latency_ms)} ms`,
-        });
-      } catch (err) {
-        out.innerHTML = `<div class="empty-state"><h3>Brief failed</h3><p>${escapeHtml(err.message)}</p></div>`;
-      } finally {
-        $("genBriefBtn").disabled = false;
-      }
-    }
-
-    async function runRedFlagsScan() {
-      const fid = state.activeFilingId;
-      const lang = $("langSelect").value;
-      const out = $("flagsOutput");
-      $("scanFlagsBtn").disabled = true;
-      out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Scanning filing for red flags, margin shifts &amp; guidance risks…</div>';
-      try {
-        const res = await fetch("/api/red-flags", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filing_id: fid, language_code: lang }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        out.innerHTML = "";
-
-        const summary = document.createElement("div");
-        summary.className = "msg-card";
-        summary.innerHTML = `
-          <div class="msg-meta">
-            <span>Analyst Watch-Out Summary</span>
-            <div class="badge-row">
-              ${data.grounding && data.grounding.hallucination_free ? '<span class="badge ok">✓ Grounded</span>' : '<span class="badge warn">Review Figures</span>'}
-              <span class="badge info">${Math.round(data.latency_ms)} ms</span>
-            </div>
-          </div>
-          <div class="msg-body">${renderRichMarkdown(data.spoken_summary, fid)}</div>
-        `;
-        out.appendChild(summary);
-
-        (data.flags || []).forEach((flag) => {
-          const sev = (flag.severity || "watch").toLowerCase();
-          const badgeCls = sev === "high" ? "danger" : (sev === "medium" ? "warn" : "info");
-          const card = document.createElement("div");
-          card.className = `flag-card ${sev}`;
-          card.innerHTML = `
-            <div class="flag-header">
-              <span class="flag-title">${escapeHtml(flag.title)}</span>
-              <span class="badge ${badgeCls}">${escapeHtml(sev.toUpperCase())}</span>
-            </div>
-            ${flag.metric ? `<div class="flag-metric">${escapeHtml(flag.metric)}</div>` : ""}
-            <div class="msg-body" style="font-size:13px;">${renderRichMarkdown(flag.detail, fid)}</div>
-            <div class="citations-row">
-              <button type="button" class="cite-pill" data-fid="${escapeHtml(fid)}" data-page="${flag.page}">Inspect Page ${flag.page} →</button>
-            </div>
-          `;
-          out.appendChild(card);
-        });
-
-        updateTelemetry({
-          llmMs: data.latency_ms,
-          actionLabel: `Red Flags · ${(data.flags || []).length} watch-outs · ${Math.round(data.latency_ms)} ms`,
-        });
-        if (data.flags && data.flags.length) {
-          loadInspectorPage(fid, data.flags[0].page, true);
-        }
-      } catch (err) {
-        out.innerHTML = `<div class="empty-state"><h3>Scan failed</h3><p>${escapeHtml(err.message)}</p></div>`;
-      } finally {
-        $("scanFlagsBtn").disabled = false;
-      }
-    }
-
-    function renderCompareCheckboxes() {
-      const box = $("compareCheckboxes");
-      box.innerHTML = "";
-      state.filings.forEach((f, idx) => {
-        const lbl = document.createElement("label");
-        lbl.className = "check-pill";
-        const checked = idx < 2 ? "checked" : "";
-        lbl.innerHTML = `<input type="checkbox" value="${escapeHtml(f.filing_id)}" ${checked} /> <span>${escapeHtml(f.company || f.title)}</span>`;
-        box.appendChild(lbl);
-      });
-    }
-
-    async function runCompare(e) {
-      if (e) e.preventDefault();
-      const selected = Array.from($("compareCheckboxes").querySelectorAll("input:checked")).map((i) => i.value);
-      const q = $("compareInput").value.trim();
-      const out = $("compareOutput");
-      if (selected.length < 2 || selected.length > 3) {
-        out.innerHTML = '<div class="empty-state"><h3>Select 2 or 3 filings</h3><p>Check 2 to 3 filings above to run a grounded side-by-side comparison.</p></div>';
-        return;
-      }
-      if (!q) return;
-      $("compareBtn").disabled = true;
-      out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Comparing filings side-by-side via Sarvam 105B…</div>';
-      try {
-        const res = await fetch("/api/compare", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filing_ids: selected, question: q, language_code: $("langSelect").value }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        out.innerHTML = "";
-
-        const card = document.createElement("div");
-        card.className = "msg-card";
-        const citePills = [];
-        const seen = new Set();
-        const answerText = String(data.answer || "");
-        const referenced = (data.citations || []).filter((c) => {
-          const company = String(c.company || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const re = new RegExp(String.fromCharCode(92) + '[' + company + ',\\s*Pages?\\s+' + c.page + '\\b', 'i');
-          const generic = new RegExp(String.fromCharCode(92) + '[Pages?' + String.fromCharCode(92) + 's+[' + String.fromCharCode(92) + 'd,' + String.fromCharCode(92) + 's&]*' + String.fromCharCode(92) + 'b' + c.page + String.fromCharCode(92) + 'b', 'i');
-          return re.test(answerText) || generic.test(answerText);
-        });
-        const pillSources = referenced.length ? referenced : (data.citations || []);
-        pillSources.forEach((c) => {
-          const key = `${c.filing_id}:${c.page}`;
-          if (seen.has(key)) return;
-          seen.add(key);
-          citePills.push(`<button type="button" class="cite-pill" data-fid="${escapeHtml(c.filing_id)}" data-page="${c.page}">${escapeHtml(c.company || c.filing_id)} · Page ${c.page} →</button>`);
-        });
-
-        card.innerHTML = `
-          <div class="msg-meta">
-            <span>Side-by-Side Comparison (${selected.length} filings)</span>
-            <div class="badge-row">
-              ${data.grounding && data.grounding.hallucination_free ? `<span class="badge ok">✓ Grounded (${data.grounding.checked_count || 0} figs)</span>` : '<span class="badge warn">Review Figures</span>'}
-              <span class="badge info">${Math.round(data.latency_ms)} ms</span>
-            </div>
-          </div>
-          <div class="msg-body">${renderRichMarkdown(data.answer, selected[0])}</div>
-          ${citePills.length ? `<div class="citations-row">${citePills.join("")}</div>` : ""}
-        `;
-        out.appendChild(card);
-        updateTelemetry({
-          llmMs: data.latency_ms,
-          actionLabel: `Compare (${selected.length} filings) · ${Math.round(data.latency_ms)} ms`,
-        });
-      } catch (err) {
-        out.innerHTML = `<div class="empty-state"><h3>Comparison failed</h3><p>${escapeHtml(err.message)}</p></div>`;
-      } finally {
-        $("compareBtn").disabled = false;
-      }
-    }
-
-    function setUploadModal(open) {
-      $("uploadModal").classList.toggle("open", open);
-      if (!open) {
-        state.selectedUploadFile = null;
-        $("pdfFileInput").value = "";
-        $("uploadFileName").textContent = "Supports NSE/BSE quarterly results, annual reports, investor decks (.pdf)";
-        $("uploadStatus").textContent = "";
-        $("submitUploadBtn").disabled = true;
-      }
-    }
-
-    function selectUploadFile(file) {
-      if (!file || !file.name.toLowerCase().endsWith(".pdf")) {
-        $("uploadStatus").textContent = "Please choose a valid .pdf file.";
-        return;
-      }
-      state.selectedUploadFile = file;
-      $("uploadFileName").textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
-      $("uploadStatus").textContent = "";
-      $("submitUploadBtn").disabled = false;
-    }
-
-    async function doUploadPdf() {
-      if (!state.selectedUploadFile) return;
-      $("submitUploadBtn").disabled = true;
-      $("uploadStatus").innerHTML = '<span class="spinner"></span> Uploading &amp; parsing via Sarvam Vision…';
-      try {
-        const fd = new FormData();
-        fd.append("file", state.selectedUploadFile);
-        const res = await fetch("/api/upload", { method: "POST", body: fd });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || `HTTP ${res.status}`);
-        }
-        const uploaded = await res.json();
-        await refreshFilings(uploaded.filing_id);
-        setUploadModal(false);
-        updateTelemetry({ parser: uploaded.parser, actionLabel: `Uploaded ${uploaded.filing_id} (${uploaded.num_pages} pages)` });
-      } catch (err) {
-        $("uploadStatus").textContent = `Upload failed: ${err.message}`;
-        $("submitUploadBtn").disabled = false;
-      }
-    }
-
-    async function refreshFilings(selectId = null) {
-      const res = await fetch("/api/filings");
-      const data = await res.json();
-      state.filings = data.filings || [];
-      const sel = $("filingSelect");
-      sel.innerHTML = "";
-      state.filings.forEach((f) => {
-        const opt = document.createElement("option");
-        opt.value = f.filing_id;
-        opt.textContent = `${f.company || f.title} (${f.period || "PDF"})`;
-        sel.appendChild(opt);
-      });
-      if (selectId && state.filings.some((f) => f.filing_id === selectId)) {
-        state.activeFilingId = selectId;
-      } else if (!state.filings.some((f) => f.filing_id === state.activeFilingId) && state.filings.length) {
-        state.activeFilingId = state.filings[0].filing_id;
-      }
-      sel.value = state.activeFilingId;
-      renderActiveFilingMeta();
-      renderCompareCheckboxes();
-      loadInspectorPage(state.activeFilingId, 1, false);
-    }
-
-    async function init() {
-      document.addEventListener("click", (e) => {
-        const btn = e.target.closest(".cite-pill, .inline-cite");
-        if (!btn) return;
-        const fid = btn.dataset.fid || state.activeFilingId;
-        const pg = parseInt(btn.dataset.page, 10) || 1;
-        loadInspectorPage(fid, pg, true);
-      });
-
-      document.querySelectorAll(".tab-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-          document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-          btn.classList.add("active");
-          $(`tab-${btn.dataset.tab}`).classList.add("active");
-        });
-      });
-
-      document.querySelectorAll(".seg-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          state.inspectorView = btn.dataset.view;
-          renderInspectorView();
-        });
-      });
-
-      $("prevPageBtn").addEventListener("click", () => {
-        if (state.inspectorPage > 1) loadInspectorPage(state.inspectorFilingId, state.inspectorPage - 1);
-      });
-      $("nextPageBtn").addEventListener("click", () => {
-        if (state.inspectorPage < state.inspectorNumPages) loadInspectorPage(state.inspectorFilingId, state.inspectorPage + 1);
-      });
-      $("zoomOutBtn").addEventListener("click", () => {
-        state.zoomPct = Math.max(60, state.zoomPct - 15);
-        renderInspectorView();
-      });
-      $("zoomInBtn").addEventListener("click", () => {
-        state.zoomPct = Math.min(200, state.zoomPct + 15);
-        renderInspectorView();
-      });
-      $("zoomFitBtn").addEventListener("click", () => {
-        state.zoomPct = 100;
-        renderInspectorView();
-      });
-
-      $("filingSelect").addEventListener("change", (e) => {
-        state.activeFilingId = e.target.value;
-        renderActiveFilingMeta();
-        loadInspectorPage(state.activeFilingId, 1, true);
-      });
-
-      $("askForm").addEventListener("submit", (e) => {
-        e.preventDefault();
-        submitQuestion($("questionInput").value);
-      });
-      $("micBtn").addEventListener("click", toggleMicRecording);
-      $("genBriefBtn").addEventListener("click", generateAudioBrief);
-      $("scanFlagsBtn").addEventListener("click", runRedFlagsScan);
-      $("compareForm").addEventListener("submit", runCompare);
-
-      document.querySelectorAll(".cmp-preset").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          $("compareInput").value = btn.dataset.q;
-          runCompare();
-        });
-      });
-
-      $("openUploadBtn").addEventListener("click", () => setUploadModal(true));
-      $("closeUploadBtn").addEventListener("click", () => setUploadModal(false));
-      $("cancelUploadBtn").addEventListener("click", () => setUploadModal(false));
-      $("dropzone").addEventListener("click", () => $("pdfFileInput").click());
-      $("pdfFileInput").addEventListener("change", (e) => selectUploadFile(e.target.files[0]));
-      $("dropzone").addEventListener("dragover", (e) => { e.preventDefault(); $("dropzone").classList.add("dragover"); });
-      $("dropzone").addEventListener("dragleave", () => $("dropzone").classList.remove("dragover"));
-      $("dropzone").addEventListener("drop", (e) => {
-        e.preventDefault();
-        $("dropzone").classList.remove("dragover");
-        selectUploadFile(e.dataTransfer.files[0]);
-      });
-      $("submitUploadBtn").addEventListener("click", doUploadPdf);
-
-      try {
-        const h = await (await fetch("/health")).json();
-        if (h.sarvam_api_configured) {
-          $("apiStatusDot").classList.add("live");
-          $("apiStatusText").textContent = "Sarvam Live";
-        } else {
-          $("apiStatusText").textContent = "Offline Mode";
-        }
-      } catch {
-        $("apiStatusText").textContent = "Offline";
-      }
-
-      await refreshFilings("wipro_q2_fy27");
-    }
-
-    init();
-  </script>
+  <script src="/static/vendor/three.min.js"></script>
+  <script src="/static/hero3d.js"></script>
+  <script src="/static/app.js"></script>
 </body>
 </html>

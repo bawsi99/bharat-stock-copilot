@@ -26,6 +26,11 @@ SUPPORTED_LANGUAGES: dict[str, dict[str, str]] = {
     "ta-IN": {"label": "Tamil", "speaker": "shubh_enhi_ads"},
     "te-IN": {"label": "Telugu", "speaker": "shubh_enhi_ads"},
     "kn-IN": {"label": "Kannada", "speaker": "shubh_enhi_ads"},
+    "bn-IN": {"label": "Bengali", "speaker": "shubh_enhi_ads"},
+    "mr-IN": {"label": "Marathi", "speaker": "shubh_enhi_ads"},
+    "gu-IN": {"label": "Gujarati", "speaker": "shubh_enhi_ads"},
+    "ml-IN": {"label": "Malayalam", "speaker": "shubh_enhi_ads"},
+    "pa-IN": {"label": "Punjabi", "speaker": "shubh_enhi_ads"},
 }
 
 

@@ -1,4 +1,4 @@
-"""FastAPI server for Bharat Stock Co-Pilot."""
+"""FastAPI server for Bhav."""
 
 from __future__ import annotations
 
@@ -12,9 +12,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend.ingest import (
@@ -30,10 +32,12 @@ from backend.rag import (
     display_company_name,
     scan_red_flags,
 )
+from backend.demo_cache import demo_cache
+from backend.rate_limit import client_ip, live_limiter
 from backend.sarvam_client import SUPPORTED_LANGUAGES, SarvamClient
 
 app = FastAPI(
-    title="Bharat Stock Co-Pilot",
+    title="Bhav",
     description="Vernacular Indian Equities & Concall AI powered by Sarvam Vision, Sarvam 105B, Saaras v4, and Bulbul.",
     version="0.2.0",
 )
@@ -47,7 +51,11 @@ app.add_middleware(
 
 _INDEX_CACHE: dict[str, FilingIndex] = {}
 _SARVAM_CLIENTS: dict[str, SarvamClient] = {}
-FRONTEND_INDEX = ROOT_DIR / "frontend" / "index.html"
+FRONTEND_DIR = ROOT_DIR / "frontend"
+FRONTEND_INDEX = FRONTEND_DIR / "index.html"
+
+if FRONTEND_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 PAGE_IMAGES_DIR = ROOT_DIR / "data" / "page_images"
 
 # Grounded Q2 FY27 headline KPI cards for instant terminal snapshot (every figure verified with exact page)
@@ -124,12 +132,30 @@ def _get_sarvam_client() -> SarvamClient:
     return _SARVAM_CLIENTS[key]
 
 
+BUNDLED_FILING_IDS = {"hdfc_bank_q2_fy27", "reliance_q2_fy27", "wipro_q2_fy27"}
+
+
+def _vision_on_load_allowed() -> bool:
+    """Allow paid Sarvam Vision parsing for bundled filings only when explicitly enabled."""
+    return os.getenv("ALLOW_VISION_ON_LOAD", "0").strip() == "1"
+
+
+def _has_bundled_vision_cache(filing_id: str) -> bool:
+    from backend.ingest import CACHE_DIR, VISION_CACHE_DIR
+
+    return (CACHE_DIR / f"{filing_id}_vision.json").exists() or (VISION_CACHE_DIR / f"vision_raw_{filing_id}.json").exists()
+
+
 async def _get_index(filing_id: str, use_vision: bool = True) -> FilingIndex:
     if filing_id in _INDEX_CACHE:
         return _INDEX_CACHE[filing_id]
     pdf_path = SAMPLE_FILINGS_DIR / f"{filing_id}.pdf"
     if not pdf_path.exists():
         raise HTTPException(status_code=404, detail=f"Filing '{filing_id}' not found.")
+    # Credit guard: if the pre-parsed Vision cache is missing on the host, fall back to the
+    # local PyMuPDF parser instead of silently paying for a fresh Sarvam Vision job.
+    if use_vision and not _vision_on_load_allowed() and not _has_bundled_vision_cache(filing_id):
+        use_vision = False
     parsed = await ingest_pdf(
         pdf_path,
         filing_id=filing_id,
@@ -144,6 +170,15 @@ async def _get_index(filing_id: str, use_vision: bool = True) -> FilingIndex:
 def _render_pdf_page_png(pdf_path: Path, page_num: int, out_png: Path) -> Path:
     PAGE_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
     if out_png.exists() and out_png.stat().st_size > 0:
+        return out_png
+    if shutil.which("pdftoppm") is None:
+        import pymupdf
+
+        doc = pymupdf.open(pdf_path)
+        try:
+            doc[page_num - 1].get_pixmap(dpi=150).save(out_png)
+        finally:
+            doc.close()
         return out_png
     out_prefix = out_png.with_suffix("")
     subprocess.run(
@@ -175,17 +210,29 @@ async def serve_ui() -> FileResponse:
     return FileResponse(FRONTEND_INDEX)
 
 
+_COMPANY_LABELS = {
+    "hdfc_bank_q2_fy27": "HDFC Bank",
+    "reliance_q2_fy27": "Reliance Industries",
+    "wipro_q2_fy27": "Wipro",
+}
+
+
 @app.get("/health")
 async def health() -> dict[str, Any]:
     client = _get_sarvam_client()
+    cached_ids = demo_cache.cached_filing_ids()
     return {
         "status": "ok",
+        "app": "bhav",
+        "cached_companies": [_COMPANY_LABELS.get(fid, fid.replace("_", " ").title()) for fid in cached_ids],
+        "cached_responses": demo_cache.size(),
+        "live_limits": live_limiter.snapshot(),
         "sarvam_api_configured": client.is_configured,
         "models": {
             "vision": "sarvam-vision (/doc-ai/v1/job/parse)",
             "llm": client.chat_model,
             "stt": client.stt_model,
-            "tts": client.tts_model,
+            "tts": "bulbul",
         },
         "languages": SUPPORTED_LANGUAGES,
         "filings_count": len(list_available_filings()),
@@ -241,6 +288,50 @@ async def get_filing_page_image(filing_id: str, page_num: int) -> FileResponse:
     return FileResponse(rendered, media_type="image/png")
 
 
+RATE_LIMIT_MESSAGE = (
+    "You've reached the live demo limit for new questions. "
+    "Try the instant sample queries (they always work), or come back later."
+)
+
+
+class LiveLimitExceeded(HTTPException):
+    def __init__(self, reason: str, retry_after: int) -> None:
+        super().__init__(status_code=429, detail=RATE_LIMIT_MESSAGE)
+        self.reason = reason
+        self.retry_after = retry_after
+
+
+@app.exception_handler(LiveLimitExceeded)
+async def _live_limit_handler(request: Request, exc: LiveLimitExceeded) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": RATE_LIMIT_MESSAGE,
+            "error": "rate_limited",
+            "reason": exc.reason,
+            "retry_after_seconds": exc.retry_after,
+            "cached_samples_available": True,
+        },
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
+def _reserve_live_call(request: Request, cost: int = 1) -> None:
+    """Consume live-call quota for this client, or raise HTTP 429."""
+    ip = client_ip(request.headers, request.client.host if request.client else None)
+    allowed, reason, retry_after = live_limiter.check_and_consume(ip, cost=cost)
+    if not allowed:
+        raise LiveLimitExceeded(reason, retry_after)
+
+
+def _is_live_response(payload: dict[str, Any]) -> bool:
+    """Only cache genuine live Sarvam answers, never offline-extractive fallbacks."""
+    model = payload.get("model")
+    if model is None and isinstance(payload.get("brief"), dict):
+        model = payload["brief"].get("model")
+    return bool(model) and model != "offline-extractive"
+
+
 async def _handle_pdf_upload(file: UploadFile, use_vision: bool = True) -> dict[str, Any]:
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
@@ -248,6 +339,11 @@ async def _handle_pdf_upload(file: UploadFile, use_vision: bool = True) -> dict[
     safe_stem = "".join(c if c.isalnum() or c in "_-" else "_" for c in Path(file.filename).stem).lower().strip("_-")
     if not safe_stem:
         safe_stem = f"filing_{int(time.time())}"
+    if safe_stem in BUNDLED_FILING_IDS:
+        raise HTTPException(
+            status_code=400,
+            detail="That filename is reserved for a bundled sample filing. Please rename your PDF and upload again.",
+        )
     dest = SAMPLE_FILINGS_DIR / f"{safe_stem}.pdf"
     with dest.open("wb") as out:
         shutil.copyfileobj(file.file, out)
@@ -274,64 +370,108 @@ async def _handle_pdf_upload(file: UploadFile, use_vision: bool = True) -> dict[
 
 @app.post("/api/upload")
 async def upload_filing(
+    request: Request,
     file: UploadFile = File(...),
     use_vision: bool = Form(default=True),
 ) -> dict[str, Any]:
+    if use_vision and _get_sarvam_client().is_configured:
+        _reserve_live_call(request)
     return await _handle_pdf_upload(file, use_vision=use_vision)
 
 
 @app.post("/api/ingest")
 async def upload_and_ingest(
+    request: Request,
     file: UploadFile = File(...),
     use_vision: bool = Form(default=True),
 ) -> dict[str, Any]:
+    if use_vision and _get_sarvam_client().is_configured:
+        _reserve_live_call(request)
     return await _handle_pdf_upload(file, use_vision=use_vision)
 
 
 @app.post("/api/ask")
-async def ask(req: AskRequest) -> dict[str, Any]:
+async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
+    hit = demo_cache.get("ask", req.filing_id, req.question, req.language_code)
+    if hit is not None:
+        return hit
     idx = await _get_index(req.filing_id)
-    res = await answer_question(
-        idx,
-        req.question,
-        language_code=req.language_code,
-        top_k=req.top_k,
-        client=_get_sarvam_client(),
-    )
-    return asdict(res)
+    client = _get_sarvam_client()
+    if client.is_configured:
+        _reserve_live_call(request)
+    try:
+        res = await answer_question(
+            idx,
+            req.question,
+            language_code=req.language_code,
+            top_k=req.top_k,
+            client=client,
+        )
+    except Exception:
+        if not client.is_configured:
+            raise
+        # Sarvam unavailable / rate-limited upstream: degrade to the grounded offline answer.
+        res = await answer_question(
+            idx, req.question, language_code=req.language_code, top_k=req.top_k, client=SarvamClient(api_key="")
+        )
+    payload = asdict(res)
+    if _is_live_response(payload):
+        demo_cache.put("ask", req.filing_id, req.question, req.language_code, payload)
+    return payload
 
 
 @app.post("/api/compare")
-async def compare(req: CompareRequest) -> dict[str, Any]:
+async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
     unique_ids = list(dict.fromkeys(req.filing_ids))
     if len(unique_ids) < 2:
         raise HTTPException(status_code=400, detail="Please select at least 2 distinct filings to compare.")
+    hit = demo_cache.get("compare", unique_ids, req.question, req.language_code)
+    if hit is not None:
+        return hit
     indices: dict[str, FilingIndex] = {}
     for fid in unique_ids:
         indices[fid] = await _get_index(fid)
-    res = await compare_filings(
-        indices,
-        unique_ids,
-        req.question,
-        language_code=req.language_code,
-        client=_get_sarvam_client(),
-    )
-    return asdict(res)
+    client = _get_sarvam_client()
+    if client.is_configured:
+        _reserve_live_call(request)
+    try:
+        res = await compare_filings(indices, unique_ids, req.question, language_code=req.language_code, client=client)
+    except Exception:
+        if not client.is_configured:
+            raise
+        res = await compare_filings(
+            indices, unique_ids, req.question, language_code=req.language_code, client=SarvamClient(api_key="")
+        )
+    payload = asdict(res)
+    if _is_live_response(payload):
+        demo_cache.put("compare", unique_ids, req.question, req.language_code, payload)
+    return payload
 
 
 @app.post("/api/red-flags")
-async def red_flags(req: RedFlagsRequest) -> dict[str, Any]:
+async def red_flags(req: RedFlagsRequest, request: Request) -> dict[str, Any]:
+    hit = demo_cache.get("red-flags", req.filing_id, "", req.language_code)
+    if hit is not None:
+        return hit
     idx = await _get_index(req.filing_id)
-    res = await scan_red_flags(
-        idx,
-        language_code=req.language_code,
-        client=_get_sarvam_client(),
-    )
-    return asdict(res)
+    client = _get_sarvam_client()
+    if client.is_configured:
+        _reserve_live_call(request)
+    try:
+        res = await scan_red_flags(idx, language_code=req.language_code, client=client)
+    except Exception:
+        if not client.is_configured:
+            raise
+        res = await scan_red_flags(idx, language_code=req.language_code, client=SarvamClient(api_key=""))
+    payload = asdict(res)
+    if _is_live_response(payload):
+        demo_cache.put("red-flags", req.filing_id, "", req.language_code, payload)
+    return payload
 
 
 @app.post("/api/voice-ask")
 async def voice_ask(
+    request: Request,
     audio: UploadFile = File(...),
     filing_id: str = Form(...),
     language_code: str = Form(default="hi-IN"),
@@ -345,6 +485,26 @@ async def voice_ask(
         )
 
     audio_bytes = await audio.read()
+    _reserve_live_call(request)
+    try:
+        return await _voice_ask_live(client, audio, audio_bytes, filing_id, language_code, t0)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Live voice is temporarily unavailable. Try the instant sample queries instead.",
+        ) from exc
+
+
+async def _voice_ask_live(
+    client: SarvamClient,
+    audio: UploadFile,
+    audio_bytes: bytes,
+    filing_id: str,
+    language_code: str,
+    t0: float,
+) -> dict[str, Any]:
     stt = await client.speech_to_text(
         audio_bytes,
         filename=audio.filename or "query.wav",
@@ -421,9 +581,27 @@ def _brief_speech_text(answer: str) -> str:
 
 
 @app.post("/api/audio-brief")
-async def audio_brief(req: AudioBriefRequest) -> dict[str, Any]:
+async def audio_brief(req: AudioBriefRequest, request: Request) -> dict[str, Any]:
     """Generate a 60-second vernacular Earnings Audio Brief (highlights + red flags)."""
+    hit = demo_cache.get("audio-brief", req.filing_id, "", req.language_code)
+    if hit is not None:
+        return hit
     idx = await _get_index(req.filing_id)
+    if _get_sarvam_client().is_configured:
+        _reserve_live_call(request)
+    try:
+        payload = await _audio_brief_live(req, idx)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Live audio brief is temporarily unavailable. Try the instant sample queries instead.",
+        ) from exc
+    if _is_live_response(payload):
+        demo_cache.put("audio-brief", req.filing_id, "", req.language_code, payload)
+    return payload
+
+
+async def _audio_brief_live(req: AudioBriefRequest, idx: FilingIndex) -> dict[str, Any]:
     prompt = (
         "Give an investor earnings brief of about 110-130 words (about 60 seconds when read aloud) covering: "
         "(1) headline revenue, profit, and margin with YoY changes, "
