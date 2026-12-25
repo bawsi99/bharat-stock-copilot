@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bharat Stock Co-Pilot — Application Controller
+   Bhav — Application Controller
    Seamless 3D Homepage <-> Institutional Research Workspace
    ========================================================================== */
 (function () {
@@ -281,7 +281,7 @@
       '<button type="button" class="speed-btn active" data-rate="1">1.0x</button>' +
       '<button type="button" class="speed-btn" data-rate="1.25">1.25x</button>' +
       '<button type="button" class="speed-btn" data-rate="1.5">1.5x</button></div>' +
-      '<a class="dl-btn" href="' + srcUrl + '" download="' + escapeHtml(filenameStem || "bharat_copilot_brief") + '.wav">↓ Export .wav</a>' +
+      '<a class="dl-btn" href="' + srcUrl + '" download="' + escapeHtml(filenameStem || "bhav_brief") + '.wav">↓ Export .wav</a>' +
       "</div>";
 
     const playBtn = wrap.querySelector(".play-btn");

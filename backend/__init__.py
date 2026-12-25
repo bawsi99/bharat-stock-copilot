@@ -1,1 +1,1 @@
-"""Bharat Stock Co-Pilot backend package."""
+"""Bhav backend package."""

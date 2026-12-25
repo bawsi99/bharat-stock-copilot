@@ -1,4 +1,4 @@
-"""FastAPI server for Bharat Stock Co-Pilot."""
+"""FastAPI server for Bhav."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from backend.rag import (
 from backend.sarvam_client import SUPPORTED_LANGUAGES, SarvamClient
 
 app = FastAPI(
-    title="Bharat Stock Co-Pilot",
+    title="Bhav",
     description="Vernacular Indian Equities & Concall AI powered by Sarvam Vision, Sarvam 105B, Saaras v4, and Bulbul.",
     version="0.2.0",
 )

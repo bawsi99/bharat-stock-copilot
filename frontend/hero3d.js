@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bharat Stock Co-Pilot — Interactive 3D Financial Sculpture (Three.js WebGL)
+   Bhav — Interactive 3D Financial Sculpture (Three.js WebGL)
    3 Beveled Brushed-Titanium & Frosted-Glass Filing Monoliths + Orbiting
    Champagne-Gold 3D Acoustic Waveform Ring + Studio Lighting + Canvas2D Fallback
    ========================================================================== */

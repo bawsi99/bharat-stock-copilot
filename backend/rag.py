@@ -300,7 +300,7 @@ def _build_grounding_messages(
 
     scope_note = f"These excerpts are ONLY from {company_name}'s filing. " if company_name else ""
     system_prompt = (
-        "You are Bharat Stock Co-Pilot, a precise Indian equities analyst.\n"
+        "You are Bhav, a precise Indian equities analyst.\n"
         f"{scope_note}\n"
         "STRICT RULES:\n"
         "1. Answer ONLY using facts and numbers explicitly present in the provided filing excerpts.\n"
@@ -583,7 +583,7 @@ async def compare_filings(
 
     if sarvam.is_configured:
         system_prompt = (
-            "You are Bharat Stock Co-Pilot, a precise Indian equities analyst comparing multiple Indian corporate filings.\n"
+            "You are Bhav, a precise Indian equities analyst comparing multiple Indian corporate filings.\n"
             "STRICT RULES:\n"
             "1. Compare ONLY using facts and numbers explicitly present in the provided excerpts.\n"
             "2. NEVER invent, estimate, calculate derived ratios/differences/percentages, convert currencies, or extrapolate any figure not explicitly printed in the excerpts.\n"
@@ -727,7 +727,7 @@ async def scan_red_flags(
 
     if sarvam.is_configured:
         system_prompt = (
-            f"You are Bharat Stock Co-Pilot, a sharp institutional equity analyst scanning {company}'s filing for investor watch-outs.\n"
+            f"You are Bhav, a sharp institutional equity analyst scanning {company}'s filing for investor watch-outs.\n"
             "STRICT RULES:\n"
             "1. Extract 4 to 5 concrete, number-backed watch-outs, red flags, margin/growth decelerations, debt/asset-quality points, or guidance shifts.\n"
             "2. EVERY number and fact MUST come directly from the provided excerpts. NEVER invent or estimate figures.\n"

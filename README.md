@@ -1,4 +1,4 @@
-# Bharat Stock Co-Pilot
+# Bhav
 
 > **Vernacular Indian Equities & Concall AI Terminal** — built autonomously with Grok Bot for the **Sarvam Year-End Hackathon (Dec 25–30, 2026)**.
 
@@ -14,7 +14,7 @@ Ask hard numeric questions about NSE/BSE earnings releases and investor presenta
 - **Drag-and-Drop PDF Upload:** Upload any NSE/BSE quarterly release or concall PDF (`POST /api/upload`), parsed via Sarvam Vision (with PyMuPDF fallback) and immediately queryable.
 
 ## Sarvam AI Stack (4 Flagship Products Integrated)
-| Layer | Sarvam Product | API Endpoint | Role in Bharat Stock Co-Pilot |
+| Layer | Sarvam Product | API Endpoint | Role in Bhav |
 | --- | --- | --- | --- |
 | Document Parsing | **Sarvam Vision** (Document AI) | `POST /doc-ai/v1/job/parse` | Parses dense Indian quarterly PDFs, infographics & financial tables into page-indexed Markdown chunks (cached on disk) |
 | Grounded Reasoning | **Sarvam 105B** | `POST /v2/chat/completions` | Strict citation-enforcing RAG Q&A, Red-Flag Scanner, Cross-Company Comparison, and 60s brief generation (`reasoning_effort="none"`, `temperature=0.0`) |

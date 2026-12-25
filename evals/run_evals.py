@@ -597,7 +597,7 @@ async def _run_selected_suites(mode: str, suite: str) -> dict[str, Any]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run Bharat Stock Co-Pilot 5-suite financial & voice evals.")
+    parser = argparse.ArgumentParser(description="Run Bhav 5-suite financial & voice evals.")
     parser.add_argument("--mode", choices=["dry-run", "live"], default="dry-run")
     parser.add_argument(
         "--suite",

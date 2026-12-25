@@ -85,7 +85,8 @@ def test_numeric_citation_grounding_and_abstention_helpers() -> None:
 def test_ui_health_and_filings_endpoints() -> None:
     ui = client.get("/")
     assert ui.status_code == 200
-    assert "Bharat Stock Co-Pilot" in ui.text
+    assert "Bhav" in ui.text
+    assert "Bharat Stock" not in ui.text
     assert "Cited Page Inspector" in ui.text
 
     health = client.get("/health")
