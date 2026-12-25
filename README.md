@@ -26,7 +26,8 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 1. **Pick a filing (or drop in any PDF):** Choose any of the 5 bundled Q2 FY27 Nifty 50 filings (**Reliance Industries**, **HDFC Bank**, **ICICI Bank**, **Bharti Airtel**, **Wipro**) or upload your own corporate PDF.
 2. **Run a pre-buy check or ask in your language:** Switch to any of **10 Indian languages + English**, ask by text or voice (mic for **Saaras**, or **Dictate a question** to review before asking), or open the **Audit** tab for a fast **Pre-Buy Check** (**Sarvam Prism**) and a full **Deep Research Memo** (**Sarvam Cowork**).
-3. **Verify every number & listen in your language:** Click any inline `[Page N]` citation to inspect the exact rendered PDF page side by side with **Sarvam Vision** tables, then generate or **Dub** a 60-second spoken brief (**Bulbul** + **Content Studio**).
+3. **Talk to the live earnings analyst:** In the workspace, use **Talk to Bhav — Live Earnings Voice Analyst** (**Sarvam Voice Agents**) to have a spoken conversation grounded in the 5 Q2 FY27 filings, in Indian languages with mid-call switching (3-minute call cap).
+4. **Verify every number & listen in your language:** Click any inline `[Page N]` citation to inspect the exact rendered PDF page side by side with **Sarvam Vision** tables, then generate or **Dub** a 60-second spoken brief (**Bulbul** + **Content Studio**).
 
 ## Screenshots
 
@@ -52,7 +53,7 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 - **Upload any filing.** Drop in a new PDF and query it immediately.
 - **Zero-credit public demo.** Frequently requested samples are served from a curated response cache, with per-IP and global rate limits on live Sarvam calls.
 
-## Sarvam AI Products Used (10 Integrated)
+## Sarvam AI Products Used (11 Integrated)
 
 Each product does a job a retail investor actually has. None of them is a hidden API checkbox.
 
@@ -68,6 +69,7 @@ Each product does a job a retail investor actually has. None of them is a hidden
 | 8 | **Sarvam Prism** | A fast pre-buy check: tone, risk level, caution, and source pages | Before reading every red flag, Prism scores whether the filing reads bullish, how severe the risk looks, and whether the footnotes deserve a pause. |
 | 9 | **Content Studio** | The earnings brief dubbed into another Indian language, with subtitles | One grounded brief can be heard in a second language without rewriting it, which is the point of a vernacular research desk. |
 | 10 | **Sarvam Cowork (Managed Agents)** | A structured **Deep Research Memo** (thesis, financial highlights, bull/bear risks, and next-quarter watchpoints) | A pre-buy decision needs more than a single Q&A — Cowork synthesizes multi-angle filing research with inline `[Page N]` citations into one investor-ready memo. |
+| 11 | **Sarvam Voice Agents (Samvaad)** | A live spoken conversation with the **Bhav Earnings Analyst** via **Talk to Bhav** in the workspace | Some investors would rather talk than type. The embedded Sarvam voice agent holds a real-time call grounded in a knowledge base of the 5 Q2 FY27 Nifty 50 filings, supports Indian languages with mid-call switching, and caps each call at 3 minutes. Its API key stays on the server behind a rate-limited proxy (`/api/sarvam/`). |
 
 ## 10 Indian Languages (+ English — 11 Total)
 
@@ -114,6 +116,8 @@ flowchart LR
     MAY --> UI
     PRISM --> UI
     COWORK --> UI
+    KB["Voice Agent knowledge base<br/>5 Q2 FY27 filings"] --> VA["Sarvam Voice Agents<br/>Bhav Earnings Analyst live call"]
+    VA --> UI
     DUB --> UI
 ```
 

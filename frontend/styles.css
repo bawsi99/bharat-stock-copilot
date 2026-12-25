@@ -3149,3 +3149,110 @@ body.view-workspace {
     gap: 2px;
   }
 }
+
+
+/* ---- Sarvam Voice Agents (Samvaad): Talk to Bhav live earnings voice analyst ---- */
+.voice-agent-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-hairline);
+  background:
+    linear-gradient(90deg, rgba(216, 179, 106, 0.07), rgba(216, 179, 106, 0) 55%),
+    var(--bg-carbon);
+  flex-shrink: 0;
+}
+.voice-agent-bar[hidden] { display: none; }
+.voice-agent-copy { min-width: 0; }
+.voice-agent-kicker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin-bottom: 4px;
+}
+.voice-agent-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone-positive);
+  box-shadow: 0 0 0 3px rgba(127, 166, 138, 0.18);
+}
+.voice-agent-title {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 21px;
+  line-height: 1.15;
+  color: var(--text-alabaster);
+  margin: 0 0 4px;
+}
+.voice-agent-title em { color: var(--gold-bright); font-style: italic; }
+.voice-agent-desc {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-stone);
+  margin: 0 0 8px;
+  max-width: 760px;
+}
+.voice-agent-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.voice-agent-meta span {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text-stone);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--r-pill, 9999px);
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.voice-agent-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+/* The widget positions its button with position:fixed. A transform on the host
+   makes the host the containing block, so the real Sarvam call button sits
+   inside this stage instead of floating over the workspace. */
+.voice-agent-mount {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+}
+.voice-agent-mount sarvam-widget {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform: translateZ(0);
+}
+.voice-agent-hint {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-ash);
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .voice-agent-bar {
+    padding: 12px 14px;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .voice-agent-title { font-size: 18px; }
+  .voice-agent-desc { font-size: 12px; }
+  .voice-agent-mount { width: 84px; height: 84px; }
+  .voice-agent-hint { display: none; }
+}

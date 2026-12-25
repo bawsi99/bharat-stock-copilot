@@ -1546,6 +1546,95 @@
     }
   }
 
+
+  // ---- Sarvam Voice Agents (Samvaad): "Talk to Bhav" live earnings voice analyst ----
+  // The official <sarvam-widget> renders a floating call button. We mount the real
+  // element but route its session request through our same-origin proxy
+  // (base-url=/api/sarvam/), which injects the API key server-side. The widget only
+  // needs a non-empty api-key attribute to render, so it gets a placeholder.
+  // @sarvam/voice-agents-embed@1.0.0 reads a base-url attribute but never forwards
+  // it to its SDK, so the widget always requests its signed call URL straight from
+  // https://apps.sarvam.ai/api/app-runtime/... with the api-key attribute as
+  // X-API-Key. To keep the real key server-side, route exactly that signed-URL
+  // request (same org / workspace / app) through our same-origin proxy instead.
+  function installVoiceAgentProxyBridge(cfg) {
+    if (window.__bhavVoiceBridge) return;
+    window.__bhavVoiceBridge = true;
+    const upstream = "https://apps.sarvam.ai/api/app-runtime/";
+    const signedUrlPath = `orgs/${cfg.org_id}/workspaces/${cfg.workspace_id}/apps/${cfg.app_id}/url`;
+    const endpoint = cfg.session_endpoint || "/api/sarvam/";
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      try {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input && input.url;
+        if (typeof url === "string" && url.startsWith(upstream + signedUrlPath)) {
+          const rest = url.slice(upstream.length);
+          const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
+          headers.delete("X-API-Key"); // placeholder only; the proxy injects the real key
+          const method = (init && init.method) || (input instanceof Request ? input.method : "GET");
+          return nativeFetch(endpoint + rest, { method, headers, credentials: "same-origin" });
+        }
+      } catch (err) {
+        console.warn("Voice agent proxy bridge skipped:", err);
+      }
+      return nativeFetch(input, init);
+    };
+  }
+
+  function voiceAgentUserId() {
+    try {
+      let id = localStorage.getItem("bhav_voice_user");
+      if (!id) {
+        id = "bhav-web-" + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem("bhav_voice_user", id);
+      }
+      return id;
+    } catch {
+      return "bhav-web-guest";
+    }
+  }
+
+  async function initVoiceAgent() {
+    const bar = $("voiceAgentBar");
+    const mount = $("voiceAgentMount");
+    if (!bar || !mount) return;
+    let cfg;
+    try {
+      const res = await fetch("/api/voice-agent/config", { cache: "no-store" });
+      if (!res.ok) return;
+      cfg = await res.json();
+    } catch {
+      return;
+    }
+    if (!cfg || !cfg.enabled || !cfg.app_id || !cfg.org_id || !cfg.workspace_id) return;
+    try {
+      await Promise.race([
+        customElements.whenDefined("sarvam-widget"),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("embed timeout")), 8000)),
+      ]);
+    } catch {
+      return; // CDN unavailable: keep the workspace uncluttered.
+    }
+    const endpoint = cfg.session_endpoint || "/api/sarvam/";
+    installVoiceAgentProxyBridge(cfg);
+    const widget = document.createElement("sarvam-widget");
+    widget.setAttribute("base-url", endpoint);
+    widget.setAttribute("session-endpoint", endpoint);
+    widget.setAttribute("api-key", "server-side-proxy");
+    widget.setAttribute("app-id", cfg.app_id);
+    widget.setAttribute("org-id", cfg.org_id);
+    widget.setAttribute("workspace-id", cfg.workspace_id);
+    widget.setAttribute("user-id", voiceAgentUserId());
+    widget.setAttribute("button-text", "Talk to Bhav");
+    widget.setAttribute("interaction-type", "call");
+    widget.setAttribute("button-color", "#d8b36a");
+    widget.setAttribute("button-hover-color", "#e7cb8f");
+    widget.setAttribute("text-color", "#060608");
+    widget.setAttribute("position", "bottom-right");
+    mount.replaceChildren(widget);
+    bar.hidden = false;
+  }
+
   async function init() {
     $("navOpenTerminalBtn").addEventListener("click", () => switchView("workspace"));
     $("heroEnterTerminalBtn").addEventListener("click", () => switchView("workspace"));
@@ -1666,6 +1755,7 @@
     }
 
     await refreshFilings("wipro_q2_fy27");
+    initVoiceAgent();
   }
 
   if (document.readyState === "loading") {

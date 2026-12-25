@@ -127,3 +127,38 @@ class LiveCallLimiter:
 
 
 live_limiter = LiveCallLimiter()
+
+
+class VoiceAgentLimiter(LiveCallLimiter):
+    """Separate quota for Sarvam Voice Agents (Samvaad) session requests.
+
+    Each proxied signed-URL request can start a live voice call that spends
+    Voice Agent credits, so it gets its own strict per-IP hourly and global
+    daily caps, independent of the text/voice Q&A limiter.
+    """
+
+    @property
+    def ip_hourly_limit(self) -> int:
+        return _env_int("VOICE_AGENT_IP_HOURLY_LIMIT", 5)
+
+    @property
+    def ip_daily_limit(self) -> int:
+        # No separate per-IP daily cap requested; the hourly window governs per IP.
+        return 10**9
+
+    @property
+    def global_daily_limit(self) -> int:
+        return _env_int("VOICE_AGENT_GLOBAL_DAILY_LIMIT", 25)
+
+    def snapshot(self) -> dict[str, Any]:
+        day = datetime.now(IST).strftime("%Y-%m-%d")
+        with self._lock:
+            used = self._global_day.get(day, 0)
+        return {
+            "global_daily_limit": self.global_daily_limit,
+            "global_daily_used": used,
+            "ip_hourly_limit": self.ip_hourly_limit,
+        }
+
+
+voice_agent_limiter = VoiceAgentLimiter()

@@ -38,7 +38,7 @@ from backend.rag import (
     scan_red_flags,
 )
 from backend.demo_cache import demo_cache
-from backend.rate_limit import client_ip, live_limiter
+from backend.rate_limit import client_ip, live_limiter, voice_agent_limiter
 from backend.sarvam_client import DUBBING_LANGUAGE_NAMES, SUPPORTED_LANGUAGES, SarvamClient
 
 app = FastAPI(
@@ -505,6 +505,137 @@ def _render_pdf_page_png(pdf_path: Path, page_num: int, out_png: Path) -> Path:
     return out_png
 
 
+# ---------------------------------------------------------------------------
+# Sarvam Voice Agents (Samvaad) — 11th Sarvam product.
+# The browser widget (@sarvam/voice-agents-embed) fetches a signed call URL from
+#   GET {base-url}orgs/{org}/workspaces/{ws}/apps/{app}/url?interaction_type=call
+# with an X-API-Key header. We point its base-url at this same-origin proxy so the
+# real key is injected strictly server-side and never reaches the browser.
+# ---------------------------------------------------------------------------
+VOICE_AGENT_UPSTREAM = "https://apps.sarvam.ai/api/app-runtime/"
+VOICE_AGENT_DEFAULTS = {
+    "app_id": "Bhav-Earnin-7cac12e4-7a5d",
+    "org_id": "01a2a70e-5910-77ff-b04e-187d15376185",
+    "workspace_id": "01a2a70e-5915-747b-98e8-12dacb2184e0",
+}
+_VOICE_AGENT_PATH_RE = re.compile(r"^[A-Za-z0-9._\-/]*$")
+_VOICE_AGENT_ID_RE = re.compile(r"^[A-Za-z0-9._\-]+$")
+
+
+def _voice_agent_key() -> str:
+    return (os.getenv("SARVAM_VOICE_AGENT_API_KEY") or "").strip()
+
+
+def _voice_agent_ids() -> dict[str, str]:
+    return {
+        "app_id": (os.getenv("SARVAM_VOICE_AGENT_APP_ID") or VOICE_AGENT_DEFAULTS["app_id"]).strip(),
+        "org_id": (os.getenv("SARVAM_VOICE_AGENT_ORG_ID") or VOICE_AGENT_DEFAULTS["org_id"]).strip(),
+        "workspace_id": (os.getenv("SARVAM_VOICE_AGENT_WORKSPACE_ID") or VOICE_AGENT_DEFAULTS["workspace_id"]).strip(),
+    }
+
+
+def _voice_agent_enabled() -> bool:
+    ids = _voice_agent_ids()
+    return bool(_voice_agent_key()) and all(_VOICE_AGENT_ID_RE.match(v or "") for v in ids.values())
+
+
+@app.get("/api/voice-agent/config")
+async def voice_agent_config() -> JSONResponse:
+    """Public, non-secret widget config for the Talk to Bhav voice analyst."""
+    ids = _voice_agent_ids()
+    return JSONResponse(
+        content={
+            "enabled": _voice_agent_enabled(),
+            **ids,
+            "session_endpoint": "/api/sarvam/",
+            "agent_name": "Bhav Earnings Analyst",
+            "knowledge_base": "5 Q2 FY27 Nifty 50 PDFs",
+            "languages_count": 11,
+            "max_call_minutes": 3,
+            "limits": voice_agent_limiter.snapshot(),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _voice_agent_path_allowed(path: str) -> bool:
+    """Only let the widget reach this agent's own signed-URL endpoint (no open proxy)."""
+    if not _VOICE_AGENT_PATH_RE.match(path) or ".." in path:
+        return False
+    ids = _voice_agent_ids()
+    expected = f"orgs/{ids['org_id']}/workspaces/{ids['workspace_id']}/apps/{ids['app_id']}/url"
+    return path.strip("/") == expected
+
+
+@app.api_route("/api/sarvam/{path:path}", methods=["GET", "POST", "OPTIONS"])
+async def sarvam_voice_agent_proxy(path: str, request: Request) -> Response:
+    origin_headers = {
+        "Access-Control-Allow-Origin": request.headers.get("origin", "*"),
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, X-API-Key, Authorization",
+        "Vary": "Origin",
+    }
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers=origin_headers)
+    if not _voice_agent_key():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Sarvam Voice Agents is not configured on this server.", "error": "voice_agent_unconfigured"},
+            headers=origin_headers,
+        )
+    if not _voice_agent_path_allowed(path):
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Unknown Sarvam Voice Agents route.", "error": "not_found"},
+            headers=origin_headers,
+        )
+    ip = client_ip(request.headers, request.client.host if request.client else None)
+    allowed, reason, retry_after = voice_agent_limiter.check_and_consume(ip)
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": (
+                    "The live voice analyst has reached its demo call limit for now. "
+                    "You can still ask Bhav by voice with the microphone in the composer."
+                ),
+                "error": "rate_limited",
+                "reason": reason,
+                "retry_after_seconds": retry_after,
+            },
+            headers={**origin_headers, "Retry-After": str(retry_after)},
+        )
+
+    upstream = VOICE_AGENT_UPSTREAM + path.strip("/")
+    if request.url.query:
+        upstream += "?" + request.url.query
+    body = await request.body()
+    headers = {"X-API-Key": _voice_agent_key(), "Accept": request.headers.get("accept", "application/json")}
+    if request.headers.get("content-type"):
+        headers["Content-Type"] = request.headers["content-type"]
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as http:
+            resp = await http.request(request.method, upstream, content=body or None, headers=headers)
+    except Exception:
+        return JSONResponse(
+            status_code=502,
+            content={"detail": "Sarvam Voice Agents is temporarily unreachable.", "error": "upstream_unavailable"},
+            headers=origin_headers,
+        )
+    content = resp.content
+    # Never relay the server-side key, even if an upstream error echoed it.
+    key = _voice_agent_key().encode()
+    if key and key in content:
+        content = content.replace(key, b"[redacted]")
+    return Response(
+        content=content,
+        status_code=resp.status_code,
+        media_type=resp.headers.get("content-type", "application/json"),
+        headers={**origin_headers, "Cache-Control": "no-store"},
+    )
+
+
+
 @app.get("/")
 async def serve_ui() -> FileResponse:
     if not FRONTEND_INDEX.exists():
@@ -541,7 +672,23 @@ async def health() -> dict[str, Any]:
             "prism": client.prism_model,
             "dubbing": "content-studio (/dubbing/jobs)",
             "cowork": "sarvam-cowork (/v2/agents, /v1/responses)",
+            "voice_agents": "sarvam-voice-agents / samvaad (/api/sarvam/ -> apps.sarvam.ai/api/app-runtime)",
         },
+        "sarvam_products": [
+            "Sarvam Vision",
+            "Sarvam 105B",
+            "Saaras",
+            "Dictate",
+            "Bulbul",
+            "Mayura / Sarvam Translate",
+            "Token Factory Embeddings",
+            "Sarvam Prism",
+            "Content Studio",
+            "Sarvam Cowork (Managed Agents)",
+            "Sarvam Voice Agents (Samvaad)",
+        ],
+        "sarvam_products_count": 11,
+        "voice_agent_configured": _voice_agent_enabled(),
         "languages": SUPPORTED_LANGUAGES,
         "filings_count": len(list_available_filings()),
     }

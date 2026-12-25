@@ -92,7 +92,7 @@
       <div class="section-header">
         <div>
           <div class="section-kicker">02 · Sovereign Financial Stack</div>
-          <h2 class="section-title">Nine Sarvam AI Products, One Research Desk</h2>
+          <h2 class="section-title">Eleven Sarvam AI Products, One Research Desk</h2>
         </div>
         <p class="section-note">
           Built natively on Sarvam's document intelligence, vernacular reasoning, and Indian speech pipeline with deterministic numeric grounding.
@@ -153,6 +153,18 @@
           <p class="stack-role">Voice-cloned multi-language dubbing and SRT subtitles for executive earnings briefs across Indian languages.</p>
           <div class="stack-spec">Dubbed Brief Audio · Synced Subtitles</div>
         </div>
+        <div class="stack-cell">
+          <div class="stack-num">10 / MANAGED AGENTS</div>
+          <div class="stack-name">Sarvam Cowork</div>
+          <p class="stack-role">Builds a multi-angle Deep Research Memo — thesis, financial highlights, bull/bear risks, and next-quarter watchpoints — with inline page citations.</p>
+          <div class="stack-spec">Deep Research Memo · Cited Pages</div>
+        </div>
+        <div class="stack-cell">
+          <div class="stack-num">11 / VOICE AGENTS</div>
+          <div class="stack-name">Sarvam Voice Agents</div>
+          <p class="stack-role">A live spoken earnings analyst (Samvaad) grounded in the 5 Q2 FY27 Nifty 50 filings, answering in Indian languages with mid-call language switching.</p>
+          <div class="stack-spec">Live Call · Knowledge Base Grounded · 3-min Cap</div>
+        </div>
       </div>
     </section>
 
@@ -198,6 +210,21 @@
     </header>
 
     <section id="kpiLedger" class="kpi-ledger" aria-label="Headline Filing KPIs"></section>
+
+    <!-- Sarvam Voice Agents (Samvaad): live earnings voice analyst. The real
+         <sarvam-widget> is mounted into #voiceAgentMount from /api/voice-agent/config. -->
+    <section id="voiceAgentBar" class="voice-agent-bar" aria-label="Talk to Bhav live earnings voice analyst" hidden>
+      <div class="voice-agent-copy">
+        <div class="voice-agent-kicker"><span class="voice-agent-dot" aria-hidden="true"></span>Live Voice · Sarvam Voice Agents</div>
+        <h2 class="voice-agent-title">Talk to Bhav — <em>Live Earnings Voice Analyst</em></h2>
+        <p class="voice-agent-desc">Have a spoken conversation with the Bhav Earnings Analyst, grounded in the 5 Q2 FY27 Nifty 50 filings (Reliance, HDFC Bank, ICICI Bank, Bharti Airtel, Wipro). Ask follow-ups naturally in 11 Indian languages + English — it switches language mid-call.</p>
+        <div class="voice-agent-meta"><span>Knowledge base · 5 filings</span><span>11 Indian languages + English</span><span>3-min call cap</span><span>Key stays server-side</span></div>
+      </div>
+      <div class="voice-agent-stage">
+        <div id="voiceAgentMount" class="voice-agent-mount" aria-live="polite"></div>
+        <span class="voice-agent-hint" id="voiceAgentHint">Tap to start a call</span>
+      </div>
+    </section>
 
     <!-- Mobile-only pane switcher (Research | PDF Inspector) -->
     <div class="mobile-pane-bar" id="mobilePaneBar">
@@ -361,6 +388,7 @@
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@sarvam/voice-agents-embed@1.0.0" defer></script>
   <script src="/static/vendor/three.min.js"></script>
   <script src="/static/hero3d.js"></script>
   <script src="/static/app.js"></script>
