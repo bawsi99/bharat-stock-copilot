@@ -543,29 +543,7 @@
       waveBars.push(bar);
     }
 
-    // Orbiting Warm Gold & Alabaster Particle Constellation
-    const PARTICLE_COUNT = 260;
-    const pPositions = new Float32Array(PARTICLE_COUNT * 3);
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      const r = 2.6 + Math.random() * 2.8;
-      const theta = Math.random() * Math.PI * 2;
-      const y = (Math.random() - 0.5) * 3.8;
-      pPositions[i * 3] = Math.cos(theta) * r;
-      pPositions[i * 3 + 1] = y;
-      pPositions[i * 3 + 2] = Math.sin(theta) * r;
-    }
-    const pGeom = new THREE.BufferGeometry();
-    pGeom.setAttribute("position", new THREE.BufferAttribute(pPositions, 3));
-    const pMat = new THREE.PointsMaterial({
-      size: 0.085,
-      map: createSoftDotTexture(THREE),
-      transparent: true,
-      opacity: 0.82,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const particles = new THREE.Points(pGeom, pMat);
-    sculpture.add(particles);
+    // Backdrop: studio-lit obsidian radial gradient (CSS .hero-stage); no particle field.
 
     // Responsive sizing & composition offset
     let mobileComposition = false;
@@ -679,7 +657,6 @@
       // Rotate orbiting waveform ring & undulate acoustic bars
       waveRingGroup.rotation.y = t * 0.16;
       innerRing.rotation.z = -t * 0.09;
-      particles.rotation.y = t * 0.06;
 
       for (let i = 0; i < BAR_COUNT; i++) {
         const b = waveBars[i];

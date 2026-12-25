@@ -270,7 +270,7 @@
     const audio = new Audio(srcUrl);
 
     wrap.innerHTML =
-      '<div class="audio-deck-label"><span>BULBUL VERNACULAR AUDIO DECK · 24KHZ WAV</span><span>CLICK WAVEFORM TO SCRUB</span></div>' +
+      '<div class="audio-deck-label"><span>Audio · 24 kHz WAV</span></div>' +
       '<div class="audio-controls-row">' +
       '<button type="button" class="play-btn" title="Play / Pause">▶</button>' +
       '<canvas class="wave-canvas" width="420" height="36"></canvas>' +
@@ -470,7 +470,7 @@
     applyCompactSelectLabels();
     const countEl = $("homeFilingsCount");
     if (countEl) {
-      countEl.textContent = "Q2 FY27 · " + state.filings.length + " NIFTY 50 FILINGS INDEXED";
+      countEl.textContent = "Q2 FY27 · " + state.filings.length + " Nifty 50 filings";
     }
     renderHomeFilings();
     renderCompareCheckboxes();
@@ -491,7 +491,7 @@
       state.inspectorData = data;
       state.inspectorNumPages = data.num_pages || 1;
       $("inspectorTitle").textContent = data.title + " · Page " + data.page;
-      $("inspectorParser").textContent = data.parser === "sarvam-vision" ? "SARVAM VISION" : data.parser;
+      $("inspectorParser").textContent = data.parser === "sarvam-vision" ? "Sarvam Vision" : data.parser;
       $("pageCounter").textContent = isMobileWorkspace()
         ? data.page + "/" + state.inspectorNumPages
         : "Page " + data.page + " / " + state.inspectorNumPages;
@@ -562,6 +562,51 @@
     $("zoomLabel").textContent = state.zoomPct + "%";
   }
 
+  function fmtSecs(ms) {
+    const n = Number(ms) || 0;
+    return n >= 1000 ? (n / 1000).toFixed(1) + "s" : Math.round(n) + " ms";
+  }
+
+  // One quiet inline caption instead of stacked bordered metadata pills.
+  function metaCaption(grounding, latencyParts, opts) {
+    opts = opts || {};
+    const parts = [];
+    if (opts.abstained) {
+      parts.push('<span class="meta-note">Not in this filing</span>');
+    } else if (grounding && grounding.hallucination_free) {
+      const n = grounding.checked_count || 0;
+      parts.push('<span class="meta-verified">✓ Verified' + (n && !opts.hideCount ? " · " + n + (n === 1 ? " figure" : " figures") : "") + "</span>");
+    } else if (grounding) {
+      parts.push('<span class="meta-note">Check figures</span>');
+    }
+    (latencyParts || []).forEach((t) => { if (t) parts.push(escapeHtml(t)); });
+    return parts.length ? '<span class="meta-caption">' + parts.join('<span class="meta-dot">·</span>') + "</span>" : "";
+  }
+
+  // Pages already shown as inline citations in the rendered answer.
+  function inlineCitedKeys(html) {
+    const keys = new Set();
+    const re = /class="inline-cite" data-fid="([^"]*)" data-page="(\d+)"/g;
+    let m;
+    while ((m = re.exec(html))) {
+      keys.add(m[1] + ":" + m[2]);
+      keys.add("page:" + m[2]);
+    }
+    return keys;
+  }
+
+  // Compact "Sources" row listing only cited pages that are NOT already inline.
+  function sourcesRow(items) {
+    if (!items.length) return "";
+    return (
+      '<div class="sources-row"><span class="sources-label">Sources</span>' +
+      items
+        .map((it) => '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(it.fid) + '" data-page="' + it.page + '">' + escapeHtml(it.label) + "</button>")
+        .join("") +
+      "</div>"
+    );
+  }
+
   function appendChatMessage(role, contentHtml, meta) {
     meta = meta || {};
     const feed = $("chatFeed");
@@ -573,37 +618,25 @@
 
     if (role === "user") {
       card.innerHTML =
-        '<div class="msg-meta"><span>' + (meta.isVoice ? "VOICE QUERY · SAARAS V4" : "ANALYST QUERY") + '</span><span class="mono">' + escapeHtml(meta.lang || "") + "</span></div>" +
+        '<div class="msg-meta"><span>' + (meta.isVoice ? "Voice question" : "Question") + '</span><span class="mono msg-lang">' + escapeHtml(meta.lang || "") + "</span></div>" +
         '<div class="msg-body">' + escapeHtml(contentHtml) + "</div>";
     } else {
-      const badges = [];
-      if (meta.abstained) {
-        badges.push('<span class="badge warn">CLEAN REFUSAL</span>');
-      } else if (meta.grounding && meta.grounding.hallucination_free) {
-        badges.push('<span class="badge ok">GROUNDED · ' + (meta.grounding.checked_count || 0) + " FIGS</span>");
-      } else if (meta.grounding) {
-        badges.push('<span class="badge warn">REVIEW FIGURES</span>');
-      }
-      if (typeof meta.latencyMs === "number") {
-        badges.push('<span class="badge info">' + Math.round(meta.latencyMs) + " ms</span>");
-      }
-      if (meta.model) {
-        badges.push('<span class="badge info">' + escapeHtml(meta.model) + "</span>");
-      }
+      const caption = metaCaption(meta.grounding, [typeof meta.latencyMs === "number" ? fmtSecs(meta.latencyMs) : ""], { abstained: meta.abstained });
 
-      const citePills = [];
+      const inlineKeys = inlineCitedKeys(contentHtml);
+      const missing = [];
       const seen = new Set();
       (meta.citations || []).forEach((c) => {
         const pg = c.page;
         if (seen.has(pg)) return;
         seen.add(pg);
-        citePills.push('<button type="button" class="cite-pill" data-fid="' + escapeHtml(state.activeFilingId) + '" data-page="' + pg + '">Page ' + pg + " →</button>");
+        if (!inlineKeys.has("page:" + pg)) missing.push({ fid: state.activeFilingId, page: pg, label: "p." + pg });
       });
 
       card.innerHTML =
-        '<div class="msg-meta"><span>RESEARCH BRIEF · SARVAM 105B</span><div class="badge-row">' + badges.join("") + "</div></div>" +
+        '<div class="msg-meta"><span>Answer</span>' + caption + "</div>" +
         '<div class="msg-body">' + contentHtml + "</div>" +
-        (citePills.length ? '<div class="citations-row">' + citePills.join("") + "</div>" : "");
+        sourcesRow(missing);
 
       if (meta.audioBase64) {
         card.insertBefore(
@@ -660,7 +693,7 @@
       state.mediaRecorder.stop();
       clearInterval(state.recTimer);
       micBtn.classList.remove("recording");
-      micBtn.textContent = "● Voice";
+      micBtn.textContent = "Voice";
       return;
     }
     try {
@@ -750,23 +783,25 @@
 
       const card = document.createElement("div");
       card.className = "msg-card";
-      const badges = [];
-      if (qa.grounding && qa.grounding.hallucination_free) {
-        badges.push('<span class="badge ok">GROUNDED · ' + (qa.grounding.checked_count || 0) + " FIGS</span>");
-      }
-      badges.push('<span class="badge info">LLM ' + Math.round(qa.latency_ms) + " ms</span>");
-      if (data.tts_latency_ms) {
-        badges.push('<span class="badge info">BULBUL ' + Math.round(data.tts_latency_ms) + " ms</span>");
-      }
-      const citePills = (qa.citations || [])
-        .map((c) => '<button type="button" class="cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + c.page + '">Page ' + c.page + " →</button>")
-        .join("");
+      const caption = metaCaption(qa.grounding, [
+        typeof qa.latency_ms === "number" ? fmtSecs(qa.latency_ms) : "",
+        data.tts_latency_ms ? "voice " + fmtSecs(data.tts_latency_ms) : "",
+      ]);
+      const bodyHtml = renderRichMarkdown(qa.answer, fid);
+      const inlineKeys = inlineCitedKeys(bodyHtml);
+      const missing = [];
+      const seenPages = new Set();
+      (qa.citations || []).forEach((c) => {
+        if (seenPages.has(c.page)) return;
+        seenPages.add(c.page);
+        if (!inlineKeys.has("page:" + c.page)) missing.push({ fid: fid, page: c.page, label: "p." + c.page });
+      });
 
       card.innerHTML =
-        '<div class="msg-meta"><span>EXECUTIVE AUDIO BRIEF · ' + escapeHtml(lang) + '</span><div class="badge-row">' + badges.join("") + "</div></div>" +
-        '<div class="spoken-script-box"><strong>SPOKEN SCRIPT</strong>' + escapeHtml(data.spoken_text || qa.spoken_summary) + "</div>" +
-        '<div class="msg-body">' + renderRichMarkdown(qa.answer, fid) + "</div>" +
-        (citePills ? '<div class="citations-row">' + citePills + "</div>" : "");
+        '<div class="msg-meta"><span>60s Audio Brief · ' + escapeHtml(lang) + "</span>" + caption + "</div>" +
+        '<div class="spoken-script-box"><strong>Spoken script</strong>' + escapeHtml(data.spoken_text || qa.spoken_summary) + "</div>" +
+        '<div class="msg-body">' + bodyHtml + "</div>" +
+        sourcesRow(missing);
       if (data.audio_base64) {
         card.insertBefore(createAudioStudio(data.audio_base64, data.audio_mime_type, fid + "_" + lang + "_brief"), card.children[1]);
       }
@@ -802,22 +837,27 @@
       const summary = document.createElement("div");
       summary.className = "msg-card";
       summary.innerHTML =
-        '<div class="msg-meta"><span>ANALYST WATCH-OUT SUMMARY</span><div class="badge-row">' +
-        (data.grounding && data.grounding.hallucination_free ? '<span class="badge ok">GROUNDED</span>' : '<span class="badge warn">REVIEW FIGURES</span>') +
-        '<span class="badge info">' + Math.round(data.latency_ms) + " ms</span></div></div>" +
+        '<div class="msg-meta"><span>Summary</span>' +
+        metaCaption(data.grounding, [typeof data.latency_ms === "number" ? fmtSecs(data.latency_ms) : ""], { hideCount: true }) +
+        "</div>" +
         '<div class="msg-body">' + renderRichMarkdown(data.spoken_summary, fid) + "</div>";
       out.appendChild(summary);
 
       (data.flags || []).forEach((flag) => {
         const sev = (flag.severity || "watch").toLowerCase();
-        const badgeCls = sev === "high" ? "danger" : sev === "medium" ? "warn" : "info";
+        const sevLabel = sev === "high" ? "High risk" : sev === "medium" ? "Medium" : sev === "low" ? "Low" : "Watch";
         const card = document.createElement("div");
         card.className = "flag-card " + sev;
+        const detailHtml = renderRichMarkdown(flag.detail, fid);
+        const detailKeys = inlineCitedKeys(detailHtml);
+        const flagSources = flag.page && !detailKeys.has("page:" + flag.page)
+          ? sourcesRow([{ fid: fid, page: flag.page, label: "p." + flag.page }])
+          : "";
         card.innerHTML =
-          '<div class="flag-header"><span class="flag-title">' + escapeHtml(flag.title) + '</span><span class="badge ' + badgeCls + '">' + escapeHtml(sev.toUpperCase()) + "</span></div>" +
+          '<div class="flag-header"><span class="flag-title">' + escapeHtml(flag.title) + '</span><span class="sev-tag ' + escapeHtml(sev) + '"><i aria-hidden="true"></i>' + sevLabel + "</span></div>" +
           (flag.metric ? '<div class="flag-metric">' + escapeHtml(flag.metric) + "</div>" : "") +
-          '<div class="msg-body" style="font-size:13px;">' + renderRichMarkdown(flag.detail, fid) + "</div>" +
-          '<div class="citations-row"><button type="button" class="cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + flag.page + '">Inspect Page ' + flag.page + " →</button></div>";
+          '<div class="msg-body" style="font-size:13px;">' + detailHtml + "</div>" +
+          flagSources;
         out.appendChild(card);
       });
 
@@ -870,21 +910,22 @@
         return re.test(answerText) || generic.test(answerText);
       });
       const pillSources = referenced.length ? referenced : (data.citations || []);
+      const answerHtml = renderRichMarkdown(data.answer, selected[0]);
+      const inlineKeys = inlineCitedKeys(answerHtml);
       pillSources.forEach((c) => {
         const key = c.filing_id + ":" + c.page;
         if (seen.has(key)) return;
         seen.add(key);
-        citePills.push('<button type="button" class="cite-pill" data-fid="' + escapeHtml(c.filing_id) + '" data-page="' + c.page + '">' + escapeHtml(c.company || c.filing_id) + " · p." + c.page + " →</button>");
+        if (inlineKeys.has(key)) return;
+        citePills.push({ fid: c.filing_id, page: c.page, label: (c.company || c.filing_id) + " · p." + c.page });
       });
 
       card.innerHTML =
-        '<div class="msg-meta"><span>SIDE-BY-SIDE COMPARISON · ' + selected.length + ' FILINGS</span><div class="badge-row">' +
-        (data.grounding && data.grounding.hallucination_free
-          ? '<span class="badge ok">GROUNDED · ' + (data.grounding.checked_count || 0) + " FIGS</span>"
-          : '<span class="badge warn">REVIEW FIGURES</span>') +
-        '<span class="badge info">' + Math.round(data.latency_ms) + " ms</span></div></div>" +
-        '<div class="msg-body">' + renderRichMarkdown(data.answer, selected[0]) + "</div>" +
-        (citePills.length ? '<div class="citations-row">' + citePills.join("") + "</div>" : "");
+        '<div class="msg-meta"><span>Comparison · ' + selected.length + " filings</span>" +
+        metaCaption(data.grounding, [typeof data.latency_ms === "number" ? fmtSecs(data.latency_ms) : ""]) +
+        "</div>" +
+        '<div class="msg-body">' + answerHtml + "</div>" +
+        sourcesRow(citePills);
       out.appendChild(card);
       updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Compare (" + selected.length + " filings) · " + Math.round(data.latency_ms) + " ms" });
       if (pillSources.length) {
@@ -1057,13 +1098,9 @@
     try {
       const h = await (await fetch("/health")).json();
       const live = Boolean(h.sarvam_api_configured);
-      ["apiStatusDot", "homeStatusDot"].forEach((id) => {
-        const el = $(id);
-        if (el && live) el.classList.add("live");
-      });
-      $("apiStatusText").textContent = live ? "SARVAM LIVE" : "OFFLINE MODE";
+      $("apiStatusText").textContent = live ? "Sarvam connected" : "Offline mode";
     } catch {
-      $("apiStatusText").textContent = "OFFLINE";
+      $("apiStatusText").textContent = "Offline";
     }
 
     await refreshFilings("wipro_q2_fy27");

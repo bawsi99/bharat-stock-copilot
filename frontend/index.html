@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#060608" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Bharat Stock Co-Pilot — Vernacular Indian Equities Research</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23060608'/%3E%3Crect x='9' y='9' width='14' height='14' fill='%23d8b36a'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23060608%27/%3E%3Crect x=%276%27 y=%276%27 width=%273%27 height=%2720%27 rx=%271.5%27 fill=%27%23ece7dc%27/%3E%3Crect x=%2714.5%27 y=%2712%27 width=%273%27 height=%2714%27 rx=%271.5%27 fill=%27%23d8b36a%27/%3E%3Crect x=%2723%27 y=%2718%27 width=%273%27 height=%278%27 rx=%271.5%27 fill=%27%23ece7dc%27 fill-opacity=%270.55%27/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -17,12 +17,11 @@
   <div id="homeView">
     <nav class="home-nav">
       <div class="brand-mark">
-        <span class="brand-monolith"></span>
+        <svg class="brand-glyph" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2.25" y="2.5" width="1.5" height="11" rx="0.75" fill="#ece7dc"/><rect x="6.25" y="5.5" width="1.5" height="8" rx="0.75" fill="#d8b36a"/><rect x="10.25" y="8.5" width="1.5" height="5" rx="0.75" fill="#ece7dc" opacity="0.55"/></svg>
         <span>Bharat Stock Co-Pilot</span>
       </div>
       <div class="home-nav-center">
-        <span id="homeStatusDot" class="status-dot"></span>
-        <span id="homeFilingsCount">Q2 FY27 · 3 NIFTY 50 FILINGS INDEXED</span>
+        <span id="homeFilingsCount">Q2 FY27 · 3 Nifty 50 filings</span>
       </div>
       <button type="button" id="navOpenTerminalBtn" class="btn-architectural">Open Terminal →</button>
     </nav>
@@ -136,12 +135,11 @@
         <button type="button" id="wsBackHomeBtn" class="ws-home-btn">← Home</button>
         <span class="ws-divider"></span>
         <div class="brand-mark">
-          <span class="brand-monolith"></span>
+          <svg class="brand-glyph" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2.25" y="2.5" width="1.5" height="11" rx="0.75" fill="#ece7dc"/><rect x="6.25" y="5.5" width="1.5" height="8" rx="0.75" fill="#d8b36a"/><rect x="10.25" y="8.5" width="1.5" height="5" rx="0.75" fill="#ece7dc" opacity="0.55"/></svg>
           <span class="brand-text"><span class="brand-full">Bharat Stock Co-Pilot</span><span class="brand-compact">Bharat Stock</span></span>
         </div>
         <span class="ws-divider"></span>
         <div class="ws-status">
-          <span id="apiStatusDot" class="status-dot"></span>
           <span id="apiStatusText">CONNECTING…</span>
         </div>
         <button type="button" id="openUploadBtn" class="ws-upload-btn" aria-label="Upload PDF"><span class="lbl-full">+ Upload PDF</span><span class="lbl-short" aria-hidden="true">+ PDF</span></button>
@@ -188,7 +186,7 @@
             </div>
           </div>
           <form id="askForm" class="composer-bar">
-            <button type="button" id="micBtn" class="mic-btn" title="Record live voice query via Saaras v4">● Voice</button>
+            <button type="button" id="micBtn" class="mic-btn" title="Record live voice query via Saaras v4">Voice</button>
             <input
               type="text"
               id="questionInput"
@@ -260,7 +258,7 @@
             <div class="inspector-kicker">Cited Page Inspector</div>
             <div id="inspectorTitle" class="inspector-title">Select a filing or citation…</div>
           </div>
-          <span id="inspectorParser" class="badge info">SARVAM VISION</span>
+          <span id="inspectorParser" class="inspector-parser">Sarvam Vision</span>
         </div>
 
         <div class="inspector-toolbar">
