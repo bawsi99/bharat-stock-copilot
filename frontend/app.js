@@ -562,10 +562,15 @@
     const box = $("compareCheckboxes");
     if (!box) return;
     box.innerHTML = "";
+    // Default to the clean 2-bank comparison: HDFC Bank + ICICI Bank.
+    const defaultPair = ["hdfc_bank_q2_fy27", "icici_bank_q2_fy27"];
+    const ids = state.filings.map((f) => f.filing_id);
+    const useDefaultPair = defaultPair.every((id) => ids.includes(id));
     state.filings.forEach((f, idx) => {
       const lbl = document.createElement("label");
       lbl.className = "check-pill";
-      lbl.innerHTML = '<input type="checkbox" value="' + escapeHtml(f.filing_id) + '" ' + (idx < MAX_COMPARE_FILINGS ? "checked" : "") + " /> <span>" + escapeHtml(f.company || f.title) + "</span>";
+      const isChecked = useDefaultPair ? defaultPair.includes(f.filing_id) : idx < 2;
+      lbl.innerHTML = '<input type="checkbox" value="' + escapeHtml(f.filing_id) + '" ' + (isChecked ? "checked" : "") + " /> <span>" + escapeHtml(f.company || f.title) + "</span>";
       lbl.querySelector("input").addEventListener("change", syncCompareCheckboxCap);
       box.appendChild(lbl);
     });

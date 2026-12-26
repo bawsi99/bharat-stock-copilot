@@ -149,3 +149,64 @@ def test_v10_audit_fixes_scorecard_buttons_units_and_benchmarks():
     bench_fn_start = js.index("async function loadBenchmarksModal")
     bench_fn = js[bench_fn_start : js.index("async function runMoneyCheckScorecard", bench_fn_start)]
     assert bench_fn.index("Known Limits") < bench_fn.index("Deterministic Local Checks")
+
+
+def _md_table_rows(answer: str) -> list[list[str]]:
+    rows = []
+    for line in answer.splitlines():
+        line = line.strip()
+        if line.startswith("|") and line.endswith("|"):
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if all(set(c) <= set("-: ") for c in cells):
+                continue
+            rows.append(cells)
+    return rows
+
+
+DEFAULT_COMPARE_PRESETS = (
+    "Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table.",
+    "Compare operating margins, profitability, and balance sheet strength (cash, debt, or capital adequacy) across these companies.",
+)
+
+
+def test_v101_default_compare_presets_return_aligned_crore_table_offline(monkeypatch: pytest.MonkeyPatch):
+    """Default Compare question + Revenue & PAT / Margins presets for HDFC vs ICICI -> aligned golden table."""
+    monkeypatch.setattr(main_mod, "_get_sarvam_client", lambda: SarvamClient(api_key=""))
+    for question in DEFAULT_COMPARE_PRESETS:
+        for ids in (["hdfc_bank_q2_fy27", "icici_bank_q2_fy27"], ["icici_bank_q2_fy27", "hdfc_bank_q2_fy27"]):
+            res = client.post(
+                "/api/compare",
+                json={"filing_ids": ids, "question": question, "language_code": "en-IN"},
+            )
+            assert res.status_code == 200
+            answer = res.json()["answer"]
+            rows = _md_table_rows(answer)
+            assert rows, answer
+            assert rows[0] == ["Metric", "HDFC Bank", "ICICI Bank"]
+            assert all(len(r) == 3 for r in rows), rows
+            pat = next(r for r in rows if "PAT" in r[0] or "Profit after tax" in r[0])
+            assert "19,510" in pat[1]
+            assert "crore" in pat[1]
+            assert "19,500" not in answer
+            assert "₹" in answer and "crore" in answer
+
+
+def test_v101_default_compare_checkboxes_are_hdfc_and_icici():
+    js = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+    assert 'const defaultPair = ["hdfc_bank_q2_fy27", "icici_bank_q2_fy27"];' in js
+    assert "idx < MAX_COMPARE_FILINGS ? \"checked\"" not in js
+
+
+def test_v101_tts_response_model_is_hardcoded_public_bulbul(monkeypatch: pytest.MonkeyPatch):
+    sarvam = SarvamClient(api_key="test-key")
+    fake_wav = base64.b64encode(b"RIFF\x24\x00\x00\x00WAVEfmt ").decode("ascii")
+
+    async def _fake_tts(text: str, *, language_code: str = "en-IN", speaker=None, pace: float = 1.0):
+        return TTSResult(audio_base64=fake_wav, mime_type="audio/wav", model="internal-config-value", latency_ms=10.0)
+
+    monkeypatch.setattr(sarvam, "text_to_speech", _fake_tts)
+    monkeypatch.setattr(main_mod, "_get_sarvam_client", lambda: sarvam)
+    res = client.post("/api/tts", json={"text": "Verdict: FALSE. HDFC Bank PAT grew 4.7% [Page 4].", "language_code": "en-IN"})
+    assert res.status_code == 200
+    assert res.json()["model"] == "bulbul:v3"
+    assert "internal-config-value" not in res.text

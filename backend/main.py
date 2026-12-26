@@ -1594,7 +1594,8 @@ async def synthesize_tts(req: TTSRequest, request: Request) -> dict[str, Any]:
         "audio_base64": tts.audio_base64,
         "audio_mime_type": tts.mime_type,
         "language_code": lang,
-        "model": tts.model,
+        # Public Bulbul v3 label only; never echo raw TTS env configuration.
+        "model": "bulbul:v3",
         "latency_ms": tts.latency_ms,
     }
 

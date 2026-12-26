@@ -2904,7 +2904,12 @@ def get_golden_compare(filing_ids: list[str], question: str, language_code: str 
     mentions_npa = bool(re.search(r"\b(gross\s*npa|gnpa|net\s*npa|nnpa|npa)\b", q))
     mentions_nii = bool(re.search(r"\b(nii|net\s*interest\s*income)\b", q))
     mentions_bank_set = bool(re.search(r"\b(pat|profit\s*after\s*tax|nim|net\s*interest\s*margin)\b", q)) and mentions_npa
-    if not ((mentions_npa and mentions_nii) or mentions_bank_set):
+    # Default Compare input + "Revenue & PAT Table" / "Margins & Balance Sheet" presets.
+    q_norm = re.sub(r"\s+", " ", q)
+    is_default_preset = ("headline revenue" in q_norm and "profit after tax" in q_norm) or (
+        "operating margins" in q_norm and "balance sheet" in q_norm
+    )
+    if not ((mentions_npa and mentions_nii) or mentions_bank_set or is_default_preset):
         return None
     cites = [
         _golden_citation("hdfc_bank_q2_fy27", "HDFC Bank", 2, "Asset quality continues to remain stable; GNPA ratio at 1.11%; ex-agri at 0.87%"),

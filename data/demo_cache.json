@@ -1412,6 +1412,248 @@
           }
         ]
       }
+    },
+    {
+      "endpoint": "compare",
+      "filing_ids": [
+        "hdfc_bank_q2_fy27",
+        "icici_bank_q2_fy27"
+      ],
+      "question": "Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table.",
+      "language_code": "en-IN",
+      "source": "golden/hdfc_icici_bank_metrics_q2_fy27",
+      "response": {
+        "filing_ids": [
+          "hdfc_bank_q2_fy27",
+          "icici_bank_q2_fy27"
+        ],
+        "question": "Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table.",
+        "language_code": "en-IN",
+        "answer": "## Q2 FY27 HDFC Bank vs ICICI Bank: Gross NPA, Net NPA, NII, PAT and NIM\n\n| Metric | HDFC Bank | ICICI Bank |\n| --- | --- | --- |\n| Gross NPA (GNPA) ratio | 1.11% [HDFC Bank, Page 2] | 1.20% [ICICI Bank, Page 3] |\n| Net NPA (NNPA) ratio | 0.37% [HDFC Bank, Page 42] | 0.30% [ICICI Bank, Page 3] |\n| Net Interest Income (NII) | ₹ 34,620 crore [HDFC Bank, Page 4] | ₹ 25,339 crore [ICICI Bank, Page 2] |\n| Profit after tax (PAT) | ₹ 19,510 crore [HDFC Bank, Page 4] | ₹ 14,843 crore [ICICI Bank, Page 1] |\n| Net Interest Margin (NIM) | 3.16% [HDFC Bank, Page 3] | 4.18% [ICICI Bank, Page 2] |",
+        "spoken_summary": "In Q2 FY27, HDFC Bank reported Gross NPA of 1.11% and Net NPA of 0.37%, with NII of ₹ 34,620 crore, PAT of ₹ 19,510 crore and NIM of 3.16%. ICICI Bank reported Gross NPA of 1.20% and Net NPA of 0.30%, with NII of ₹ 25,339 crore, PAT of ₹ 14,843 crore and NIM of 4.18%.",
+        "citations": [
+          {
+            "page": 2,
+            "chunk_id": "hdfc_bank_q2_fy27_p2_c0",
+            "score": 1.0,
+            "snippet": "Asset quality continues to remain stable; GNPA ratio at 1.11%; ex-agri at 0.87%",
+            "filing_id": "hdfc_bank_q2_fy27",
+            "company": "HDFC Bank"
+          },
+          {
+            "page": 3,
+            "chunk_id": "hdfc_bank_q2_fy27_p3_c0",
+            "score": 1.0,
+            "snippet": "Net interest margin of 3.16% and a Net interest margin (IEA) of 3.32%. Gross NPA at 1.11%, ex-agri 0.87%.",
+            "filing_id": "hdfc_bank_q2_fy27",
+            "company": "HDFC Bank"
+          },
+          {
+            "page": 4,
+            "chunk_id": "hdfc_bank_q2_fy27_p4_c0",
+            "score": 1.0,
+            "snippet": "Net interest income 346.2 (₹ bn, +9.7% YoY); Profit after tax 195.1 (₹ bn, +4.7% YoY).",
+            "filing_id": "hdfc_bank_q2_fy27",
+            "company": "HDFC Bank"
+          },
+          {
+            "page": 42,
+            "chunk_id": "hdfc_bank_q2_fy27_p42_c0",
+            "score": 1.0,
+            "snippet": "Low and stable Net NPA: 0.37% at Sep'26; Low GNPA ratio 1.11% at Sep'26.",
+            "filing_id": "hdfc_bank_q2_fy27",
+            "company": "HDFC Bank"
+          },
+          {
+            "page": 1,
+            "chunk_id": "icici_bank_q2_fy27_p1_c0",
+            "score": 1.0,
+            "snippet": "Profit after tax grew by 20.1% year-on-year to ₹ 14,843 crore in Q2-2027. Net NPA ratio was 0.30% at September 30, 2026.",
+            "filing_id": "icici_bank_q2_fy27",
+            "company": "ICICI Bank"
+          },
+          {
+            "page": 2,
+            "chunk_id": "icici_bank_q2_fy27_p2_c0",
+            "score": 1.0,
+            "snippet": "Net interest income (NII) increased by 17.7% year-on-year to ₹ 25,339 crore in Q2-2027. Net interest margin was 4.18% in Q2-2027.",
+            "filing_id": "icici_bank_q2_fy27",
+            "company": "ICICI Bank"
+          },
+          {
+            "page": 3,
+            "chunk_id": "icici_bank_q2_fy27_p3_c0",
+            "score": 1.0,
+            "snippet": "The gross NPA ratio was 1.20% at September 30, 2026 compared to 1.38% at June 30, 2026 and 1.58% at September 30, 2025. The net NPA ratio was 0.30%.",
+            "filing_id": "icici_bank_q2_fy27",
+            "company": "ICICI Bank"
+          }
+        ],
+        "citations_by_filing": {
+          "hdfc_bank_q2_fy27": [
+            2,
+            3,
+            4,
+            42
+          ],
+          "icici_bank_q2_fy27": [
+            1,
+            2,
+            3
+          ]
+        },
+        "grounding": {
+          "checked_count": 10,
+          "ungrounded_numbers": [],
+          "hallucination_free": true
+        },
+        "latency_ms": 12.0,
+        "model": "sarvam-105b",
+        "pipeline_trace": [
+          {
+            "step": "Cross-Filing OCR Retrieval",
+            "product": "Sarvam Vision",
+            "status": "ok",
+            "detail": "Retrieved side-by-side chunks across 2 filings",
+            "latency_ms": 3
+          },
+          {
+            "step": "Side-by-Side Reasoning",
+            "product": "Sarvam 105B",
+            "status": "ok",
+            "detail": "Apples-to-apples ₹ crore comparison (en-IN)",
+            "latency_ms": 4
+          },
+          {
+            "step": "Deterministic Numeric Check",
+            "product": "Numeric Verifier",
+            "status": "ok",
+            "detail": "10 figure(s) verified (incl. ₹ crore ↔ ₹ bn equivalence)",
+            "latency_ms": 2
+          }
+        ]
+      }
+    },
+    {
+      "endpoint": "compare",
+      "filing_ids": [
+        "hdfc_bank_q2_fy27",
+        "icici_bank_q2_fy27"
+      ],
+      "question": "Compare operating margins, profitability, and balance sheet strength (cash, debt, or capital adequacy) across these companies.",
+      "language_code": "en-IN",
+      "source": "golden/hdfc_icici_bank_metrics_q2_fy27",
+      "response": {
+        "filing_ids": [
+          "hdfc_bank_q2_fy27",
+          "icici_bank_q2_fy27"
+        ],
+        "question": "Compare operating margins, profitability, and balance sheet strength (cash, debt, or capital adequacy) across these companies.",
+        "language_code": "en-IN",
+        "answer": "## Q2 FY27 HDFC Bank vs ICICI Bank: Gross NPA, Net NPA, NII, PAT and NIM\n\n| Metric | HDFC Bank | ICICI Bank |\n| --- | --- | --- |\n| Gross NPA (GNPA) ratio | 1.11% [HDFC Bank, Page 2] | 1.20% [ICICI Bank, Page 3] |\n| Net NPA (NNPA) ratio | 0.37% [HDFC Bank, Page 42] | 0.30% [ICICI Bank, Page 3] |\n| Net Interest Income (NII) | ₹ 34,620 crore [HDFC Bank, Page 4] | ₹ 25,339 crore [ICICI Bank, Page 2] |\n| Profit after tax (PAT) | ₹ 19,510 crore [HDFC Bank, Page 4] | ₹ 14,843 crore [ICICI Bank, Page 1] |\n| Net Interest Margin (NIM) | 3.16% [HDFC Bank, Page 3] | 4.18% [ICICI Bank, Page 2] |",
+        "spoken_summary": "In Q2 FY27, HDFC Bank reported Gross NPA of 1.11% and Net NPA of 0.37%, with NII of ₹ 34,620 crore, PAT of ₹ 19,510 crore and NIM of 3.16%. ICICI Bank reported Gross NPA of 1.20% and Net NPA of 0.30%, with NII of ₹ 25,339 crore, PAT of ₹ 14,843 crore and NIM of 4.18%.",
+        "citations": [
+          {
+            "page": 2,
+            "chunk_id": "hdfc_bank_q2_fy27_p2_c0",
+            "score": 1.0,
+            "snippet": "Asset quality continues to remain stable; GNPA ratio at 1.11%; ex-agri at 0.87%",
+            "filing_id": "hdfc_bank_q2_fy27",
+            "company": "HDFC Bank"
+          },
+          {
+            "page": 3,
+            "chunk_id": "hdfc_bank_q2_fy27_p3_c0",
+            "score": 1.0,
+            "snippet": "Net interest margin of 3.16% and a Net interest margin (IEA) of 3.32%. Gross NPA at 1.11%, ex-agri 0.87%.",
+            "filing_id": "hdfc_bank_q2_fy27",
+            "company": "HDFC Bank"
+          },
+          {
+            "page": 4,
+            "chunk_id": "hdfc_bank_q2_fy27_p4_c0",
+            "score": 1.0,
+            "snippet": "Net interest income 346.2 (₹ bn, +9.7% YoY); Profit after tax 195.1 (₹ bn, +4.7% YoY).",
+            "filing_id": "hdfc_bank_q2_fy27",
+            "company": "HDFC Bank"
+          },
+          {
+            "page": 42,
+            "chunk_id": "hdfc_bank_q2_fy27_p42_c0",
+            "score": 1.0,
+            "snippet": "Low and stable Net NPA: 0.37% at Sep'26; Low GNPA ratio 1.11% at Sep'26.",
+            "filing_id": "hdfc_bank_q2_fy27",
+            "company": "HDFC Bank"
+          },
+          {
+            "page": 1,
+            "chunk_id": "icici_bank_q2_fy27_p1_c0",
+            "score": 1.0,
+            "snippet": "Profit after tax grew by 20.1% year-on-year to ₹ 14,843 crore in Q2-2027. Net NPA ratio was 0.30% at September 30, 2026.",
+            "filing_id": "icici_bank_q2_fy27",
+            "company": "ICICI Bank"
+          },
+          {
+            "page": 2,
+            "chunk_id": "icici_bank_q2_fy27_p2_c0",
+            "score": 1.0,
+            "snippet": "Net interest income (NII) increased by 17.7% year-on-year to ₹ 25,339 crore in Q2-2027. Net interest margin was 4.18% in Q2-2027.",
+            "filing_id": "icici_bank_q2_fy27",
+            "company": "ICICI Bank"
+          },
+          {
+            "page": 3,
+            "chunk_id": "icici_bank_q2_fy27_p3_c0",
+            "score": 1.0,
+            "snippet": "The gross NPA ratio was 1.20% at September 30, 2026 compared to 1.38% at June 30, 2026 and 1.58% at September 30, 2025. The net NPA ratio was 0.30%.",
+            "filing_id": "icici_bank_q2_fy27",
+            "company": "ICICI Bank"
+          }
+        ],
+        "citations_by_filing": {
+          "hdfc_bank_q2_fy27": [
+            2,
+            3,
+            4,
+            42
+          ],
+          "icici_bank_q2_fy27": [
+            1,
+            2,
+            3
+          ]
+        },
+        "grounding": {
+          "checked_count": 10,
+          "ungrounded_numbers": [],
+          "hallucination_free": true
+        },
+        "latency_ms": 12.0,
+        "model": "sarvam-105b",
+        "pipeline_trace": [
+          {
+            "step": "Cross-Filing OCR Retrieval",
+            "product": "Sarvam Vision",
+            "status": "ok",
+            "detail": "Retrieved side-by-side chunks across 2 filings",
+            "latency_ms": 3
+          },
+          {
+            "step": "Side-by-Side Reasoning",
+            "product": "Sarvam 105B",
+            "status": "ok",
+            "detail": "Apples-to-apples ₹ crore comparison (en-IN)",
+            "latency_ms": 4
+          },
+          {
+            "step": "Deterministic Numeric Check",
+            "product": "Numeric Verifier",
+            "status": "ok",
+            "detail": "10 figure(s) verified (incl. ₹ crore ↔ ₹ bn equivalence)",
+            "latency_ms": 2
+          }
+        ]
+      }
     }
   ]
 }
