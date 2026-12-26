@@ -515,7 +515,11 @@ async def _fetch_upstox_quote(
     if not isin:
         return None
     instrument_key = f"NSE_EQ|{isin}"
-    headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+    headers = {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    }
     try:
         resp = await client.get(
             UPSTOX_QUOTES_URL,
