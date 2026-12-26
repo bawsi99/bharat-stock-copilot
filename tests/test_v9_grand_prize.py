@@ -171,10 +171,10 @@ def test_v9_frontend_hero_judge_tour_and_readme_wiring():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
     # Hero & CTAs
-    assert "Never buy a stock without" in html
-    assert "Check before you buy" in html
-    assert "Judge Tour · 90s" in html
-    assert "Verify a Stock Tip" in html
+    assert "Check the filing" in html
+    assert "Before you buy" in html
+    assert "90s tour" in html
+    assert "Check a tip" in html
     assert "P50 Text Latency" not in html
     assert "41 Live Sarvam AI Evals" not in html
 

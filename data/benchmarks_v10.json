@@ -1,0 +1,293 @@
+{
+  "version": "v10",
+  "generated_at_utc": "2026-12-26T15:33:10Z",
+  "note": "Deterministic local checks run against the current codebase with zero fabricated numbers; live API metrics come from recorded Sarvam API eval runs in evals/.",
+  "deterministic_local_checks": {
+    "languages": {
+      "total": 11,
+      "passed": 11,
+      "indian_languages_count": 10,
+      "rows": [
+        {
+          "language_code": "en-IN",
+          "label": "English (India)",
+          "speaker": "shubh",
+          "dictate_code": "en-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.06
+        },
+        {
+          "language_code": "hi-IN",
+          "label": "Hindi / Hinglish",
+          "speaker": "shubh",
+          "dictate_code": "hi-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.04
+        },
+        {
+          "language_code": "ta-IN",
+          "label": "Tamil",
+          "speaker": "shubh",
+          "dictate_code": "ta-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.01
+        },
+        {
+          "language_code": "te-IN",
+          "label": "Telugu",
+          "speaker": "shubh",
+          "dictate_code": "te-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.01
+        },
+        {
+          "language_code": "kn-IN",
+          "label": "Kannada",
+          "speaker": "shubh",
+          "dictate_code": "kn-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.0
+        },
+        {
+          "language_code": "bn-IN",
+          "label": "Bengali",
+          "speaker": "shubh",
+          "dictate_code": "bn-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.01
+        },
+        {
+          "language_code": "mr-IN",
+          "label": "Marathi",
+          "speaker": "shubh",
+          "dictate_code": "mr-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.0
+        },
+        {
+          "language_code": "gu-IN",
+          "label": "Gujarati",
+          "speaker": "shubh",
+          "dictate_code": "gu-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.0
+        },
+        {
+          "language_code": "ml-IN",
+          "label": "Malayalam",
+          "speaker": "shubh",
+          "dictate_code": "ml-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.0
+        },
+        {
+          "language_code": "pa-IN",
+          "label": "Punjabi",
+          "speaker": "shubh",
+          "dictate_code": "pa-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.0
+        },
+        {
+          "language_code": "od-IN",
+          "label": "Odia",
+          "speaker": "shubh",
+          "dictate_code": "or-IN",
+          "fiscal_token_guard": true,
+          "passed": true,
+          "latency_ms": 0.0
+        }
+      ]
+    },
+    "before_you_buy_scorecard": {
+      "total": 5,
+      "passed": 5,
+      "rows": [
+        {
+          "filing_id": "hdfc_bank_q2_fy27",
+          "company": "HDFC Bank",
+          "status_code": 200,
+          "points_checked": 4,
+          "cited_pages": [
+            3,
+            4
+          ],
+          "passed": true,
+          "latency_ms": 13.9
+        },
+        {
+          "filing_id": "reliance_q2_fy27",
+          "company": "Reliance Industries",
+          "status_code": 200,
+          "points_checked": 4,
+          "cited_pages": [
+            1
+          ],
+          "passed": true,
+          "latency_ms": 3.8
+        },
+        {
+          "filing_id": "icici_bank_q2_fy27",
+          "company": "ICICI Bank",
+          "status_code": 200,
+          "points_checked": 4,
+          "cited_pages": [
+            2,
+            3
+          ],
+          "passed": true,
+          "latency_ms": 3.1
+        },
+        {
+          "filing_id": "bharti_airtel_q2_fy27",
+          "company": "Bharti Airtel",
+          "status_code": 200,
+          "points_checked": 4,
+          "cited_pages": [
+            1,
+            2
+          ],
+          "passed": true,
+          "latency_ms": 4.0
+        },
+        {
+          "filing_id": "wipro_q2_fy27",
+          "company": "Wipro",
+          "status_code": 200,
+          "points_checked": 4,
+          "cited_pages": [
+            1
+          ],
+          "passed": true,
+          "latency_ms": 3.6
+        }
+      ]
+    },
+    "check_a_tip": {
+      "total": 4,
+      "passed": 4,
+      "rows": [
+        {
+          "filing_id": "hdfc_bank_q2_fy27",
+          "claim": "WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27",
+          "verdict": "FALSE",
+          "cited_pages": [
+            4
+          ],
+          "passed": true,
+          "latency_ms": 3.5
+        },
+        {
+          "filing_id": "bharti_airtel_q2_fy27",
+          "claim": "Tip: Bharti Airtel net debt-to-EBITDA got worse this quarter",
+          "verdict": "FALSE",
+          "cited_pages": [
+            1
+          ],
+          "passed": true,
+          "latency_ms": 3.0
+        },
+        {
+          "filing_id": "icici_bank_q2_fy27",
+          "claim": "Claim: ICICI Bank Gross NPA is above 2%",
+          "verdict": "FALSE",
+          "cited_pages": [
+            3
+          ],
+          "passed": true,
+          "latency_ms": 6.6
+        },
+        {
+          "filing_id": "reliance_q2_fy27",
+          "claim": "Headline: Reliance Industries quarterly PAT crossed ₹29,000 crore in Q2 FY27",
+          "verdict": "TRUE",
+          "cited_pages": [
+            1
+          ],
+          "passed": true,
+          "latency_ms": 3.0
+        }
+      ]
+    },
+    "compare_hdfc_icici": {
+      "passed": true,
+      "latency_ms": 3.9,
+      "units_unified_crore": true
+    },
+    "upload_pdf_validation": {
+      "passed": true,
+      "checks": {
+        "non_pdf_rejected_400": true,
+        "empty_file_rejected_400": true,
+        "invalid_magic_bytes_rejected_400": true
+      },
+      "latency_ms": 10.2
+    }
+  },
+  "live_sarvam_api_evals": {
+    "total_live_cases": 41,
+    "suites": [
+      {
+        "suite": "Golden Filing QA (live Sarvam 105B)",
+        "cases": 15,
+        "numeric_accuracy": 1.0,
+        "citation_recall": 1.0,
+        "hallucination_free_rate": 1.0,
+        "latency_p50_ms": 1597.5,
+        "source": "evals/latest_report.json"
+      },
+      {
+        "suite": "Adversarial Refusal / Abstention (live Sarvam 105B)",
+        "cases": 10,
+        "abstention_rate": 1.0,
+        "hallucination_free_rate": 1.0,
+        "latency_p50_ms": 863.1,
+        "source": "evals/latest_adversarial_report.json"
+      },
+      {
+        "suite": "Cross-Company Compare (live Sarvam 105B)",
+        "cases": 5,
+        "numeric_accuracy": 1.0,
+        "citation_recall": 1.0,
+        "hallucination_free_rate": 1.0,
+        "latency_p50_ms": 1823.4,
+        "source": "evals/latest_compare_report.json"
+      },
+      {
+        "suite": "Multilingual QA across Indian languages (live Sarvam 105B)",
+        "cases": 10,
+        "numeric_accuracy": 1.0,
+        "citation_recall": 0.9,
+        "hallucination_free_rate": 1.0,
+        "latency_p50_ms": 922.8,
+        "source": "evals/latest_multilingual_report.json"
+      },
+      {
+        "suite": "End-to-End Voice Round-Trip (Saaras + 105B + Bulbul)",
+        "cases": 1,
+        "numeric_accuracy": 1.0,
+        "citation_recall": 1.0,
+        "hallucination_free_rate": 1.0,
+        "latency_p50_ms": 3528.3,
+        "source": "evals/latest_voice_report.json"
+      }
+    ]
+  },
+  "known_limits": [
+    "Multilingual live citation recall measured 9/10 (90%) rather than 10/10 — one regional-language answer stated the right number without repeating the page tag.",
+    "Pre-indexed coverage is 5 Q2 FY27 Nifty 50 filings (Reliance, HDFC Bank, ICICI Bank, Bharti Airtel, Wipro); live NSE/BSE feeds are not auto-polled.",
+    "Uploaded scanned or image-heavy PDFs take 15-40 seconds to parse through Sarvam Vision OCR and are capped at 25 MB.",
+    "Live voice playback (Bulbul) and live mic queries (Saaras) require an active Sarvam API key and are rate-limited to protect quota.",
+    "Footnotes with mixed units (crore vs. million vs. billion) should always be verified directly on the linked PDF page before making any investment decision."
+  ]
+}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import asyncio
 import re
 import struct
@@ -1562,3 +1564,45 @@ async def _audio_brief_live(req: AudioBriefRequest, idx: FilingIndex) -> dict[st
         "tts_latency_ms": tts_ms,
         "spoken_text": spoken_text,
     }
+class TTSRequest(BaseModel):
+    text: str = Field(..., min_length=2, max_length=1200)
+    language_code: str = Field(default="en-IN", max_length=16)
+
+
+@app.post("/api/tts")
+async def synthesize_tts(req: TTSRequest, request: Request) -> dict[str, Any]:
+    """Synthesize a concise spoken verdict or summary via Sarvam Bulbul."""
+    client = _get_sarvam_client()
+    if not client.is_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="Live voice synthesis is offline right now; read the cited summary above.",
+        )
+    lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
+    spoken = _brief_speech_text(req.text) or req.text.strip()
+    if len(spoken) > 700:
+        spoken = spoken[:697].rsplit(" ", 1)[0] + "."
+    _reserve_live_call(request)
+    try:
+        tts = await client.text_to_speech(spoken, language_code=lang)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Voice playback is temporarily unavailable. You can still read or save the cited summary.",
+        ) from exc
+    return {
+        "audio_base64": tts.audio_base64,
+        "audio_mime_type": tts.mime_type,
+        "language_code": lang,
+        "model": tts.model,
+        "latency_ms": tts.latency_ms,
+    }
+
+
+@app.get("/api/benchmarks")
+async def get_benchmarks() -> dict[str, Any]:
+    """Return measured local checks, live Sarvam API evals, and honest known limits."""
+    bench_path = Path(__file__).resolve().parent.parent / "data" / "benchmarks_v10.json"
+    if not bench_path.exists():
+        raise HTTPException(status_code=404, detail="Benchmarks artifact not generated yet.")
+    return json.loads(bench_path.read_text(encoding="utf-8"))

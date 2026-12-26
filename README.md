@@ -26,10 +26,10 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/)
 
-1. **Zero-Friction Walkthrough — click `Judge Tour · 90s`** (right on the hero or top bar): runs a 4-step guided tour (Pre-Buy Money Check Scorecard → Tip vs. Filing Fact-Check → Clickable PDF Page 4 Inspector → Hindi Spoken Brief & Live Voice) with zero mic, login, or live-quota friction.
-2. **Pre-Buy Money Check — click `Check before you buy`**: opens the active Nifty 50 filing and auto-loads the 4-point **Pre-Buy Money Check Scorecard** (Growth, Margins, Balance Sheet, Biggest Watch-Out) with green/amber/red badges, **Sarvam Prism** reliability badge, clickable `[Page N]` citations, an interactive **"I plan to invest ₹___"** watch-out box, and the expandable **"How Bhav checked this"** pipeline trace.
-3. **Original Hook — click `Verify a Stock Tip`** (or the **Verify a Tip** tab): tap any 1-click WhatsApp forward preset (e.g. *"HDFC Bank PAT jumped 20% YoY"* → stamped **FALSE**, actual +4.7% YoY / ₹19,510 cr on **Page 4**) or paste/speak your own stock tip, then copy the verdict card.
-4. **Deep Research & Live Voice**: open the **Red Flags** tab and click **Deep Research Memo** (**Sarvam Cowork**) for a full bull/bear filing memo, or tap **Talk to Bhav** (**Sarvam Voice Agents**) for a live multilingual earnings call.
+1. **Guided Walkthrough — click `90s tour →`** (on the hero or workspace top bar): runs a 4-step walkthrough (Before you buy scorecard → Check a tip → Clickable PDF Page 4 Inspector → Hindi Spoken Brief & Live Voice) with zero mic, login, or live-quota friction.
+2. **Before You Buy — click `Before you buy`**: opens HDFC Bank Q2 FY27 and auto-loads the 4-point scorecard (Growth, Margins, Balance Sheet, Biggest Watch-Out) with **Sarvam Prism** checks, clickable `[Page N]` citations, an interactive **"I plan to invest ₹___"** box, **Hear summary** (Bulbul TTS), **Save card (PNG)**, and the expandable **"How we checked this"** trace.
+3. **Check a Tip — click `Check a tip`** (or the **Check a tip** tab): tap any preset WhatsApp forward (e.g. *"HDFC Bank PAT jumped 20% YoY"* → stamped **FALSE**, actual +4.7% YoY / ₹19,510 cr on **Page 4**), listen with **Hear summary**, or export a crisp 1080×1350 WhatsApp verdict card via **Save card (PNG)**.
+4. **Full Brief, Benchmarks & Live Voice**: open **Red Flags → Full Brief** (**Sarvam Cowork**), click **Benchmarks** in the header/footer for measured evals and known limits, or tap **Talk to Bhav** (**Sarvam Voice Agents**) for a live multilingual call.
 
 ## Try Bhav in 60 Seconds
 
@@ -38,17 +38,19 @@ Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.ama
 3. **Talk to the live earnings analyst:** In the workspace, use **Talk to Bhav — Live Earnings Voice Analyst** (**Sarvam Voice Agents**) to have a spoken conversation grounded in the 5 Q2 FY27 filings, in Indian languages with mid-call switching (3-minute call cap).
 4. **Verify every number & listen in your language:** Click any inline `[Page N]` citation to inspect the exact rendered PDF page side by side with **Sarvam Vision** tables, then generate or **Dub** a 60-second spoken brief (**Bulbul** + **Content Studio**).
 
-## Screenshots
+## Product Walkthrough (Desktop & Mobile)
 
-| Homepage | Research workspace |
+| Clean Editorial Hero (Desktop 1440×900) | Before You Buy Scorecard + ₹1,00,000 Watch-Out |
 | :---: | :---: |
-| ![Bhav homepage](docs/screenshots/bhav_homepage.png) | ![Bhav workspace answering a Hinglish HDFC Bank question with the cited PDF page](docs/screenshots/bhav_workspace_hdfc_citation.png) |
+| ![Bhav desktop hero](docs/screenshots/hero-desktop.png) | ![Before you buy scorecard with ₹1,00,000 watch-out and How we checked this trace](docs/screenshots/scorecard-desktop.png) |
 
-<p align="center">
-  <img alt="Bhav mobile view answering a Hinglish question with page citations" src="docs/screenshots/bhav_mobile_hinglish.png" width="320">
-</p>
+| Check a Tip (`FALSE` Stamp + Page 4 Proof + Save PNG) | HDFC Bank vs. ICICI Bank Compare (Aligned `₹ crore`) |
+| :---: | :---: |
+| ![Check a tip FALSE stamp with HDFC Bank Page 4 citation](docs/screenshots/tip-check-false.png) | ![Aligned HDFC Bank vs ICICI Bank Q2 FY27 comparison in ₹ crore](docs/screenshots/compare-hdfc-icici.png) |
 
-*Mobile-first workspace: a Hinglish question about HDFC Bank's Q2 FY27 standalone PAT, answered in Hindi with clickable page citations.*
+| Mobile Hero (390×844) | Mobile Workspace (390×844) |
+| :---: | :---: |
+| <img alt="Bhav mobile hero at 390px" src="docs/screenshots/hero-mobile.png" width="280"> | <img alt="Bhav mobile workspace at 390px" src="docs/screenshots/scorecard-mobile.png" width="280"> |
 
 ## What Bhav does
 

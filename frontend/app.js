@@ -579,8 +579,8 @@
     const chatFeed = $("chatFeed");
     if (chatFeed) {
       chatFeed.innerHTML =
-        '<div class="empty-state"><h3>Interrogate ' + escapeHtml(label) + "</h3>" +
-        "<p>Ask any question in 10 Indian languages + English, click <strong>Pre-Buy Money Check</strong> above, or pick a sample query. Every figure links to its exact PDF page.</p></div>";
+        '<div class="empty-state"><h3>Ask about ' + escapeHtml(label) + "</h3>" +
+        "<p>Ask any question in 10 Indian languages + English, click <strong>Before you buy</strong> above, or pick a sample query. Every figure links to its exact PDF page.</p></div>";
     }
     const briefOut = $("briefOutput");
     if (briefOut) {
@@ -592,7 +592,7 @@
     if (flagsOut) {
       flagsOut.innerHTML =
         '<div class="empty-state"><h3>Red-Flag &amp; Guidance Audit</h3>' +
-        "<p>Run an audit scan, Sarvam Prism triage, or Cowork Deep Research Memo on " + escapeHtml(label) + " with clickable page verification.</p></div>";
+        "<p>Run an audit scan, Sarvam Prism triage, or Cowork Full Brief on " + escapeHtml(label) + " with clickable page verification.</p></div>";
     }
   }
 
@@ -903,7 +903,7 @@
     return (
       '<details class="pipeline-trace-drawer">' +
       '<summary class="pipeline-trace-summary">' +
-      '<span>How Bhav checked this · ' + escapeHtml(products) + "</span>" +
+      '<span>How we checked this · ' + escapeHtml(products) + "</span>" +
       '<span>' + Math.round(totalMs) + ' ms ▾</span>' +
       "</summary>" +
       '<div class="pipeline-trace-rule"><strong>Rule:</strong> Every number must appear on the cited page, or Bhav refuses.</div>' +
@@ -1425,6 +1425,12 @@
         "</div>" +
         '<div class="msg-body">' + answerHtml + "</div>" +
         sourcesRow(citePills) +
+        '<div class="card-action-row">' +
+        '<button type="button" class="btn-card-action" id="mcHearBtn">Hear summary</button>' +
+        '<button type="button" class="btn-card-action" id="mcSavePngBtn">Save card (PNG)</button>' +
+        '<button type="button" class="btn-card-action" id="mcCopyBtn">Copy verdict</button>' +
+        "</div>" +
+        '<div class="hear-summary-note" id="mcHearNote" aria-live="polite"></div>' +
         renderPipelineTrace(data.pipeline_trace || []);
       out.appendChild(card);
       updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Compare (" + selected.length + " filings) · " + Math.round(data.latency_ms) + " ms" });
@@ -1686,6 +1692,412 @@
     );
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Bhav v10: Downloadable PNG Verdict Card (1080x1350 Canvas, Zero Backend Cost)
+  // ---------------------------------------------------------------------------
+  function _wrapCanvasLines(ctx, text, maxWidth, maxLines) {
+    const words = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+    const lines = [];
+    let current = "";
+    for (let i = 0; i < words.length; i++) {
+      const test = current ? current + " " + words[i] : words[i];
+      if (ctx.measureText(test).width > maxWidth && current) {
+        lines.push(current);
+        current = words[i];
+        if (maxLines && lines.length >= maxLines) break;
+      } else {
+        current = test;
+      }
+    }
+    if (current && (!maxLines || lines.length < maxLines)) lines.push(current);
+    if (maxLines && lines.length === maxLines && words.length > lines.join(" ").split(" ").length) {
+      lines[lines.length - 1] = lines[lines.length - 1].replace(/[.,;:\s]*$/, "") + "…";
+    }
+    return lines;
+  }
+
+  function _roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function downloadVerdictCardPng(opts) {
+    const W = 1080;
+    const H = 1350;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Background
+    ctx.fillStyle = "#0b0c10";
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle warm top glow
+    const grad = ctx.createRadialGradient(840, 140, 30, 840, 140, 620);
+    grad.addColorStop(0, "rgba(216, 179, 106, 0.14)");
+    grad.addColorStop(1, "rgba(11, 12, 16, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Outer frame
+    ctx.strokeStyle = "rgba(236, 231, 220, 0.12)";
+    ctx.lineWidth = 2;
+    _roundRectPath(ctx, 36, 36, W - 72, H - 72, 24);
+    ctx.stroke();
+
+    const pad = 84;
+    let y = 112;
+
+    // Brand mark + company label
+    ctx.fillStyle = "#ece7dc";
+    ctx.fillRect(pad, y - 28, 7, 34);
+    ctx.fillStyle = "#d8b36a";
+    ctx.fillRect(pad + 13, y - 18, 7, 24);
+    ctx.fillStyle = "rgba(236, 231, 220, 0.5)";
+    ctx.fillRect(pad + 26, y - 8, 7, 14);
+
+    ctx.fillStyle = "#ece7dc";
+    ctx.font = "600 32px Inter, system-ui, sans-serif";
+    ctx.fillText("bhav", pad + 48, y + 4);
+
+    ctx.fillStyle = "#9c968b";
+    ctx.font = "500 22px 'JetBrains Mono', monospace";
+    const rightTag = (opts.company || opts.filingId || "Filing") + " · Q2 FY27";
+    const tagW = ctx.measureText(rightTag).width;
+    ctx.fillText(rightTag, W - pad - tagW, y + 2);
+
+    // Divider
+    y += 42;
+    ctx.strokeStyle = "rgba(236, 231, 220, 0.1)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(pad, y);
+    ctx.lineTo(W - pad, y);
+    ctx.stroke();
+
+    // Verdict stamp
+    y += 54;
+    const stampText = String(opts.stamp || "CHECKED").toUpperCase();
+    const tone = opts.tone || "gold";
+    const stampColors = {
+      green: { bg: "rgba(63, 185, 124, 0.16)", border: "#3fb97c", text: "#63d99d" },
+      red: { bg: "rgba(224, 90, 90, 0.16)", border: "#e05a5a", text: "#f08080" },
+      amber: { bg: "rgba(224, 168, 75, 0.16)", border: "#e0a84b", text: "#f0c26e" },
+      slate: { bg: "rgba(142, 151, 168, 0.16)", border: "#8e97a8", text: "#c2cad8" },
+      gold: { bg: "rgba(216, 179, 106, 0.16)", border: "#d8b36a", text: "#e6c785" },
+    }[tone] || { bg: "rgba(216, 179, 106, 0.16)", border: "#d8b36a", text: "#e6c785" };
+
+    ctx.font = "600 26px 'JetBrains Mono', monospace";
+    const stampW = Math.max(190, ctx.measureText(stampText).width + 56);
+    _roundRectPath(ctx, pad, y, stampW, 56, 12);
+    ctx.fillStyle = stampColors.bg;
+    ctx.fill();
+    ctx.strokeStyle = stampColors.border;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = stampColors.text;
+    ctx.fillText(stampText, pad + 28, y + 37);
+
+    // Sub-kicker beside stamp
+    ctx.fillStyle = "#9c968b";
+    ctx.font = "500 22px Inter, system-ui, sans-serif";
+    ctx.fillText(opts.kindLabel || "Filing Check", pad + stampW + 22, y + 36);
+
+    y += 108;
+
+    if (opts.mode === "scorecard") {
+      // Summary headline
+      ctx.fillStyle = "#ece7dc";
+      ctx.font = "600 34px Inter, system-ui, sans-serif";
+      const sumLines = _wrapCanvasLines(ctx, opts.summary || "", W - pad * 2, 3);
+      for (const line of sumLines) {
+        ctx.fillText(line, pad, y);
+        y += 46;
+      }
+      y += 22;
+
+      // 4 scorecard tiles
+      const items = (opts.items || []).slice(0, 4);
+      items.forEach((it) => {
+        const boxH = 148;
+        _roundRectPath(ctx, pad, y, W - pad * 2, boxH, 16);
+        ctx.fillStyle = "#14161d";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(236, 231, 220, 0.1)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        const b = String(it.badge || "amber").toLowerCase();
+        const bCol = b === "green" ? "#63d99d" : b === "red" ? "#f08080" : "#f0c26e";
+        ctx.fillStyle = "#9c968b";
+        ctx.font = "600 20px 'JetBrains Mono', monospace";
+        ctx.fillText(String(it.title || it.key || "").toUpperCase(), pad + 26, y + 40);
+
+        ctx.fillStyle = bCol;
+        const bTxt = b.toUpperCase() + (it.page ? " · p." + it.page : "");
+        const bW = ctx.measureText(bTxt).width;
+        ctx.fillText(bTxt, W - pad - 26 - bW, y + 40);
+
+        ctx.fillStyle = "#ece7dc";
+        ctx.font = "600 27px Inter, system-ui, sans-serif";
+        const mLines = _wrapCanvasLines(ctx, it.metric || "", W - pad * 2 - 52, 1);
+        ctx.fillText(mLines[0] || "", pad + 26, y + 84);
+
+        ctx.fillStyle = "#b5afa4";
+        ctx.font = "400 21px Inter, system-ui, sans-serif";
+        const cleanDetail = String(it.detail || "").replace(/\*\*/g, "").replace(/\[Page\s*\d+\]/gi, "").trim();
+        const dLines = _wrapCanvasLines(ctx, cleanDetail, W - pad * 2 - 52, 1);
+        ctx.fillText(dLines[0] || "", pad + 26, y + 122);
+
+        y += boxH + 18;
+      });
+    } else {
+      // Tip / Claim mode
+      ctx.fillStyle = "#9c968b";
+      ctx.font = "500 20px 'JetBrains Mono', monospace";
+      ctx.fillText("CLAIM CHECKED", pad, y);
+      y += 38;
+
+      ctx.fillStyle = "#d8d2c7";
+      ctx.font = "italic 30px Georgia, serif";
+      const claimLines = _wrapCanvasLines(ctx, "“" + (opts.claim || "") + "”", W - pad * 2, 3);
+      for (const line of claimLines) {
+        ctx.fillText(line, pad, y);
+        y += 42;
+      }
+
+      y += 28;
+      ctx.fillStyle = "#ece7dc";
+      ctx.font = "600 36px Inter, system-ui, sans-serif";
+      const headLines = _wrapCanvasLines(ctx, opts.headline || "", W - pad * 2, 3);
+      for (const line of headLines) {
+        ctx.fillText(line, pad, y);
+        y += 48;
+      }
+
+      y += 28;
+      // Actual Filing Fact box
+      const cleanFact = String(opts.fact || "").replace(/\*\*/g, "").trim();
+      ctx.font = "400 26px Inter, system-ui, sans-serif";
+      const factLines = _wrapCanvasLines(ctx, cleanFact, W - pad * 2 - 56, 6);
+      const boxH = Math.max(180, 90 + factLines.length * 38);
+      _roundRectPath(ctx, pad, y, W - pad * 2, boxH, 18);
+      ctx.fillStyle = "#14161d";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(216, 179, 106, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = "#d8b36a";
+      ctx.font = "600 20px 'JetBrains Mono', monospace";
+      ctx.fillText("ACTUAL FILING FACT", pad + 28, y + 44);
+
+      ctx.fillStyle = "#ece7dc";
+      ctx.font = "400 26px Inter, system-ui, sans-serif";
+      let fy = y + 88;
+      for (const line of factLines) {
+        ctx.fillText(line, pad + 28, fy);
+        fy += 38;
+      }
+      y += boxH + 34;
+    }
+
+    // Cited page pills
+    const pages = Array.isArray(opts.pages) ? opts.pages : [];
+    if (pages.length) {
+      let px = pad;
+      const py = Math.min(y + 10, H - 200);
+      ctx.font = "500 22px 'JetBrains Mono', monospace";
+      pages.slice(0, 6).forEach((pg) => {
+        const lbl = "[Page " + pg + "]";
+        const pw = ctx.measureText(lbl).width + 32;
+        _roundRectPath(ctx, px, py, pw, 44, 10);
+        ctx.fillStyle = "rgba(216, 179, 106, 0.14)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(216, 179, 106, 0.45)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = "#d8b36a";
+        ctx.fillText(lbl, px + 16, py + 30);
+        px += pw + 12;
+      });
+    }
+
+    // Footer
+    const fy = H - 108;
+    ctx.strokeStyle = "rgba(236, 231, 220, 0.1)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(pad, fy - 34);
+    ctx.lineTo(W - pad, fy - 34);
+    ctx.stroke();
+
+    ctx.fillStyle = "#b5afa4";
+    ctx.font = "500 21px Inter, system-ui, sans-serif";
+    ctx.fillText("Checked against Q2 FY27 NSE/BSE filing · bhav", pad, fy);
+
+    ctx.fillStyle = "#807a70";
+    ctx.font = "400 19px Inter, system-ui, sans-serif";
+    const disc = "Not investment advice";
+    const discW = ctx.measureText(disc).width;
+    ctx.fillText(disc, W - pad - discW, fy);
+
+    const slug = String(opts.filingId || "filing").replace(/[^a-z0-9_-]/gi, "_");
+    const link = document.createElement("a");
+    link.download = "bhav-verdict-" + slug + ".png";
+    link.href = canvas.toDataURL("image/png");
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bhav v10: 1-Click Spoken Verdict ("Hear summary") via POST /api/tts
+  // ---------------------------------------------------------------------------
+  let _activeVerdictAudio = null;
+  let _activeVerdictBtn = null;
+
+  function _stopVerdictAudio() {
+    if (_activeVerdictAudio) {
+      try { _activeVerdictAudio.pause(); } catch {}
+      _activeVerdictAudio = null;
+    }
+    if (_activeVerdictBtn) {
+      _activeVerdictBtn.textContent = "Hear summary";
+      _activeVerdictBtn.classList.remove("is-playing");
+      _activeVerdictBtn.disabled = false;
+      _activeVerdictBtn = null;
+    }
+  }
+
+  async function playSpokenSummary(btn, text, noteEl) {
+    if (!btn || !text) return;
+    if (_activeVerdictBtn === btn && _activeVerdictAudio) {
+      _stopVerdictAudio();
+      return;
+    }
+    _stopVerdictAudio();
+    const lang = ($("langSelect") && $("langSelect").value) || "en-IN";
+    btn.disabled = true;
+    btn.textContent = "Loading audio…";
+    if (noteEl) noteEl.textContent = "";
+    try {
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: String(text).slice(0, 700), language_code: lang }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(typeof err.detail === "string" ? err.detail : "Voice playback unavailable right now.");
+      }
+      const data = await res.json();
+      if (!data.audio_base64) throw new Error("No audio returned.");
+      const audio = new Audio("data:" + (data.audio_mime_type || "audio/wav") + ";base64," + data.audio_base64);
+      _activeVerdictAudio = audio;
+      _activeVerdictBtn = btn;
+      btn.disabled = false;
+      btn.textContent = "Stop";
+      btn.classList.add("is-playing");
+      updateTelemetry({ ttsMs: data.latency_ms, actionLabel: "Spoken summary · " + Math.round(data.latency_ms || 0) + " ms" });
+      audio.addEventListener("ended", _stopVerdictAudio);
+      audio.addEventListener("error", _stopVerdictAudio);
+      await audio.play();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = "Hear summary";
+      btn.classList.remove("is-playing");
+      if (noteEl) noteEl.textContent = err.message || "Voice playback is unavailable right now.";
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bhav v10: Honest In-App Benchmarks Modal
+  // ---------------------------------------------------------------------------
+  function setBenchmarksModal(open) {
+    const modal = $("benchmarksModal");
+    if (!modal) return;
+    modal.classList.toggle("open", Boolean(open));
+    if (open) loadBenchmarksModal();
+  }
+
+  async function loadBenchmarksModal() {
+    const body = $("benchmarksBody");
+    if (!body) return;
+    body.innerHTML = '<div class="empty-state"><span class="spinner"></span> Loading measured benchmarks…</div>';
+    try {
+      const res = await fetch("/api/benchmarks", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      const det = data.deterministic_local_checks || {};
+      const live = data.live_sarvam_api_evals || {};
+      const langs = det.languages || {};
+      const sc = det.before_you_buy_scorecard || {};
+      const tips = det.check_a_tip || {};
+      const cmp = det.compare_hdfc_icici || {};
+      const upl = det.upload_pdf_validation || {};
+
+      const localRows = [
+        ["10 Indian Languages + English", (langs.passed || 0) + " / " + (langs.total || 0), "Deterministic local", langs.passed === langs.total],
+        ["Before you buy (5 Nifty 50 filings)", (sc.passed || 0) + " / " + (sc.total || 0), "Deterministic local", sc.passed === sc.total],
+        ["Check a tip presets", (tips.passed || 0) + " / " + (tips.total || 0), "Deterministic local", tips.passed === tips.total],
+        ["HDFC vs ICICI Compare (₹ crore)", cmp.passed ? "Pass" : "Fail", Math.round(cmp.latency_ms || 0) + " ms local", Boolean(cmp.passed)],
+        ["Upload PDF validation (400 guards)", upl.passed ? "3 / 3" : "Fail", Math.round(upl.latency_ms || 0) + " ms local", Boolean(upl.passed)],
+      ].map(([name, score, mode, ok]) =>
+        "<tr><td>" + escapeHtml(name) + '</td><td class="' + (ok ? "bench-pass" : "bench-warn") + '">' + escapeHtml(score) + "</td><td>" + escapeHtml(mode) + "</td></tr>"
+      ).join("");
+
+      const liveRows = (live.suites || []).map((s) => {
+        const acc = typeof s.numeric_accuracy === "number"
+          ? Math.round(s.numeric_accuracy * 100) + "% num"
+          : typeof s.abstention_rate === "number"
+            ? Math.round(s.abstention_rate * 100) + "% refusal"
+            : "—";
+        const cite = typeof s.citation_recall === "number"
+          ? Math.round(s.citation_recall * 100) + "% cite"
+          : "—";
+        const lat = typeof s.latency_p50_ms === "number" ? Math.round(s.latency_p50_ms) + " ms" : "—";
+        const warn = typeof s.citation_recall === "number" && s.citation_recall < 1;
+        return (
+          "<tr><td>" + escapeHtml(s.suite) + "</td>" +
+          "<td>" + escapeHtml(String(s.cases || 0)) + "</td>" +
+          '<td class="' + (warn ? "bench-warn" : "bench-pass") + '">' + escapeHtml(acc + (cite !== "—" ? " · " + cite : "")) + "</td>" +
+          "<td>" + escapeHtml(lat) + "</td></tr>"
+        );
+      }).join("");
+
+      const limitsHtml = (data.known_limits || []).map((l) => "<li>" + escapeHtml(l) + "</li>").join("");
+
+      body.innerHTML =
+        '<p class="bench-note">' + escapeHtml(data.note || "") + "</p>" +
+        '<div class="bench-summary-grid">' +
+        '<div class="bench-stat"><div class="bench-stat-val">' + escapeHtml((langs.indian_languages_count || 10) + " + EN") + '</div><div class="bench-stat-lbl">Indian languages tested</div></div>' +
+        '<div class="bench-stat"><div class="bench-stat-val">' + escapeHtml(String(live.total_live_cases || 41)) + '</div><div class="bench-stat-lbl">Live Sarvam API evals</div></div>' +
+        '<div class="bench-stat"><div class="bench-stat-val">' + escapeHtml((sc.passed || 0) + "/" + (sc.total || 0)) + '</div><div class="bench-stat-lbl">Nifty 50 scorecards</div></div>' +
+        '<div class="bench-stat"><div class="bench-stat-val">90%</div><div class="bench-stat-lbl">Live multilingual cite recall</div></div>' +
+        "</div>" +
+        '<div><h4 class="bench-section-title">Deterministic Local Checks</h4>' +
+        '<table class="bench-table"><thead><tr><th>Suite</th><th>Result</th><th>Mode</th></tr></thead><tbody>' + localRows + "</tbody></table></div>" +
+        '<div><h4 class="bench-section-title">Measured Live Sarvam API Evals</h4>' +
+        '<table class="bench-table"><thead><tr><th>Suite</th><th>Cases</th><th>Measured Score</th><th>P50 Latency</th></tr></thead><tbody>' + liveRows + "</tbody></table></div>" +
+        '<div><h4 class="bench-section-title">Known Limits</h4><ul class="bench-limits">' + limitsHtml + "</ul></div>";
+    } catch (err) {
+      body.innerHTML = '<div class="empty-state"><h3>Benchmarks unavailable</h3><p>' + escapeHtml(err.message) + "</p></div>";
+    }
+  }
+
   async function runMoneyCheckScorecard(opts) {
     opts = opts || {};
     const fid = state.activeFilingId;
@@ -1703,7 +2115,7 @@
     const card = document.createElement("div");
     card.className = "msg-card assistant money-check-card";
     card.innerHTML =
-      '<div class="msg-meta"><span>Pre-Buy Money Check Scorecard · Sarvam 105B + Prism</span></div>' +
+      '<div class="msg-meta"><span>Before you buy · Sarvam 105B + Prism</span></div>' +
       '<div class="msg-body"><span class="spinner"></span> Running 4-point pre-buy filing check (Growth, Margins, Balance Sheet, Watch-Out)…</div>';
     feed.prepend(card);
 
@@ -1747,11 +2159,11 @@
         : "Check cited pages";
 
       card.innerHTML =
-        '<div class="msg-meta"><span>Pre-Buy Money Check · ' + escapeHtml(data.company || fid) + "</span>" +
+        '<div class="msg-meta"><span>Before you buy · ' + escapeHtml(data.company || fid) + "</span>" +
         '<span class="meta-caption"><span class="meta-verified">' + escapeHtml(verifiedNote) + "</span>" +
         (prismParts.length ? '<span class="meta-dot">·</span><span>Prism: ' + escapeHtml(prismParts.join(" · ")) + "</span>" : "") +
         '<span class="meta-dot">·</span><span>' + fmtSecs(data.latency_ms) + "</span></span></div>" +
-        '<div class="mc-verdict" style="margin-top:0;margin-bottom:10px;padding-top:0;border-top:none;"><strong>Pre-Buy Takeaway:</strong> ' + escapeHtml(data.overall_verdict || "") + "</div>" +
+        '<div class="mc-verdict" style="margin-top:0;margin-bottom:10px;padding-top:0;border-top:none;"><strong>Summary:</strong> ' + escapeHtml(data.overall_verdict || "") + "</div>" +
         '<div class="mc-grid">' + tilesHtml + "</div>" +
         '<div class="mc-invest-box">' +
         '<div class="mc-invest-row">' +
@@ -1783,7 +2195,49 @@
         });
       });
 
-      updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Pre-Buy Money Check · " + Math.round(data.latency_ms || 0) + " ms" });
+      const mcSummaryText = (data.company || fid) + " Q2 FY27 check. " + (data.overall_verdict || "");
+      const mcHearBtn = card.querySelector("#mcHearBtn");
+      const mcHearNote = card.querySelector("#mcHearNote");
+      if (mcHearBtn) {
+        mcHearBtn.addEventListener("click", () => playSpokenSummary(mcHearBtn, mcSummaryText, mcHearNote));
+      }
+      const mcSavePngBtn = card.querySelector("#mcSavePngBtn");
+      if (mcSavePngBtn) {
+        mcSavePngBtn.addEventListener("click", () => {
+          const reds = items.filter((it) => String(it.badge || "").toLowerCase() === "red").length;
+          const ambers = items.filter((it) => String(it.badge || "").toLowerCase() === "amber").length;
+          downloadVerdictCardPng({
+            mode: "scorecard",
+            filingId: fid,
+            company: data.company || fid,
+            stamp: reds > 0 ? "WATCH CAREFULLY" : ambers > 1 ? "CHECK DETAILS" : "SOLID FILING",
+            tone: reds > 0 ? "red" : ambers > 1 ? "amber" : "green",
+            kindLabel: "Before you buy · 4-Point Check",
+            summary: data.overall_verdict || "",
+            items: items,
+            pages: data.cited_pages || [],
+          });
+        });
+      }
+      const mcCopyBtn = card.querySelector("#mcCopyBtn");
+      if (mcCopyBtn) {
+        mcCopyBtn.addEventListener("click", async () => {
+          const txt =
+            "Bhav Before you buy — " + (data.company || fid) + " (Q2 FY27)\n" +
+            (data.overall_verdict || "") + "\n" +
+            items.map((it) => "- " + (it.title || it.key) + " [" + String(it.badge || "").toUpperCase() + "]: " + (it.metric || "") + " (p." + (it.page || 1) + ")").join("\n") +
+            "\nNot investment advice.";
+          try {
+            await navigator.clipboard.writeText(txt);
+            mcCopyBtn.textContent = "Copied ✓";
+            setTimeout(() => { mcCopyBtn.textContent = "Copy verdict"; }, 1800);
+          } catch {
+            mcCopyBtn.textContent = "Copy manually";
+          }
+        });
+      }
+
+            updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Before you buy · " + Math.round(data.latency_ms || 0) + " ms" });
       if (data.cited_pages && data.cited_pages.length) {
         loadInspectorPage(fid, data.cited_pages[0], !opts.auto);
       }
@@ -1792,7 +2246,7 @@
       }
     } catch (err) {
       card.innerHTML =
-        '<div class="msg-meta"><span>Pre-Buy Money Check</span></div>' +
+        '<div class="msg-meta"><span>Before you buy</span></div>' +
         '<div class="msg-body" style="color:var(--tone-watch)">Scorecard unavailable: ' + escapeHtml(err.message) + "</div>";
     } finally {
       if (btn) btn.disabled = false;
@@ -1857,12 +2311,15 @@
         '<div class="claim-verdict-top">' +
         '<span class="claim-stamp ' + stampCls + '">' + escapeHtml(verdict) + "</span>" +
         '<span class="meta-caption">' + escapeHtml(data.company || fid) + ' · ' + fmtSecs(data.latency_ms) + "</span>" +
-        '<button type="button" class="claim-copy-btn" id="copyVerdictCardBtn">Copy Verdict Card</button>' +
+        '<button type="button" class="claim-copy-btn" id="copyVerdictCardBtn">Copy verdict</button>' +
+        '<button type="button" class="claim-copy-btn" id="claimSavePngBtn">Save card (PNG)</button>' +
+        '<button type="button" class="claim-copy-btn" id="claimHearBtn">Hear summary</button>' +
         "</div>" +
         '<div class="claim-quote">“' + escapeHtml(claim) + "”</div>" +
         '<h4 class="claim-headline">' + escapeHtml(data.headline || "") + "</h4>" +
         '<div class="claim-explanation">' + renderRichMarkdown(data.explanation || "", fid) + "</div>" +
         '<div class="claim-fact-box"><strong>Actual Filing Fact:</strong> ' + renderRichMarkdown(data.actual_filing_fact || "", fid) + "</div>" +
+        '<div class="hear-summary-note" id="claimHearNote" aria-live="polite"></div>' +
         (citeChips ? '<div class="sources-row"><span class="sources-label">Proof</span>' + citeChips + "</div>" : "") +
         renderPipelineTrace(data.pipeline_trace || []) +
         "</div>";
@@ -1873,14 +2330,39 @@
           try {
             await navigator.clipboard.writeText(shareText);
             copyBtn.textContent = "Copied ✓";
-            setTimeout(() => { copyBtn.textContent = "Copy Verdict Card"; }, 1800);
+            setTimeout(() => { copyBtn.textContent = "Copy verdict"; }, 1800);
           } catch {
             copyBtn.textContent = "Copy manually";
           }
         });
       }
 
-      updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Claim Check [" + verdict + "] · " + Math.round(data.latency_ms || 0) + " ms" });
+      const claimSavePngBtn = $("claimSavePngBtn");
+      if (claimSavePngBtn) {
+        claimSavePngBtn.addEventListener("click", () => {
+          const tone = verdict === "TRUE" ? "green" : verdict === "FALSE" ? "red" : verdict === "MISLEADING" ? "amber" : "slate";
+          downloadVerdictCardPng({
+            mode: "claim",
+            filingId: fid,
+            company: data.company || fid,
+            stamp: verdict,
+            tone: tone,
+            kindLabel: "Tip vs. Filing Check",
+            claim: claim,
+            headline: data.headline || "",
+            fact: data.actual_filing_fact || "",
+            pages: pages,
+          });
+        });
+      }
+      const claimHearBtn = $("claimHearBtn");
+      const claimHearNote = $("claimHearNote");
+      if (claimHearBtn) {
+        const spokenVerdict = "Verdict: " + verdict + ". " + (data.headline || "") + " " + (data.actual_filing_fact || "");
+        claimHearBtn.addEventListener("click", () => playSpokenSummary(claimHearBtn, spokenVerdict, claimHearNote));
+      }
+
+            updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Claim Check [" + verdict + "] · " + Math.round(data.latency_ms || 0) + " ms" });
       if (pages.length) {
         loadInspectorPage(fid, pages[0], true);
       }
@@ -1896,7 +2378,7 @@
   // ---------------------------------------------------------------------------
   const JUDGE_TOUR_STEPS = [
     {
-      title: "1/4 · Pre-Buy Money Check Scorecard",
+      title: "1/4 · Before you buy",
       desc: "Instant 4-point pre-buy check on HDFC Bank Q2 FY27 (Growth, Margins, Balance Sheet, Watch-Out) with Sarvam Prism and 'I plan to invest ₹___' watch-outs — zero quota burn.",
       run: async () => {
         state.activeFilingId = "hdfc_bank_q2_fy27";
@@ -1908,7 +2390,7 @@
       },
     },
     {
-      title: "2/4 · Original Hook: Tip / Claim vs. Filing",
+      title: "2/4 · Check a tip",
       desc: "Catches a false WhatsApp forward ('HDFC Bank PAT jumped 20% YoY') and stamps FALSE against the real Q2 FY27 filing (+4.7% YoY, ₹19,510 cr) with Page 4 proof.",
       run: async () => {
         switchTab("claim");
@@ -1956,7 +2438,7 @@
     judgeTourIdx = idx;
     const step = JUDGE_TOUR_STEPS[idx];
     banner.hidden = false;
-    $("jtStepBadge").textContent = "JUDGE TOUR · STEP " + (idx + 1) + " / " + JUDGE_TOUR_STEPS.length;
+    $("jtStepBadge").textContent = "90S TOUR · STEP " + (idx + 1) + " / " + JUDGE_TOUR_STEPS.length;
     $("jtStepTitle").textContent = step.title;
     $("jtStepDesc").textContent = step.desc;
     $("jtPrevBtn").disabled = idx === 0;
@@ -1983,7 +2465,7 @@
     if (btn) btn.disabled = true;
     const box = document.createElement("div");
     box.className = "msg-card cowork-card";
-    box.innerHTML = '<div class="msg-meta"><span>Deep Research Memo · Sarvam Cowork</span></div><div class="msg-body"><span class="spinner"></span> Building a multi-angle pre-buy memo (thesis, financial highlights, bull/bear risks, and next-quarter watchpoints)…</div>';
+    box.innerHTML = '<div class="msg-meta"><span>Full Brief · Sarvam Cowork</span></div><div class="msg-body"><span class="spinner"></span> Building a multi-angle pre-buy memo (thesis, financial highlights, bull/bear risks, and next-quarter watchpoints)…</div>';
     if (out.querySelector(".empty-state")) out.innerHTML = "";
     out.querySelectorAll(".cowork-card").forEach((el) => el.remove());
     out.prepend(box);
@@ -2001,13 +2483,13 @@
       const offline = String(data.agent_id || "").includes("offline");
       const metaRight = escapeHtml(data.company || "") + (offline ? " · offline preview" : "") + (typeof data.latency_ms === "number" && data.latency_ms > 0 ? " · " + fmtSecs(data.latency_ms) : "");
       box.innerHTML =
-        '<div class="msg-meta"><span>Deep Research Memo · Sarvam Cowork</span><span class="mono">' + metaRight + "</span></div>" +
+        '<div class="msg-meta"><span>Full Brief · Sarvam Cowork</span><span class="mono">' + metaRight + "</span></div>" +
         '<div class="msg-body">' + renderRichMarkdown(data.memo_markdown || "", fid) + "</div>" +
         prismPageChips(fid, data.cited_pages) +
         '<p class="prism-note">Structured pre-buy research memo grounded in the active filing, not investment advice. Click any page citation to inspect the original PDF.</p>';
-      updateTelemetry({ actionLabel: "Deep Research Memo · " + Math.round(data.latency_ms || 0) + " ms" });
+      updateTelemetry({ actionLabel: "Full Brief · " + Math.round(data.latency_ms || 0) + " ms" });
     } catch (err) {
-      box.innerHTML = '<div class="msg-meta"><span>Deep Research Memo · Sarvam Cowork</span></div><div class="msg-body" style="color:var(--tone-watch)">The research memo is unavailable right now. ' + escapeHtml(err.message) + " You can still run the audit scan or pre-buy check.</div>";
+      box.innerHTML = '<div class="msg-meta"><span>Full Brief · Sarvam Cowork</span></div><div class="msg-body" style="color:var(--tone-watch)">The research memo is unavailable right now. ' + escapeHtml(err.message) + " You can still run the audit scan or pre-buy check.</div>";
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -2385,6 +2867,16 @@
       selectUploadFile(e.dataTransfer.files[0]);
     });
     $("submitUploadBtn").addEventListener("click", doUploadPdf);
+
+    if ($("homeBenchmarksBtn")) $("homeBenchmarksBtn").addEventListener("click", () => setBenchmarksModal(true));
+    if ($("footerBenchmarksBtn")) $("footerBenchmarksBtn").addEventListener("click", () => setBenchmarksModal(true));
+    if ($("wsBenchmarksBtn")) $("wsBenchmarksBtn").addEventListener("click", () => setBenchmarksModal(true));
+    if ($("closeBenchmarksBtn")) $("closeBenchmarksBtn").addEventListener("click", () => setBenchmarksModal(false));
+    if ($("benchmarksModal")) {
+      $("benchmarksModal").addEventListener("click", (e) => {
+        if (e.target === $("benchmarksModal")) setBenchmarksModal(false);
+      });
+    }
 
     try {
       const h = await (await fetch("/health")).json();

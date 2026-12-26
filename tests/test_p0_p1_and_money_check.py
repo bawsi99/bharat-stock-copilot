@@ -185,7 +185,7 @@ def test_p1_frontend_homepage_compare_and_copy_fixes() -> None:
     assert "98 Pages Indexed" not in html
     assert "0% Hallucinations" not in html
     assert "Ask any Nifty 50 annual report" not in html
-    assert "2027 Resolution: Pre-Buy Filing Check" in html
+    assert "Check the filing <em>before you buy.</em>" in html
     assert 'id="moneyCheckBtn"' in html
 
     assert "state.filings.slice(0, 3)" not in js

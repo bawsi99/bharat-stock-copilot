@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#060608" />
-  <meta name="description" content="Bhav — voice-first Indian earnings & filings AI. Ask Nifty 50 filings by voice in 10 Indian languages — English, Hindi, Hinglish, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, Punjabi, and Odia (10 Indian languages + English) — with every number cited to the exact PDF page." />
+  <meta name="description" content="Bhav: check Indian earnings filings before you buy. Verify stock tips, spot red flags, and jump to the exact PDF page in 10 Indian languages plus English." />
   <meta name="application-name" content="Bhav" />
-  <meta property="og:title" content="Bhav — Voice-first Indian filings AI" />
+  <meta property="og:title" content="Bhav · Check the filing before you buy" />
   <meta property="og:site_name" content="Bhav" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Bhav — Voice-first Indian filings AI</title>
+  <title>Bhav · Check the filing before you buy</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%23060608%27/%3E%3Crect x=%276%27 y=%276%27 width=%273%27 height=%2720%27 rx=%271.5%27 fill=%27%23ece7dc%27/%3E%3Crect x=%2714.5%27 y=%2712%27 width=%273%27 height=%2714%27 rx=%271.5%27 fill=%27%23d8b36a%27/%3E%3Crect x=%2723%27 y=%2718%27 width=%273%27 height=%278%27 rx=%271.5%27 fill=%27%23ece7dc%27 fill-opacity=%270.55%27/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body class="view-home">
-  <!-- VIEW 1: ARCHITECTURAL 3D HOMEPAGE -->
+  <!-- VIEW 1: HOMEPAGE -->
   <div id="homeView">
     <nav class="home-nav">
       <div class="brand-mark">
@@ -27,7 +27,10 @@
       <div class="home-nav-center">
         <span id="homeFilingsCount">Q2 FY27 · 5 Nifty 50 filings</span>
       </div>
-      <button type="button" id="navOpenTerminalBtn" class="btn-architectural">Check before you buy →</button>
+      <div class="home-nav-actions">
+        <button type="button" id="homeBenchmarksBtn" class="btn-nav-link">Benchmarks</button>
+        <button type="button" id="navOpenTerminalBtn" class="btn-architectural">Before you buy →</button>
+      </div>
     </nav>
 
     <section class="hero-stage">
@@ -36,15 +39,15 @@
 
       <div class="hero-inner">
         <div class="hero-editorial">
-          <div class="hero-eyebrow">Save More Money · 2027 Resolution: Pre-Buy Filing Check · Sarvam AI</div>
-          <h1 class="hero-title">Never buy a stock without <em>checking the filing.</em></h1>
+          <div class="hero-eyebrow">Q2 FY27 · NSE &amp; BSE Filings · 10 Indian Languages</div>
+          <h1 class="hero-title">Check the filing <em>before you buy.</em></h1>
           <p class="hero-subcopy">
-            60-second pre-buy check in 10 Indian languages — verify stock tips, spot red flags, and jump to the exact PDF page before you invest.
+            Verify stock tips, spot red flags, and jump to the exact PDF page in your language.
           </p>
           <div class="hero-actions">
-            <button type="button" id="heroEnterTerminalBtn" class="btn-primary-hero">Check before you buy →</button>
-            <button type="button" id="heroJudgeTourBtn" class="btn-secondary-hero">Judge Tour · 90s</button>
-            <button type="button" id="heroVerifyTipBtn" class="btn-secondary-hero btn-tip-hero">Verify a Stock Tip</button>
+            <button type="button" id="heroEnterTerminalBtn" class="btn-primary-hero">Before you buy</button>
+            <button type="button" id="heroVerifyTipBtn" class="btn-secondary-hero btn-tip-hero">Check a tip</button>
+            <button type="button" id="heroJudgeTourBtn" class="btn-tour-link">90s tour →</button>
           </div>
         </div>
       </div>
@@ -61,14 +64,14 @@
           <div class="hero-tel-cell">
             <span class="hero-tel-value">10 Languages</span>
             <div class="hero-tel-meta">
-              <span class="hero-tel-label">Voice + Pre-Buy Check</span>
+              <span class="hero-tel-label">Voice + Filing Check</span>
               <span class="hero-tel-sub">Every number tied to a PDF page</span>
             </div>
           </div>
           <div class="hero-tel-cell">
             <span class="hero-tel-value">Tip vs. Filing</span>
             <div class="hero-tel-meta">
-              <span class="hero-tel-label">Catch False Forwards</span>
+              <span class="hero-tel-label">Check WhatsApp Forwards</span>
               <span class="hero-tel-sub">Refuses if not printed in filing</span>
             </div>
           </div>
@@ -79,103 +82,109 @@
     <section class="home-section">
       <div class="section-header">
         <div>
-          <div class="section-kicker">01 · Pre-Indexed Corporate Filings</div>
+          <div class="section-kicker">01 · Pre-Indexed Filings</div>
           <h2 class="section-title">Q2 FY27 Nifty 50 Coverage</h2>
         </div>
         <p class="section-note">
-          Every multi-column financial statement parsed via Sarvam Vision. Select any filing to enter the terminal with live page inspection.
+          Multi-column financial statements parsed with Sarvam Vision. Pick any filing to inspect numbers directly on the source page.
         </p>
       </div>
       <div id="homeFilingsGrid" class="filings-showcase"></div>
     </section>
 
-    <section class="home-section">
-      <div class="section-header">
-        <div>
-          <div class="section-kicker">02 · Sovereign Financial Stack</div>
-          <h2 class="section-title">Eleven Sarvam AI Products, One Research Desk</h2>
-        </div>
-        <p class="section-note">
-          Built natively on Sarvam's document intelligence, vernacular reasoning, and Indian speech pipeline with deterministic numeric grounding.
+    <section class="home-section home-section-arch">
+      <details class="built-with-sarvam" id="builtWithSarvam">
+        <summary class="built-with-sarvam-summary">
+          <div>
+            <div class="section-kicker">02 · Under the Hood</div>
+            <h2 class="section-title">Built with Sarvam · 11 Products</h2>
+          </div>
+          <span class="built-with-sarvam-toggle">View architecture ▾</span>
+        </summary>
+        <p class="section-note" style="margin:12px 0 24px;max-width:680px;">
+          Document parsing, vernacular reasoning, speech, translation, and decision checks built on Sarvam with numeric verification against cited pages.
         </p>
-      </div>
-      <div class="stack-grid">
-        <div class="stack-cell">
-          <div class="stack-num">01 / DOCUMENT OCR</div>
-          <div class="stack-name">Sarvam Vision</div>
-          <p class="stack-role">Extracts dense multi-column Indian balance sheets, standalone vs. consolidated tables, and footnotes into structured Markdown.</p>
-          <div class="stack-spec">108 Pages Indexed · 100% Table Recall</div>
+        <div class="stack-grid">
+          <div class="stack-cell">
+            <div class="stack-num">01 / DOCUMENT OCR</div>
+            <div class="stack-name">Sarvam Vision</div>
+            <p class="stack-role">Extracts multi-column Indian balance sheets, standalone vs. consolidated tables, and footnotes into structured Markdown.</p>
+            <div class="stack-spec">108 Pages Indexed · Multi-Column Tables</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">02 / REASONING</div>
+            <div class="stack-name">Sarvam 105B</div>
+            <p class="stack-role">Answers filing questions across 10 Indian languages with inline page citations and clean refusal when a figure is unstated.</p>
+            <div class="stack-spec">851 ms P50 · Page-Cited · Refuses if Unstated</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">03 / SPEECH INPUT</div>
+            <div class="stack-name">Saaras v4</div>
+            <p class="stack-role">Code-mixed speech recognition for natural Hinglish and Indian-language investor questions across 10 languages.</p>
+            <div class="stack-spec">Codemix STT · Live Mic Ready</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">04 / VOICE SYNTHESIS</div>
+            <div class="stack-name">Bulbul</div>
+            <p class="stack-role">Reads 60-second earnings briefs and concise verdict summaries aloud as playable WAV audio.</p>
+            <div class="stack-spec">3.53s Live Voice Round-Trip</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">05 / TRANSLATION</div>
+            <div class="stack-name">Mayura Translate</div>
+            <p class="stack-role">Formal financial translation of answers and KPI cards across 10 Indian languages including Odia.</p>
+            <div class="stack-spec">Formal Finance Register · Numbers Preserved</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">06 / VOICE DICTATION</div>
+            <div class="stack-name">Sarvam Dictate</div>
+            <p class="stack-role">Punctuated financial dictation with Indian market vocabulary (FY27, EBITDA, GNPA, NIM, Nifty 50).</p>
+            <div class="stack-spec">Review Before You Ask · Market Vocabulary</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">07 / TOKEN FACTORY</div>
+            <div class="stack-name">Token Factory</div>
+            <p class="stack-role">Gemma 4 (<code>gemma4</code>) reads the rendered filing page and explains its charts, tables, and headline figures. EmbeddingGemma 2 (<code>embeddinggemma-2</code>) 768-dim vectors blend with BM25 for page recall.</p>
+            <div class="stack-spec">gemma4 Multimodal Chart/Table Analysis · embeddinggemma-2 Semantic Retrieval</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">08 / DECISION SUPPORT</div>
+            <div class="stack-name">Sarvam Prism</div>
+            <p class="stack-role">Calibrated pre-buy triage scoring earnings tone, red-flag severity, and footnote caution probabilities.</p>
+            <div class="stack-spec">Tone · Risk Level · Caution · Cited Pages</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">09 / MULTILINGUAL DUBBING</div>
+            <div class="stack-name">Content Studio</div>
+            <p class="stack-role">Multi-language dubbing and SRT subtitles for earnings briefs across Indian languages.</p>
+            <div class="stack-spec">Dubbed Brief Audio · Synced Subtitles</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">10 / MANAGED AGENTS</div>
+            <div class="stack-name">Sarvam Cowork</div>
+            <p class="stack-role">Builds a multi-angle Full Brief covering thesis, financial highlights, bull/bear risks, and next-quarter watchpoints with page citations.</p>
+            <div class="stack-spec">Full Brief · Cited Pages</div>
+          </div>
+          <div class="stack-cell">
+            <div class="stack-num">11 / VOICE AGENTS</div>
+            <div class="stack-name">Sarvam Voice Agents</div>
+            <p class="stack-role">A live spoken earnings analyst (Samvaad) grounded in the 5 Q2 FY27 Nifty 50 filings with mid-call language switching.</p>
+            <div class="stack-spec">Live Call · Knowledge Base Grounded · 3-min Cap</div>
+          </div>
         </div>
-        <div class="stack-cell">
-          <div class="stack-num">02 / REASONING</div>
-          <div class="stack-name">Sarvam 105B</div>
-          <p class="stack-role">Answers financial queries across 10 Indian languages with strict inline page citations and clean refusal on unstated figures.</p>
-          <div class="stack-spec">851 ms P50 · Page-Cited &amp; Abstention-Guarded</div>
-        </div>
-        <div class="stack-cell">
-          <div class="stack-num">03 / SPEECH INPUT</div>
-          <div class="stack-name">Saaras v4</div>
-          <p class="stack-role">Code-mixed speech recognition engineered for natural Hinglish and Indian-language investor queries across 10 languages.</p>
-          <div class="stack-spec">Codemix STT · Live Mic Ready</div>
-        </div>
-        <div class="stack-cell">
-          <div class="stack-num">04 / VOICE SYNTHESIS</div>
-          <div class="stack-name">Bulbul</div>
-          <p class="stack-role">Renders 60-second vernacular executive earnings briefs and spoken Q&amp;A responses as downloadable WAV audio.</p>
-          <div class="stack-spec">3.53s Live Voice Round-Trip</div>
-        </div>
-        <div class="stack-cell">
-          <div class="stack-num">05 / TRANSLATION</div>
-          <div class="stack-name">Mayura Translate</div>
-          <p class="stack-role">One-click formal financial translation of answers and KPI cards across 10 Indian languages including Odia.</p>
-          <div class="stack-spec">Formal Finance Register · Numbers Preserved</div>
-        </div>
-        <div class="stack-cell">
-          <div class="stack-num">06 / VOICE DICTATION</div>
-          <div class="stack-name">Sarvam Dictate</div>
-          <p class="stack-role">Punctuated financial dictation with Indian market vocabulary (FY27, EBITDA, GNPA, NIM, Nifty 50).</p>
-          <div class="stack-spec">Review Before You Ask · Market Vocabulary</div>
-        </div>
-        <div class="stack-cell">
-          <div class="stack-num">07 / TOKEN FACTORY</div>
-          <div class="stack-name">Token Factory</div>
-          <p class="stack-role">Gemma 4 (<code>gemma4</code>) reads the rendered filing page and explains its charts, tables, and headline figures in your language. EmbeddingGemma 2 (<code>embeddinggemma-2</code>) 768-dim semantic vectors blend with BM25 for exact page recall across 300-page filings.</p>
-          <div class="stack-spec">gemma4 Multimodal Chart/Table Analysis · embeddinggemma-2 Semantic Retrieval</div>
-        </div>
-        <div class="stack-cell">
-          <div class="stack-num">08 / DECISION AI</div>
-          <div class="stack-name">Sarvam Prism</div>
-          <p class="stack-role">Calibrated System-1 pre-buy triage scoring earnings tone, red-flag severity, and footnote caution probabilities.</p>
-          <div class="stack-spec">Tone · Risk Level · Caution · Cited Pages</div>
-        </div>
-        <div class="stack-cell">
-          <div class="stack-num">09 / MULTILINGUAL DUBBING</div>
-          <div class="stack-name">Content Studio</div>
-          <p class="stack-role">Voice-cloned multi-language dubbing and SRT subtitles for executive earnings briefs across Indian languages.</p>
-          <div class="stack-spec">Dubbed Brief Audio · Synced Subtitles</div>
-        </div>
-        <div class="stack-cell">
-          <div class="stack-num">10 / MANAGED AGENTS</div>
-          <div class="stack-name">Sarvam Cowork</div>
-          <p class="stack-role">Builds a multi-angle Deep Research Memo — thesis, financial highlights, bull/bear risks, and next-quarter watchpoints — with inline page citations.</p>
-          <div class="stack-spec">Deep Research Memo · Cited Pages</div>
-        </div>
-        <div class="stack-cell">
-          <div class="stack-num">11 / VOICE AGENTS</div>
-          <div class="stack-name">Sarvam Voice Agents</div>
-          <p class="stack-role">A live spoken earnings analyst (Samvaad) grounded in the 5 Q2 FY27 Nifty 50 filings, answering in Indian languages with mid-call language switching.</p>
-          <div class="stack-spec">Live Call · Knowledge Base Grounded · 3-min Cap</div>
-        </div>
-      </div>
+      </details>
     </section>
 
     <footer class="home-footer">
-      <span>Bhav · Voice-first Indian earnings &amp; filings AI</span>
-      <span>Powered by Sarvam AI · Q2 FY27 Filings</span>
+      <span>Bhav · Indian earnings &amp; filings, checked by page</span>
+      <div class="home-footer-links">
+        <button type="button" id="footerBenchmarksBtn" class="btn-nav-link">Benchmarks &amp; Known Limits</button>
+        <span>Built with Sarvam · Q2 FY27 Filings</span>
+      </div>
     </footer>
   </div>
 
-  <!-- VIEW 2: INSTITUTIONAL RESEARCH WORKSPACE -->
+  <!-- VIEW 2: RESEARCH WORKSPACE -->
   <div id="workspaceView">
     <header class="ws-header">
       <div class="ws-header-left">
@@ -193,7 +202,8 @@
       </div>
 
       <div class="ws-controls">
-        <button type="button" id="wsJudgeTourBtn" class="btn-architectural btn-tour-pill" title="Run a 90-second zero-friction guided walkthrough">Judge Tour · 90s</button>
+        <button type="button" id="wsBenchmarksBtn" class="btn-nav-link ws-bench-btn" title="View measured benchmarks and known limits">Benchmarks</button>
+        <button type="button" id="wsJudgeTourBtn" class="btn-architectural btn-tour-pill" title="Run a 90-second guided walkthrough">90s tour</button>
         <select id="filingSelect" class="ws-select" aria-label="Select Filing"></select>
         <select id="langSelect" class="ws-select" aria-label="Select Language">
           <option value="en-IN">English (en-IN)</option>
@@ -211,14 +221,14 @@
       </div>
     </header>
 
-    <!-- 1-Click Judge Tour · 90s Guided Stepper Banner -->
-    <section id="judgeTourBanner" class="judge-tour-banner" aria-label="Judge Tour 90s Guided Walkthrough" hidden>
+    <!-- 90s Guided Tour Stepper Banner -->
+    <section id="judgeTourBanner" class="judge-tour-banner" aria-label="90s Guided Walkthrough" hidden>
       <div class="jt-head">
-        <span class="jt-pill" id="jtStepBadge">JUDGE TOUR · STEP 1 / 4</span>
-        <strong class="jt-title" id="jtStepTitle">Pre-Buy Money Check Scorecard</strong>
-        <button type="button" id="jtCloseBtn" class="jt-close" aria-label="Exit Judge Tour">✕ Exit</button>
+        <span class="jt-pill" id="jtStepBadge">90S TOUR · STEP 1 / 4</span>
+        <strong class="jt-title" id="jtStepTitle">Before you buy</strong>
+        <button type="button" id="jtCloseBtn" class="jt-close" aria-label="Exit Tour">✕ Exit</button>
       </div>
-      <p class="jt-desc" id="jtStepDesc">Auto-runs the 4-point Pre-Buy Money Check Scorecard on HDFC Bank Q2 FY27 with Sarvam Prism and clickable page citations.</p>
+      <p class="jt-desc" id="jtStepDesc">Runs the 4-point Before you buy check on HDFC Bank Q2 FY27 with Sarvam Prism and clickable page citations.</p>
       <div class="jt-actions">
         <button type="button" id="jtPrevBtn" class="btn-architectural jt-btn" disabled>← Back</button>
         <div class="jt-dots" id="jtDots" aria-hidden="true"></div>
@@ -228,14 +238,13 @@
 
     <section id="kpiLedger" class="kpi-ledger" aria-label="Headline Filing KPIs"></section>
 
-    <!-- Sarvam Voice Agents (Samvaad): live earnings voice analyst. The real
-         <sarvam-widget> is mounted into #voiceAgentMount from /api/voice-agent/config. -->
+    <!-- Sarvam Voice Agents (Samvaad): live earnings voice analyst. -->
     <section id="voiceAgentBar" class="voice-agent-bar" aria-label="Talk to Bhav live earnings voice analyst" hidden>
       <div class="voice-agent-copy">
         <div class="voice-agent-kicker"><span class="voice-agent-dot" aria-hidden="true"></span>Live Voice · Sarvam Voice Agents</div>
-        <h2 class="voice-agent-title">Talk to Bhav — <em>Live Earnings Voice Analyst</em></h2>
-        <p class="voice-agent-desc">Have a spoken conversation with the Bhav Earnings Analyst, grounded in the 5 Q2 FY27 Nifty 50 filings (Reliance, HDFC Bank, ICICI Bank, Bharti Airtel, Wipro). Ask follow-ups naturally in 10 Indian languages + English (plus Assamese on live voice) — it switches language mid-call.</p>
-        <div class="voice-agent-meta"><span>Knowledge base · 5 filings</span><span>10 Indian languages + English (plus Assamese on live voice)</span><span>3-min call cap</span><span>Key stays server-side</span></div>
+        <h2 class="voice-agent-title">Talk to Bhav · <em>Live Earnings Call</em></h2>
+        <p class="voice-agent-desc">Speak directly with Bhav grounded in the 5 Q2 FY27 Nifty 50 filings (Reliance, HDFC Bank, ICICI Bank, Bharti Airtel, Wipro). Ask follow-ups in 10 Indian languages plus English (and Assamese on live voice), switching languages mid-call.</p>
+        <div class="voice-agent-meta"><span>5 filings grounded</span><span>10 Indian languages + English</span><span>3-min call cap</span><span>Key stays server-side</span></div>
       </div>
       <div class="voice-agent-stage">
         <div id="voiceAgentMount" class="voice-agent-mount" aria-live="polite"></div>
@@ -247,7 +256,7 @@
     <div class="mobile-pane-bar" id="mobilePaneBar">
       <div class="mobile-pane-seg" role="tablist" aria-label="Workspace pane">
         <button type="button" class="mobile-pane-btn active" data-pane="research" id="paneResearchBtn" role="tab" aria-selected="true">Research</button>
-        <button type="button" class="mobile-pane-btn" data-pane="inspector" id="paneInspectorBtn" role="tab" aria-selected="false">PDF Inspector · p.<span id="paneInspectorPage">1</span></button>
+        <button type="button" class="mobile-pane-btn" data-pane="inspector" id="paneInspectorBtn" role="tab" aria-selected="false">PDF Page · p.<span id="paneInspectorPage">1</span></button>
       </div>
     </div>
 
@@ -255,7 +264,7 @@
       <section class="ws-left">
         <nav class="ws-tabs" role="tablist">
           <button type="button" class="ws-tab active" data-tab="ask">Ask &amp; Voice</button>
-          <button type="button" class="ws-tab" data-tab="claim">Verify a Tip</button>
+          <button type="button" class="ws-tab" data-tab="claim">Check a tip</button>
           <button type="button" class="ws-tab" data-tab="brief">60s Audio Brief</button>
           <button type="button" class="ws-tab" data-tab="flags">Red Flags</button>
           <button type="button" class="ws-tab" data-tab="compare">Compare</button>
@@ -263,23 +272,23 @@
 
         <div id="tab-ask" class="tab-panel active">
           <div id="samplePrompts" class="prompt-strip"></div>
-          <div class="judge-try-row" id="judgeTryRow" aria-label="Quick tries for judges">
-            <span class="judge-try-label">Try in 1 click</span>
-            <button type="button" class="judge-try-btn money-check-cta" id="moneyCheckBtn" title="Run a 1-click 4-point Pre-Buy Money Check Scorecard (Growth, Margins, Balance Sheet, Watch-Out) verified by Sarvam Prism">Pre-Buy Money Check <span class="judge-try-sub">&middot; 4-Point + Prism</span></button>
+          <div class="judge-try-row" id="judgeTryRow" aria-label="Quick checks">
+            <span class="judge-try-label">Quick checks</span>
+            <button type="button" class="judge-try-btn money-check-cta" id="moneyCheckBtn" title="Run a 4-point Before you buy check (Growth, Margins, Balance Sheet, Watch-Out) with Sarvam Prism">Before you buy <span class="judge-try-sub">&middot; 4-Point + Prism</span></button>
             <button type="button" class="judge-try-btn" id="judgeVisualBtn" title="Token Factory Gemma 4 reads the cited filing page and explains its charts and tables">Visual Chart Read <span class="judge-try-sub">&middot; Gemma 4</span></button>
-            <button type="button" class="judge-try-btn" id="judgeTalkBtn" title="Jump to the Talk to Bhav live voice analyst (Sarvam Voice Agents)">Talk to Bhav <span class="judge-try-sub">&middot; Live Voice Call</span></button>
+            <button type="button" class="judge-try-btn" id="judgeTalkBtn" title="Jump to the Talk to Bhav live voice call">Talk to Bhav <span class="judge-try-sub">&middot; Live Voice Call</span></button>
           </div>
           <div id="chatFeed" class="scroll-feed">
             <div class="empty-state">
-              <h3>Interrogate the filing</h3>
-              <p>Ask any question in any of 10 Indian languages — English, Hindi, Hinglish, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, Punjabi, or Odia (10 Indian languages + English) — or select a sample query above. Click any footnote marker to inspect the exact PDF page.</p>
+              <h3>Ask about this filing</h3>
+              <p>Ask any question in 10 Indian languages plus English, or pick a sample query above. Click any citation pill to inspect the exact PDF page.</p>
             </div>
           </div>
           <form id="askForm" class="composer-bar">
-            <button type="button" id="micBtn" class="mic-btn" aria-label="Record voice query" title="Ask by voice — Saaras transcribes your question and Bhav answers aloud">
-                  <svg class="mic-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
-                  <span class="mic-label">Record</span>
-                </button>
+            <button type="button" id="micBtn" class="mic-btn" aria-label="Record voice query" title="Ask by voice: Saaras transcribes your question and Bhav answers aloud">
+              <svg class="mic-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
+              <span class="mic-label">Record</span>
+            </button>
             <input
               type="text"
               id="questionInput"
@@ -293,53 +302,53 @@
 
         <div id="tab-claim" class="tab-panel">
           <div class="claim-panel-head">
-            <div class="claim-panel-kicker">ORIGINAL HOOK · TIP / CLAIM VS. FILING</div>
-            <h3 class="claim-panel-title">Verify a Stock Tip or WhatsApp Forward</h3>
-            <p class="claim-panel-sub">Paste or dictate any stock tip, YouTube claim, or headline. Bhav checks it against the actual filing and stamps <strong>TRUE / FALSE / MISLEADING / NOT STATED</strong> with the exact PDF page.</p>
+            <div class="claim-panel-kicker">TIP VS. FILING</div>
+            <h3 class="claim-panel-title">Check a stock tip or WhatsApp forward</h3>
+            <p class="claim-panel-sub">Paste or dictate any stock tip, YouTube claim, or headline. We check it against the actual filing and stamp <strong>TRUE / FALSE / MISLEADING / NOT STATED</strong> with the exact PDF page.</p>
           </div>
-          <div class="claim-presets" id="claimPresets" aria-label="1-click sample stock tips">
+          <div class="claim-presets" id="claimPresets" aria-label="Sample stock tips">
             <button type="button" class="claim-preset-chip" data-fid="hdfc_bank_q2_fy27" data-claim="WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27">WhatsApp tip: HDFC PAT +20%?</button>
             <button type="button" class="claim-preset-chip" data-fid="bharti_airtel_q2_fy27" data-claim="Tip: Bharti Airtel net debt-to-EBITDA got worse this quarter">Tip: Airtel debt got worse?</button>
             <button type="button" class="claim-preset-chip" data-fid="icici_bank_q2_fy27" data-claim="Claim: ICICI Bank Gross NPA is above 2%">Claim: ICICI Gross NPA &gt; 2%?</button>
             <button type="button" class="claim-preset-chip" data-fid="reliance_q2_fy27" data-claim="Headline: Reliance Industries quarterly PAT crossed ₹29,000 crore in Q2 FY27">Headline: Reliance PAT &gt; ₹29k cr?</button>
           </div>
           <form id="claimForm" class="claim-form">
-            <textarea id="claimInput" class="claim-textarea" rows="2" placeholder="Paste any WhatsApp forward, stock tip, or headline to verify against the active filing…"></textarea>
+            <textarea id="claimInput" class="claim-textarea" rows="2" placeholder="Paste a WhatsApp forward, stock tip, or headline to check against the active filing…"></textarea>
             <div class="claim-form-actions">
               <button type="button" id="claimDictateBtn" class="btn-architectural" title="Speak a stock tip using Sarvam Dictate">Speak Tip</button>
-              <button type="submit" id="claimSubmitBtn" class="btn-action">Verify Against Filing</button>
+              <button type="submit" id="claimSubmitBtn" class="btn-action">Check against filing</button>
             </div>
           </form>
           <div id="claimOutput" class="panel-output">
             <div class="empty-state">
-              <h3>Catch misleading stock tips before you buy</h3>
-              <p>Tap any 1-click preset tip above (instant, zero quota) or paste your own claim to get a filing-cited verdict card.</p>
+              <h3>Check stock tips against the filing</h3>
+              <p>Pick a sample tip above or paste your own claim to get a filing-cited verdict card you can save as a PNG.</p>
             </div>
           </div>
         </div>
 
         <div id="tab-brief" class="tab-panel">
           <div class="panel-action-bar">
-            <div class="panel-action-desc">A grounded 60-second earnings brief, spoken by Bulbul in your selected language. Dub it into another Indian language with Content Studio.</div>
+            <div class="panel-action-desc">A 60-second earnings brief read aloud by Bulbul in your selected language. Dub it into another Indian language with Content Studio.</div>
             <div class="panel-action-buttons"><button type="button" id="genBriefBtn" class="btn-action">Generate Brief</button><label class="translate-to dub-to">into <select id="dubTargetSelect" class="translate-target" aria-label="Dub into language"></select></label><button type="button" id="dubBriefBtn" class="ws-upload-btn" title="Dub this earnings brief into another Indian language with Sarvam Content Studio">Dub Brief</button></div>
           </div>
           <div id="briefOutput" class="scroll-feed">
             <div class="empty-state">
-              <h3>60-Second Vernacular Earnings Brief</h3>
-              <p>Covers headline revenue, profit, margin trajectory, key growth drivers, and watch-outs — complete with a playable waveform deck and downloadable WAV file.</p>
+              <h3>60-Second Earnings Brief</h3>
+              <p>Covers headline revenue, profit, margin trajectory, key growth drivers, and watch-outs with playable audio and a downloadable WAV file.</p>
             </div>
           </div>
         </div>
 
         <div id="tab-flags" class="tab-panel">
           <div class="panel-action-bar">
-            <div class="panel-action-desc">Audit the active filing for margin compression, debt shifts, asset-quality stress, attrition, and guidance risks.</div>
-            <div class="panel-action-buttons"><button type="button" id="scanFlagsBtn" class="btn-action">Run Audit Scan</button><button type="button" id="prismTriageBtn" class="ws-upload-btn" title="Fast pre-buy read of tone, risk level, and caution, scored by Sarvam Prism">Pre-Buy Check</button><button type="button" id="coworkMemoBtn" class="ws-upload-btn" title="Generate a multi-angle pre-buy investment memo with thesis, bull/bear risks, financial highlights, and next-quarter checkpoints">Deep Research Memo</button></div>
+            <div class="panel-action-desc">Check the active filing for margin pressure, debt shifts, asset-quality stress, attrition, and guidance risks.</div>
+            <div class="panel-action-buttons"><button type="button" id="scanFlagsBtn" class="btn-action">Run Audit Scan</button><button type="button" id="prismTriageBtn" class="ws-upload-btn" title="Fast pre-buy read of tone, risk level, and caution, scored by Sarvam Prism">Pre-Buy Check</button><button type="button" id="coworkMemoBtn" class="ws-upload-btn" title="Generate a multi-angle Full Brief with thesis, bull/bear risks, financial highlights, and next-quarter watchpoints">Full Brief</button></div>
           </div>
           <div id="flagsOutput" class="scroll-feed">
             <div class="empty-state">
               <h3>Red-Flag &amp; Guidance Audit</h3>
-              <p>Extracts high-priority financial watch-outs directly from the filing with exact figures and clickable source page verification.</p>
+              <p>Surfaces high-priority financial watch-outs directly from the filing with exact figures and clickable source page verification.</p>
             </div>
           </div>
         </div>
@@ -364,8 +373,8 @@
           </div>
           <div id="compareOutput" class="scroll-feed">
             <div class="empty-state">
-              <h3>Cross-Company Ledger Comparison</h3>
-              <p>Compare 2 or 3 Nifty 50 filings side by side. Every cell citation routes directly to that company's exact PDF page.</p>
+              <h3>Side-by-Side Filing Comparison</h3>
+              <p>Compare 2 or 3 Nifty 50 filings side by side. Every cell citation links directly to that company's PDF page.</p>
             </div>
           </div>
         </div>
@@ -374,7 +383,7 @@
       <section class="ws-right">
         <div id="inspectorHeader" class="inspector-header">
           <button type="button" id="backToResearchBtn" class="inspector-back-btn">← Back to Research</button>
-        <div class="inspector-title-group">
+          <div class="inspector-title-group">
             <div class="inspector-kicker">Cited Page Inspector</div>
             <div id="inspectorTitle" class="inspector-title">Select a filing or citation…</div>
           </div>
@@ -405,7 +414,7 @@
         <div id="inspectorBody" class="inspector-body">
           <div class="empty-state">
             <h3>Document Verification</h3>
-            <p>Rendered PDF pages and Sarvam Vision tables appear here whenever you click a KPI cell or inline footnote citation.</p>
+            <p>Rendered PDF pages and Sarvam Vision tables appear here whenever you click a KPI cell or inline page citation.</p>
           </div>
         </div>
       </section>
@@ -438,6 +447,22 @@
       <div class="modal-footer">
         <button type="button" id="cancelUploadBtn" class="btn-architectural">Cancel</button>
         <button type="button" id="submitUploadBtn" class="btn-action" disabled>Ingest via Vision</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Benchmarks & Known Limits Modal -->
+  <div id="benchmarksModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="benchmarksModalTitle">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <div>
+          <div class="micro-label" style="color:var(--gold);margin-bottom:2px;">MEASURED QUALITY &amp; LIMITS</div>
+          <h3 id="benchmarksModalTitle">Benchmarks</h3>
+        </div>
+        <button type="button" id="closeBenchmarksBtn" class="icon-btn" aria-label="Close Benchmarks">✕</button>
+      </div>
+      <div id="benchmarksBody" class="benchmarks-body">
+        <div class="empty-state"><span class="spinner"></span> Loading measured benchmarks…</div>
       </div>
     </div>
   </div>

@@ -3967,3 +3967,261 @@ body.view-workspace {
     overflow-wrap: anywhere;
   }
 }
+
+/* ============================================================================
+   Bhav v10: De-AI Craft, Collapsible Architecture, Card Actions & Benchmarks
+   ============================================================================ */
+.home-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.btn-nav-link {
+  background: transparent;
+  border: none;
+  color: var(--text-stone, #9c968b);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: 6px;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+
+.btn-nav-link:hover {
+  color: var(--text-ivory, #ece7dc);
+  background: rgba(236, 231, 220, 0.06);
+}
+
+.btn-tour-link {
+  background: transparent;
+  border: none;
+  color: var(--text-stone, #a8a196);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 10px 10px;
+  cursor: pointer;
+  letter-spacing: 0.01em;
+  transition: color 0.18s ease;
+}
+
+.btn-tour-link:hover {
+  color: var(--gold, #d8b36a);
+}
+
+.home-section-arch {
+  padding-top: 12px;
+}
+
+.built-with-sarvam {
+  border: 1px solid rgba(236, 231, 220, 0.1);
+  border-radius: 12px;
+  background: rgba(16, 17, 22, 0.55);
+  padding: 20px 24px;
+}
+
+.built-with-sarvam-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+}
+
+.built-with-sarvam-summary::-webkit-details-marker {
+  display: none;
+}
+
+.built-with-sarvam-toggle {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  color: var(--gold, #d8b36a);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.built-with-sarvam[open] .built-with-sarvam-toggle {
+  opacity: 0.8;
+}
+
+.home-footer-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.card-action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  margin-bottom: 6px;
+}
+
+.btn-card-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(236, 231, 220, 0.05);
+  border: 1px solid rgba(236, 231, 220, 0.14);
+  color: var(--text-ivory, #ece7dc);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.btn-card-action:hover:not(:disabled) {
+  border-color: rgba(216, 179, 106, 0.55);
+  background: rgba(216, 179, 106, 0.1);
+  color: var(--gold, #d8b36a);
+}
+
+.btn-card-action:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.btn-card-action.is-playing {
+  border-color: rgba(216, 179, 106, 0.7);
+  background: rgba(216, 179, 106, 0.15);
+  color: var(--gold, #d8b36a);
+}
+
+.hear-summary-note {
+  font-size: 11.5px;
+  color: var(--text-stone, #9c968b);
+  margin-top: 4px;
+}
+
+/* Benchmarks Modal */
+.modal-card-wide {
+  max-width: 780px;
+  width: min(94vw, 780px);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.benchmarks-body {
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.bench-note {
+  font-size: 12px;
+  color: var(--text-stone, #9c968b);
+  margin: 0;
+}
+
+.bench-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bench-stat {
+  background: rgba(236, 231, 220, 0.035);
+  border: 1px solid rgba(236, 231, 220, 0.09);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+
+.bench-stat-val {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--gold, #d8b36a);
+}
+
+.bench-stat-lbl {
+  font-size: 11.5px;
+  color: var(--text-stone, #9c968b);
+  margin-top: 2px;
+}
+
+.bench-section-title {
+  font-size: 12px;
+  font-family: "JetBrains Mono", monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-ivory, #ece7dc);
+  margin: 0 0 8px;
+}
+
+.bench-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.2px;
+}
+
+.bench-table th,
+.bench-table td {
+  text-align: left;
+  padding: 7px 9px;
+  border-bottom: 1px solid rgba(236, 231, 220, 0.08);
+}
+
+.bench-table th {
+  color: var(--text-stone, #9c968b);
+  font-weight: 500;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bench-pass {
+  color: #53c78d;
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 500;
+}
+
+.bench-warn {
+  color: #e2b15b;
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 500;
+}
+
+.bench-limits {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-stone, #b5afa4);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (max-width: 680px) {
+  .bench-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ws-bench-btn {
+    display: none;
+  }
+  .built-with-sarvam {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .hero-tel-value {
+    font-size: 14.5px !important;
+    white-space: normal !important;
+    line-height: 1.2 !important;
+  }
+  .hero-tel-cell {
+    padding: 12px 10px !important;
+  }
+}

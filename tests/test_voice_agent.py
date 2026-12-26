@@ -200,11 +200,11 @@ def test_frontend_mounts_real_sarvam_widget_without_secret() -> None:
     html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
     js = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
     assert "https://cdn.jsdelivr.net/npm/@sarvam/voice-agents-embed@1.0.0" in html
-    assert "Talk to Bhav — <em>Live Earnings Voice Analyst</em>" in html
+    assert "Talk to Bhav · <em>Live Earnings Call</em>" in html
     assert 'document.createElement("sarvam-widget")' in js
     assert '"/api/voice-agent/config"' in js
     assert '"Talk to Bhav"' in js
-    assert "Eleven Sarvam AI Products" in html
+    assert "Built with Sarvam · 11 Products" in html
     real_key = ""
     env = ROOT / ".env"
     if env.exists():
