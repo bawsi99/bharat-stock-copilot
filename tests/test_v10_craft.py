@@ -108,3 +108,44 @@ def test_v10_screenshots_exist_and_embedded_in_readme():
         p = ROOT / "docs" / "screenshots" / name
         assert p.exists() and p.stat().st_size > 20_000, f"Missing or tiny screenshot: {name}"
         assert f"docs/screenshots/{name}" in readme
+
+
+def test_v10_audit_fixes_scorecard_buttons_units_and_benchmarks():
+    js = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+    hero_js = (ROOT / "frontend" / "hero3d.js").read_text(encoding="utf-8")
+    css = (ROOT / "frontend" / "styles.css").read_text(encoding="utf-8")
+    bench = (ROOT / "data" / "benchmarks_v10.json").read_text(encoding="utf-8")
+
+    # 1. Scorecard action buttons live inside runMoneyCheckScorecard, NOT inside runCompare
+    cmp_start = js.index("async function runCompare")
+    cmp_end = js.index("function setUploadModal", cmp_start)
+    compare_fn = js[cmp_start:cmp_end]
+    assert 'id="mcHearBtn"' not in compare_fn
+    assert 'id="mcSavePngBtn"' not in compare_fn
+    assert 'id="mcCopyBtn"' not in compare_fn
+
+    mc_start = js.index("async function runMoneyCheckScorecard")
+    mc_end = js.index("async function runClaimCheck", mc_start)
+    mc_fn = js[mc_start:mc_end]
+    assert 'id="mcHearBtn"' in mc_fn
+    assert 'id="mcSavePngBtn"' in mc_fn
+    assert 'id="mcCopyBtn"' in mc_fn
+
+    # 2. Hero 3D cards use unified ₹ crore units (no ₹346.2B / ₹247.5B)
+    assert "₹346.2B" not in hero_js
+    assert "₹247.5B" not in hero_js
+    assert "₹195.1B" not in hero_js
+    assert "₹32.0B" not in hero_js
+    assert "₹34,620 cr" in hero_js
+
+    # 3. De-AI: no colored left-edge stripes on scorecard tiles
+    assert ".mc-tile.mc-green { border-left:" not in css
+    assert ".mc-tile.mc-amber { border-left:" not in css
+    assert ".mc-tile.mc-red   { border-left:" not in css
+
+    # 4. Benchmarks cap says 15 MB (not 25 MB) and Known Limits precedes tables
+    assert "15 MB" in bench
+    assert "25 MB" not in bench
+    bench_fn_start = js.index("async function loadBenchmarksModal")
+    bench_fn = js[bench_fn_start : js.index("async function runMoneyCheckScorecard", bench_fn_start)]
+    assert bench_fn.index("Known Limits") < bench_fn.index("Deterministic Local Checks")

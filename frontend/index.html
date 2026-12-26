@@ -238,17 +238,16 @@
 
     <section id="kpiLedger" class="kpi-ledger" aria-label="Headline Filing KPIs"></section>
 
-    <!-- Sarvam Voice Agents (Samvaad): live earnings voice analyst. -->
+    <!-- Sarvam Voice Agents (Samvaad): compact live earnings voice bar. -->
     <section id="voiceAgentBar" class="voice-agent-bar" aria-label="Talk to Bhav live earnings voice analyst" hidden>
       <div class="voice-agent-copy">
-        <div class="voice-agent-kicker"><span class="voice-agent-dot" aria-hidden="true"></span>Live Voice · Sarvam Voice Agents</div>
+        <span class="voice-agent-dot" aria-hidden="true"></span>
         <h2 class="voice-agent-title">Talk to Bhav · <em>Live Earnings Call</em></h2>
-        <p class="voice-agent-desc">Speak directly with Bhav grounded in the 5 Q2 FY27 Nifty 50 filings (Reliance, HDFC Bank, ICICI Bank, Bharti Airtel, Wipro). Ask follow-ups in 10 Indian languages plus English (and Assamese on live voice), switching languages mid-call.</p>
-        <div class="voice-agent-meta"><span>5 filings grounded</span><span>10 Indian languages + English</span><span>3-min call cap</span><span>Key stays server-side</span></div>
+        <span class="voice-agent-sub">5 Nifty 50 filings · 10 Indian languages + English · 3-min call</span>
       </div>
       <div class="voice-agent-stage">
+        <span class="voice-agent-hint" id="voiceAgentHint">Tap to call</span>
         <div id="voiceAgentMount" class="voice-agent-mount" aria-live="polite"></div>
-        <span class="voice-agent-hint" id="voiceAgentHint">Tap to start a call</span>
       </div>
     </section>
 
@@ -274,9 +273,9 @@
           <div id="samplePrompts" class="prompt-strip"></div>
           <div class="judge-try-row" id="judgeTryRow" aria-label="Quick checks">
             <span class="judge-try-label">Quick checks</span>
-            <button type="button" class="judge-try-btn money-check-cta" id="moneyCheckBtn" title="Run a 4-point Before you buy check (Growth, Margins, Balance Sheet, Watch-Out) with Sarvam Prism">Before you buy <span class="judge-try-sub">&middot; 4-Point + Prism</span></button>
-            <button type="button" class="judge-try-btn" id="judgeVisualBtn" title="Token Factory Gemma 4 reads the cited filing page and explains its charts and tables">Visual Chart Read <span class="judge-try-sub">&middot; Gemma 4</span></button>
-            <button type="button" class="judge-try-btn" id="judgeTalkBtn" title="Jump to the Talk to Bhav live voice call">Talk to Bhav <span class="judge-try-sub">&middot; Live Voice Call</span></button>
+            <button type="button" class="judge-try-btn money-check-cta" id="moneyCheckBtn" title="Run a 4-point Before you buy check (Growth, Margins, Balance Sheet, Watch-Out)">Before you buy</button>
+            <button type="button" class="judge-try-btn" id="judgeVisualBtn" title="Read the cited filing page and explain its charts and tables">Read page charts</button>
+            <button type="button" class="judge-try-btn" id="judgeTalkBtn" title="Jump to the Talk to Bhav live voice call">Live voice call</button>
           </div>
           <div id="chatFeed" class="scroll-feed">
             <div class="empty-state">

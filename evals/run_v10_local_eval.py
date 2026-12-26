@@ -224,7 +224,7 @@ def run() -> dict:
         "known_limits": [
             "Multilingual live citation recall measured 9/10 (90%) rather than 10/10 — one regional-language answer stated the right number without repeating the page tag.",
             "Pre-indexed coverage is 5 Q2 FY27 Nifty 50 filings (Reliance, HDFC Bank, ICICI Bank, Bharti Airtel, Wipro); live NSE/BSE feeds are not auto-polled.",
-            "Uploaded scanned or image-heavy PDFs take 15-40 seconds to parse through Sarvam Vision OCR and are capped at 25 MB.",
+            "Uploaded scanned or image-heavy PDFs take 15-40 seconds to parse through Sarvam Vision OCR and are capped at 15 MB.",
             "Live voice playback (Bulbul) and live mic queries (Saaras) require an active Sarvam API key and are rate-limited to protect quota.",
             "Footnotes with mixed units (crore vs. million vs. billion) should always be verified directly on the linked PDF page before making any investment decision.",
         ],

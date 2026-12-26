@@ -31,10 +31,10 @@
       company: "HDFC Bank",
       period: "Q2 FY27 · PAGE 04",
       headlineLabel: "NET INTEREST INCOME",
-      headlineValue: "₹346.2B",
+      headlineValue: "₹34,620 cr",
       delta: "+9.7% YoY",
       rows: [
-        ["STANDALONE PAT", "₹195.1B", "+4.7%"],
+        ["STANDALONE PAT", "₹19,510 cr", "+4.7%"],
         ["NIM (IEA)", "3.32%", "p.3"],
         ["GROSS NPA / CAR", "1.11%", "18.9%"],
       ],
@@ -49,10 +49,10 @@
       company: "Wipro",
       period: "Q2 FY27 · PAGE 01",
       headlineLabel: "GROSS REVENUE",
-      headlineValue: "₹247.5B",
+      headlineValue: "₹24,750 cr",
       delta: "+9.1% YoY",
       rows: [
-        ["NET INCOME", "₹32.0B", "EPS ₹3.23"],
+        ["NET INCOME", "₹3,200 cr", "EPS ₹3.23"],
         ["IT MARGIN", "16.5%", "+50 bps"],
         ["BOOKINGS", "$2,595M", "p.1"],
       ],
@@ -319,8 +319,8 @@
 
       // Three isometric monolith plates
       [
-        { dx: 115, dy: -36, title: "WIPRO", val: "₹247.5B" },
-        { dx: -110, dy: 28, title: "HDFC BANK", val: "₹346.2B" },
+        { dx: 115, dy: -36, title: "WIPRO", val: "₹24,750 cr" },
+        { dx: -110, dy: 28, title: "HDFC BANK", val: "₹34,620 cr" },
         { dx: 0, dy: 0, title: "RELIANCE", val: "₹362,268 Cr" },
       ].forEach((p, idx) => {
         const floatY = Math.sin(t + idx * 1.9) * 8;

@@ -1425,12 +1425,6 @@
         "</div>" +
         '<div class="msg-body">' + answerHtml + "</div>" +
         sourcesRow(citePills) +
-        '<div class="card-action-row">' +
-        '<button type="button" class="btn-card-action" id="mcHearBtn">Hear summary</button>' +
-        '<button type="button" class="btn-card-action" id="mcSavePngBtn">Save card (PNG)</button>' +
-        '<button type="button" class="btn-card-action" id="mcCopyBtn">Copy verdict</button>' +
-        "</div>" +
-        '<div class="hear-summary-note" id="mcHearNote" aria-live="polite"></div>' +
         renderPipelineTrace(data.pipeline_trace || []);
       out.appendChild(card);
       updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Compare (" + selected.length + " filings) · " + Math.round(data.latency_ms) + " ms" });
@@ -2060,19 +2054,20 @@
       ).join("");
 
       const liveRows = (live.suites || []).map((s) => {
+        const n = Number(s.cases || 0);
         const acc = typeof s.numeric_accuracy === "number"
-          ? Math.round(s.numeric_accuracy * 100) + "% num"
+          ? Math.round(s.numeric_accuracy * n) + "/" + n + " num"
           : typeof s.abstention_rate === "number"
-            ? Math.round(s.abstention_rate * 100) + "% refusal"
+            ? Math.round(s.abstention_rate * n) + "/" + n + " refusal"
             : "—";
         const cite = typeof s.citation_recall === "number"
-          ? Math.round(s.citation_recall * 100) + "% cite"
+          ? Math.round(s.citation_recall * n) + "/" + n + " cite"
           : "—";
         const lat = typeof s.latency_p50_ms === "number" ? Math.round(s.latency_p50_ms) + " ms" : "—";
         const warn = typeof s.citation_recall === "number" && s.citation_recall < 1;
         return (
           "<tr><td>" + escapeHtml(s.suite) + "</td>" +
-          "<td>" + escapeHtml(String(s.cases || 0)) + "</td>" +
+          "<td>" + escapeHtml(String(n)) + "</td>" +
           '<td class="' + (warn ? "bench-warn" : "bench-pass") + '">' + escapeHtml(acc + (cite !== "—" ? " · " + cite : "")) + "</td>" +
           "<td>" + escapeHtml(lat) + "</td></tr>"
         );
@@ -2083,16 +2078,16 @@
       body.innerHTML =
         '<p class="bench-note">' + escapeHtml(data.note || "") + "</p>" +
         '<div class="bench-summary-grid">' +
-        '<div class="bench-stat"><div class="bench-stat-val">' + escapeHtml((langs.indian_languages_count || 10) + " + EN") + '</div><div class="bench-stat-lbl">Indian languages tested</div></div>' +
-        '<div class="bench-stat"><div class="bench-stat-val">' + escapeHtml(String(live.total_live_cases || 41)) + '</div><div class="bench-stat-lbl">Live Sarvam API evals</div></div>' +
-        '<div class="bench-stat"><div class="bench-stat-val">' + escapeHtml((sc.passed || 0) + "/" + (sc.total || 0)) + '</div><div class="bench-stat-lbl">Nifty 50 scorecards</div></div>' +
-        '<div class="bench-stat"><div class="bench-stat-val">90%</div><div class="bench-stat-lbl">Live multilingual cite recall</div></div>' +
+        '<div class="bench-stat"><div class="bench-stat-val">' + escapeHtml((langs.passed || 0) + "/" + (langs.total || 0)) + '</div><div class="bench-stat-lbl">Languages (10 Indian + EN)</div></div>' +
+        '<div class="bench-stat"><div class="bench-stat-val">' + escapeHtml((sc.passed || 0) + "/" + (sc.total || 0)) + '</div><div class="bench-stat-lbl">Nifty 50 filings</div></div>' +
+        '<div class="bench-stat"><div class="bench-stat-val">' + escapeHtml((tips.passed || 0) + "/" + (tips.total || 0)) + '</div><div class="bench-stat-lbl">Tip-check presets</div></div>' +
+        '<div class="bench-stat"><div class="bench-stat-val">9/10</div><div class="bench-stat-lbl">Live multilingual cite recall</div></div>' +
         "</div>" +
+        '<div><h4 class="bench-section-title">Known Limits</h4><ul class="bench-limits">' + limitsHtml + "</ul></div>" +
         '<div><h4 class="bench-section-title">Deterministic Local Checks</h4>' +
         '<table class="bench-table"><thead><tr><th>Suite</th><th>Result</th><th>Mode</th></tr></thead><tbody>' + localRows + "</tbody></table></div>" +
-        '<div><h4 class="bench-section-title">Measured Live Sarvam API Evals</h4>' +
-        '<table class="bench-table"><thead><tr><th>Suite</th><th>Cases</th><th>Measured Score</th><th>P50 Latency</th></tr></thead><tbody>' + liveRows + "</tbody></table></div>" +
-        '<div><h4 class="bench-section-title">Known Limits</h4><ul class="bench-limits">' + limitsHtml + "</ul></div>";
+        '<div><h4 class="bench-section-title">Measured Live Sarvam API Evals (' + escapeHtml(String(live.total_live_cases || 41)) + ' cases)</h4>' +
+        '<table class="bench-table"><thead><tr><th>Suite</th><th>Cases</th><th>Measured Score</th><th>P50 Latency</th></tr></thead><tbody>' + liveRows + "</tbody></table></div>";
     } catch (err) {
       body.innerHTML = '<div class="empty-state"><h3>Benchmarks unavailable</h3><p>' + escapeHtml(err.message) + "</p></div>";
     }
@@ -2115,7 +2110,7 @@
     const card = document.createElement("div");
     card.className = "msg-card assistant money-check-card";
     card.innerHTML =
-      '<div class="msg-meta"><span>Before you buy · Sarvam 105B + Prism</span></div>' +
+      '<div class="msg-meta"><span>Before you buy</span></div>' +
       '<div class="msg-body"><span class="spinner"></span> Running 4-point pre-buy filing check (Growth, Margins, Balance Sheet, Watch-Out)…</div>';
     feed.prepend(card);
 
@@ -2161,9 +2156,14 @@
       card.innerHTML =
         '<div class="msg-meta"><span>Before you buy · ' + escapeHtml(data.company || fid) + "</span>" +
         '<span class="meta-caption"><span class="meta-verified">' + escapeHtml(verifiedNote) + "</span>" +
-        (prismParts.length ? '<span class="meta-dot">·</span><span>Prism: ' + escapeHtml(prismParts.join(" · ")) + "</span>" : "") +
         '<span class="meta-dot">·</span><span>' + fmtSecs(data.latency_ms) + "</span></span></div>" +
-        '<div class="mc-verdict" style="margin-top:0;margin-bottom:10px;padding-top:0;border-top:none;"><strong>Summary:</strong> ' + escapeHtml(data.overall_verdict || "") + "</div>" +
+        '<div class="mc-verdict" style="margin-top:0;margin-bottom:8px;padding-top:0;border-top:none;"><strong>Summary:</strong> ' + escapeHtml(data.overall_verdict || "") + "</div>" +
+        '<div class="card-action-row" style="margin-top:0;margin-bottom:10px;">' +
+        '<button type="button" class="btn-card-action" id="mcHearBtn">Hear summary</button>' +
+        '<button type="button" class="btn-card-action" id="mcSavePngBtn">Save card (PNG)</button>' +
+        '<button type="button" class="btn-card-action" id="mcCopyBtn">Copy verdict</button>' +
+        "</div>" +
+        '<div class="hear-summary-note" id="mcHearNote" aria-live="polite"></div>' +
         '<div class="mc-grid">' + tilesHtml + "</div>" +
         '<div class="mc-invest-box">' +
         '<div class="mc-invest-row">' +
