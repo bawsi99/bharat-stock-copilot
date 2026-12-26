@@ -13,6 +13,10 @@
     inspectorNumPages: 1,
     inspectorView: "pdf",
     inspectorData: null,
+    visualResult: null,
+    visualError: null,
+    visualBusy: false,
+    visualSeq: 0,
     tableFilingId: null,
     zoomPct: 100,
     mediaRecorder: null,
@@ -563,8 +567,15 @@
   }
 
   async function loadInspectorPage(filingId, pageNum, flash) {
+    const nextPage = Math.max(1, Number(pageNum) || 1);
+    if (filingId !== state.inspectorFilingId || nextPage !== state.inspectorPage) {
+      state.visualSeq++;
+      state.visualResult = null;
+      state.visualError = null;
+      state.visualBusy = false;
+    }
     state.inspectorFilingId = filingId;
-    state.inspectorPage = Math.max(1, Number(pageNum) || 1);
+    state.inspectorPage = nextPage;
     const body = $("inspectorBody");
     body.innerHTML = '<div class="empty-state"><span class="spinner"></span> Rendering page…</div>';
     try {
@@ -582,6 +593,7 @@
       $("prevPageBtn").disabled = data.page <= 1;
       $("nextPageBtn").disabled = data.page >= state.inspectorNumPages;
       updateTelemetry({ parser: data.parser });
+      syncVisualButton();
       renderInspectorView();
       if (flash) {
         const hdr = $("inspectorHeader");
@@ -642,7 +654,90 @@
       body.appendChild(renderPdfStage());
       body.appendChild(renderVisionPanel());
     }
+    const visualPanel = buildVisualPanel();
+    if (visualPanel) body.appendChild(visualPanel);
     $("zoomLabel").textContent = state.zoomPct + "%";
+  }
+
+  // Token Factory Visual Page Analyzer (gemma4): reads the rendered PDF page image.
+  function syncVisualButton() {
+    const btn = $("analyzeVisualsBtn");
+    if (!btn) return;
+    btn.disabled = !state.inspectorData || state.visualBusy;
+    btn.classList.toggle("is-loading", state.visualBusy);
+    const label = btn.querySelector(".visual-pill-label");
+    if (label) label.textContent = state.visualBusy ? "Analyzing page · Gemma 4…" : "Analyze Visuals · Gemma 4";
+  }
+
+  function buildVisualPanel() {
+    const v = state.visualResult;
+    if (!v && !state.visualBusy && !state.visualError) return null;
+    const panel = document.createElement("div");
+    panel.className = "visual-analysis-panel";
+    panel.id = "visualAnalysisPanel";
+    const head =
+      '<div class="visual-analysis-head"><span class="visual-analysis-title">Visual Page Analysis · Token Factory Gemma 4</span>' +
+      (v && !state.visualBusy
+        ? '<span class="visual-analysis-meta">' + escapeHtml(v.model || "gemma4") + " · Page " + escapeHtml(String(v.page_number)) +
+          (typeof v.latency_ms === "number" ? " · " + fmtSecs(v.latency_ms) : "") + "</span>"
+        : "") +
+      '<button type="button" class="visual-analysis-close" id="visualAnalysisClose" title="Hide visual analysis" aria-label="Hide visual analysis">×</button></div>';
+    let bodyHtml;
+    if (state.visualBusy) {
+      bodyHtml = '<div class="visual-analysis-loading"><span class="spinner"></span> Gemma 4 is reading the charts and tables on page ' + escapeHtml(String(state.inspectorPage)) + "…</div>";
+    } else if (state.visualError) {
+      bodyHtml = '<div class="visual-analysis-error">' + escapeHtml(state.visualError) + "</div>";
+    } else {
+      bodyHtml = '<div class="visual-analysis-body">' + renderRichMarkdown(v.analysis, state.inspectorFilingId) + "</div>";
+    }
+    panel.innerHTML = head + bodyHtml;
+    const close = panel.querySelector("#visualAnalysisClose");
+    if (close) {
+      close.addEventListener("click", () => {
+        state.visualResult = null;
+        state.visualError = null;
+        if (state.inspectorData) renderInspectorView();
+      });
+    }
+    return panel;
+  }
+
+  async function analyzePageVisuals() {
+    if (!state.inspectorData || state.visualBusy) return;
+    const fid = state.inspectorFilingId;
+    const page = state.inspectorPage;
+    const lang = ($("langSelect") && $("langSelect").value) || "en-IN";
+    const seq = ++state.visualSeq;
+    state.visualBusy = true;
+    state.visualError = null;
+    state.visualResult = null;
+    syncVisualButton();
+    renderInspectorView();
+    try {
+      const res = await fetch("/api/page-visual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ company: fid, page_number: page, language_code: lang }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const detail = typeof data.detail === "string" ? data.detail : "HTTP " + res.status;
+        throw new Error(detail);
+      }
+      if (seq !== state.visualSeq || fid !== state.inspectorFilingId || page !== state.inspectorPage) return;
+      state.visualResult = data;
+    } catch (err) {
+      if (seq !== state.visualSeq || fid !== state.inspectorFilingId || page !== state.inspectorPage) return;
+      state.visualError = "Visual analysis failed: " + ((err && err.message) || "unknown error");
+    } finally {
+      if (seq === state.visualSeq) {
+        state.visualBusy = false;
+        syncVisualButton();
+        if (state.inspectorData) renderInspectorView();
+        const panel = $("visualAnalysisPanel");
+        if (panel && panel.scrollIntoView) panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    }
   }
 
   function fmtSecs(ms) {
@@ -1664,6 +1759,7 @@
     $("nextPageBtn").addEventListener("click", () => loadInspectorPage(state.inspectorFilingId, state.inspectorPage + 1));
     $("zoomOutBtn").addEventListener("click", () => { state.zoomPct = Math.max(60, state.zoomPct - 15); renderInspectorView(); });
     $("zoomInBtn").addEventListener("click", () => { state.zoomPct = Math.min(180, state.zoomPct + 15); renderInspectorView(); });
+    if ($("analyzeVisualsBtn")) $("analyzeVisualsBtn").addEventListener("click", analyzePageVisuals);
 
     document.querySelectorAll(".mobile-pane-btn").forEach((btn) => {
       btn.addEventListener("click", () => setMobilePane(btn.dataset.pane));

@@ -669,6 +669,7 @@ async def health() -> dict[str, Any]:
             "translate": client.translate_model,
             "dictate": "dictate (/v2/dictate)",
             "embeddings": client.embeddings_model,
+            "token_factory": client.token_factory_model,
             "prism": client.prism_model,
             "dubbing": "content-studio (/dubbing/jobs)",
             "cowork": "sarvam-cowork (/v2/agents, /v1/responses)",
@@ -741,6 +742,91 @@ async def get_filing_page_image(filing_id: str, page_num: int) -> FileResponse:
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to render page image: {exc}") from exc
     return FileResponse(rendered, media_type="image/png")
+
+
+class PageVisualRequest(BaseModel):
+    company: str = Field(..., min_length=1, max_length=120)
+    page_number: int = Field(default=1, ge=1)
+    language_code: str = Field(default="en-IN")
+    question: str | None = Field(default=None, max_length=400)
+
+
+def _resolve_filing_id_for_company(company: str) -> str:
+    """Map a filing_id ('hdfc_bank_q2_fy27') or company name ('HDFC Bank') to a filing_id."""
+    raw = (company or "").strip()
+    available = [f["filing_id"] for f in list_available_filings()]
+    if raw in available:
+        return raw
+    lowered = raw.lower()
+    slug = re.sub(r"[^a-z0-9]+", "_", lowered).strip("_")
+    for fid in available:
+        if fid.lower() == slug:
+            return fid
+    for fid in available:
+        name = display_company_name(fid).lower()
+        if lowered == name:
+            return fid
+    for fid in available:
+        name = display_company_name(fid).lower()
+        first = fid.split("_")[0]
+        if (name and (name in lowered or lowered in name)) or (len(first) >= 3 and first in lowered) or slug.startswith(fid.lower()):
+            return fid
+    raise HTTPException(status_code=404, detail=f"No filing found for company '{raw}'.")
+
+
+@app.post("/api/page-visual")
+async def page_visual_endpoint(request: Request, req: PageVisualRequest) -> dict[str, Any]:
+    """Token Factory Visual Page Analyzer: Gemma 4 (gemma4) reads the rendered PDF page image
+    and explains its charts, tables, and headline figures in the selected language."""
+    filing_id = _resolve_filing_id_for_company(req.company)
+    idx = await _get_index(filing_id)
+    page_num = req.page_number
+    if page_num < 1 or page_num > idx.filing.num_pages:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Page {page_num} out of range (1..{idx.filing.num_pages}) for '{filing_id}'.",
+        )
+    pdf_path = SAMPLE_FILINGS_DIR / f"{filing_id}.pdf"
+    if not pdf_path.exists():
+        raise HTTPException(status_code=404, detail=f"PDF source for '{filing_id}' not found.")
+    client = _get_sarvam_client()
+    if not client.is_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="SARVAM_API_KEY is not configured; set it in .env for live Token Factory visual analysis.",
+        )
+    out_png = PAGE_IMAGES_DIR / f"{filing_id}_p{page_num}.png"
+    try:
+        rendered = await asyncio.to_thread(_render_pdf_page_png, pdf_path, page_num, out_png)
+        image_bytes = await asyncio.to_thread(rendered.read_bytes)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to render page image: {exc}") from exc
+    lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
+    company_label = display_company_name(filing_id, idx.filing.title)
+    _reserve_live_call(request)
+    try:
+        res = await client.token_factory_analyze_page_image(
+            image_bytes,
+            company=company_label,
+            page_number=page_num,
+            language_code=lang,
+            question=req.question,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Visual page analysis is temporarily unavailable.") from exc
+    if not res.content:
+        raise HTTPException(status_code=502, detail="Token Factory returned an empty visual analysis.")
+    return {
+        "company": company_label,
+        "filing_id": filing_id,
+        "page_number": page_num,
+        "language_code": lang,
+        "analysis": res.content,
+        "model": res.model,
+        "latency_ms": res.latency_ms,
+    }
 
 
 RATE_LIMIT_MESSAGE = (

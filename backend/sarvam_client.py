@@ -295,6 +295,8 @@ class SarvamClient:
         self.default_speaker = os.getenv("SARVAM_TTS_SPEAKER", "shubh_enhi_ads")
         self.translate_model = os.getenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
         self.embeddings_model = os.getenv("SARVAM_EMBEDDINGS_MODEL", "embeddinggemma-2")
+        # Token Factory open-weight vision model (gemma4); glm5.3-flash is an alternate Token Factory model.
+        self.token_factory_model = os.getenv("SARVAM_TOKEN_FACTORY_MODEL", "gemma4")
         self.prism_model = os.getenv("SARVAM_PRISM_MODEL", "sarvam-prism")
         self.cowork_base_url = os.getenv("SARVAM_COWORK_BASE_URL", SARVAM_COWORK_BASE_URL).rstrip("/")
         self._cowork_agent_id: str | None = os.getenv("SARVAM_COWORK_AGENT_ID", "").strip() or None
@@ -356,6 +358,80 @@ class SarvamClient:
             model=chosen_model,
             latency_ms=latency_ms,
             usage=data.get("usage", {}),
+        )
+
+    async def token_factory_analyze_page_image(
+        self,
+        image_bytes: bytes,
+        *,
+        company: str,
+        page_number: int,
+        language_code: str = "en-IN",
+        question: str | None = None,
+        model: str | None = None,
+    ) -> ChatResult:
+        """Analyze a rendered filing page image with a Token Factory open-weight vision model.
+
+        Sends the PNG inline as a base64 data URI (``data:image/png;base64,...``) in an
+        OpenAI-compatible multimodal ``messages`` payload to ``POST /v2/chat/completions``.
+        Defaults to the Token Factory model ``gemma4`` (Gemma 4 31B, text + image);
+        ``glm5.3-flash`` is an alternate Token Factory model that also accepts images.
+        """
+        if not image_bytes:
+            raise ValueError("image_bytes is empty; render the PDF page to PNG first.")
+        t0 = time.perf_counter()
+        chosen_model = model or self.token_factory_model
+        lang = language_code if language_code in SUPPORTED_LANGUAGES else "en-IN"
+        lang_name = DUBBING_LANGUAGE_NAMES.get(lang, "English")
+        data_uri = "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
+        instruction = (
+            f"You are Bhav's visual page analyst for Indian company earnings filings. "
+            f"The image is page {int(page_number)} of the {company} filing, rendered from the PDF. "
+            "Look at the page itself: its tables, charts, graphs, highlighted figures, and layout. "
+            "Write a concise visual analysis for a retail investor:\n"
+            "- Start with one line naming what the page shows (e.g. results table, segment chart, cover letter).\n"
+            "- List the key tables or charts and the 3-6 most important figures exactly as printed, with units.\n"
+            "- Note visible trends or comparisons (QoQ / YoY up or down) only when the page shows them.\n"
+            "- End with one line on what an investor should check on this page.\n"
+            "Use only what is visible on the page; never invent numbers. Keep it under 180 words. "
+            f"Write the analysis in {lang_name}, keeping company names, numbers, and units as printed."
+        )
+        if question and question.strip():
+            instruction += f"\nFocus especially on this question: {question.strip()[:400]}"
+        payload: dict[str, Any] = {
+            "model": chosen_model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": instruction},
+                        {"type": "image_url", "image_url": {"url": data_uri}},
+                    ],
+                }
+            ],
+            "temperature": 0.2,
+            "max_tokens": 700,
+        }
+        client = self._get_http_client()
+        resp = await client.post(
+            f"{self.base_url}/v2/chat/completions",
+            headers={**self._headers(include_bearer=True), "Content-Type": "application/json"},
+            json=payload,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        msg = (data.get("choices") or [{}])[0].get("message") or {}
+        raw_content = msg.get("content") or ""
+        if isinstance(raw_content, list):
+            raw_content = "".join(
+                str(part.get("text") or "") for part in raw_content if isinstance(part, dict)
+            )
+        return ChatResult(
+            content=str(raw_content).strip(),
+            model=str(data.get("model") or chosen_model),
+            latency_ms=latency_ms,
+            usage=data.get("usage", {}) or {},
         )
 
     async def speech_to_text(

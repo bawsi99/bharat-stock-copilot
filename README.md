@@ -65,7 +65,7 @@ Each product does a job a retail investor actually has. None of them is a hidden
 | 4 | **Dictate** | A formatted question you can check before asking | Dictation writes numbers and market terms (FY27, EBITDA, GNPA, NIM) cleanly into the composer, then waits for Ask instead of firing immediately. |
 | 5 | **Bulbul** | Spoken answers and 60-second briefs in 10 Indian languages + English | A pre-buy check is easier to hear on a phone than to read as a dense filing. |
 | 6 | **Mayura / Sarvam Translate** | Translate an answer or brief into another language | After a Hindi answer, one control translates it to English, Tamil, Odia, or any other supported language, while the original page citations stay visible. |
-| 7 | **Token Factory Embeddings** | Better page retrieval on long filings | `embeddinggemma-2` vectors are blended with keyword retrieval, so a vernacular or paraphrased question can still land on the right page of a long filing. |
+| 7 | **Token Factory** (`gemma4` multimodal chart/table analysis + `embeddinggemma-2` semantic retrieval) | A visual read of any cited page, plus better page retrieval on long filings | **Analyze Visuals · Gemma 4** in the PDF Page Inspector sends the rendered page image to the open-weight `gemma4` model on `POST /v2/chat/completions`, which explains the page's charts, tables, and headline figures in the selected language. Separately, `embeddinggemma-2` vectors are blended with keyword retrieval, so a vernacular or paraphrased question can still land on the right page of a long filing. |
 | 8 | **Sarvam Prism** | A fast pre-buy check: tone, risk level, caution, and source pages | Before reading every red flag, Prism scores whether the filing reads bullish, how severe the risk looks, and whether the footnotes deserve a pause. |
 | 9 | **Content Studio** | The earnings brief dubbed into another Indian language, with subtitles | One grounded brief can be heard in a second language without rewriting it, which is the point of a vernacular research desk. |
 | 10 | **Sarvam Cowork (Managed Agents)** | A structured **Deep Research Memo** (thesis, financial highlights, bull/bear risks, and next-quarter watchpoints) | A pre-buy decision needs more than a single Q&A — Cowork synthesizes multi-angle filing research with inline `[Page N]` citations into one investor-ready memo. |
@@ -101,6 +101,7 @@ flowchart LR
     TEXT["Typed query"] --> RAG
     IDX --> RAG
     IDX --> EMB["Token Factory<br/>embeddinggemma-2 + BM25"]
+    PDF --> TFV["Token Factory<br/>gemma4 visual page analysis"]
     RAG --> EMB
     EMB --> LLM["Sarvam 105B<br/>grounded answer + citations"]
     CONV --> DICT["Dictate<br/>formatted dictation, review before Ask"]

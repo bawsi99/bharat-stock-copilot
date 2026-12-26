@@ -298,3 +298,93 @@ def test_reliance_consolidated_pat_ranks_page_1_first() -> None:
     )
     assert hits, "Expected non-empty retrieval hits"
     assert hits[0][0].page == 1, f"Expected consolidated Page 1 first, got Page {hits[0][0].page}"
+
+
+def test_token_factory_analyze_page_image_uses_gemma4_multimodal(monkeypatch: pytest.MonkeyPatch) -> None:
+    sarvam = SarvamClient(api_key="test-key")
+    assert sarvam.token_factory_model == "gemma4"
+    http = _MockHttp({
+        "/v2/chat/completions": {
+            "model": "gemma4",
+            "choices": [{"message": {"role": "assistant", "content": "Standalone results table: PAT ₹1,000 crore."}}],
+            "usage": {"prompt_tokens": 300, "completion_tokens": 20},
+        }
+    })
+    monkeypatch.setattr(sarvam, "_get_http_client", lambda: http)
+    png = b"\x89PNG\r\n\x1a\n" + b"fake-page-bytes"
+    res = asyncio.run(
+        sarvam.token_factory_analyze_page_image(
+            png, company="HDFC Bank", page_number=1, language_code="hi-IN", question="What is PAT?"
+        )
+    )
+    assert res.content.startswith("Standalone results table")
+    assert res.model == "gemma4"
+    call = http.calls[0]
+    assert call["url"].endswith("/v2/chat/completions")
+    payload = call["json"]
+    assert payload["model"] == "gemma4"
+    parts = payload["messages"][0]["content"]
+    assert isinstance(parts, list)
+    image_parts = [p for p in parts if p.get("type") == "image_url"]
+    assert len(image_parts) == 1
+    url = image_parts[0]["image_url"]["url"]
+    assert url.startswith("data:image/png;base64,")
+    assert base64.b64decode(url.split(",", 1)[1]) == png
+    text_parts = [p["text"] for p in parts if p.get("type") == "text"]
+    assert text_parts and "HDFC Bank" in text_parts[0] and "Hindi" in text_parts[0] and "What is PAT?" in text_parts[0]
+
+
+def test_page_visual_endpoint_renders_page_and_calls_token_factory(monkeypatch: pytest.MonkeyPatch) -> None:
+    sarvam = SarvamClient(api_key="test-key")
+    http = _MockHttp({
+        "/v2/chat/completions": {
+            "model": "gemma4",
+            "choices": [{"message": {"role": "assistant", "content": "- Quarterly results table with revenue and PAT."}}],
+        }
+    })
+    monkeypatch.setattr(sarvam, "_get_http_client", lambda: http)
+    monkeypatch.setattr(main_mod, "_get_sarvam_client", lambda: sarvam)
+
+    res = client.post("/api/page-visual", json={"company": "HDFC Bank", "page_number": 1, "language_code": "en-IN"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["company"] == "HDFC Bank"
+    assert body["filing_id"] == "hdfc_bank_q2_fy27"
+    assert body["page_number"] == 1
+    assert body["language_code"] == "en-IN"
+    assert "results table" in body["analysis"]
+    assert body["model"] == "gemma4"
+    assert isinstance(body["latency_ms"], (int, float))
+    call = http.calls[0]
+    assert call["url"].endswith("/v2/chat/completions")
+    assert call["json"]["model"] == "gemma4"
+    parts = call["json"]["messages"][0]["content"]
+    url = next(p for p in parts if p.get("type") == "image_url")["image_url"]["url"]
+    assert url.startswith("data:image/png;base64,")
+    assert base64.b64decode(url.split(",", 1)[1]).startswith(b"\x89PNG")
+
+    # filing_id form is accepted too; out-of-range pages and unknown companies are rejected before any model call.
+    ok = client.post("/api/page-visual", json={"company": "wipro_q2_fy27", "page_number": 1})
+    assert ok.status_code == 200
+    assert ok.json()["company"] == "Wipro"
+    calls_before = len(http.calls)
+    assert client.post("/api/page-visual", json={"company": "HDFC Bank", "page_number": 9999}).status_code == 404
+    assert client.post("/api/page-visual", json={"company": "No Such Corp", "page_number": 1}).status_code == 404
+    assert len(http.calls) == calls_before
+
+
+def test_page_visual_endpoint_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    sarvam = SarvamClient(api_key="")
+    monkeypatch.setattr(main_mod, "_get_sarvam_client", lambda: sarvam)
+    res = client.post("/api/page-visual", json={"company": "HDFC Bank", "page_number": 1})
+    assert res.status_code == 503
+
+
+def test_health_and_ui_expose_token_factory_gemma4() -> None:
+    body = client.get("/health").json()
+    assert body["models"]["token_factory"] == "gemma4"
+    assert body["models"]["embeddings"] == "embeddinggemma-2"
+    assert body["sarvam_products_count"] == 11
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert "Analyze Visuals · Gemma 4" in html
+    assert "gemma4" in html and "embeddinggemma-2" in html

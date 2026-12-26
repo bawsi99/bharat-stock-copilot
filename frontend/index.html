@@ -136,10 +136,10 @@
           <div class="stack-spec">Review Before You Ask · Market Vocabulary</div>
         </div>
         <div class="stack-cell">
-          <div class="stack-num">07 / SEMANTIC RAG</div>
-          <div class="stack-name">Token Factory Embeddings</div>
-          <p class="stack-role">768-dim EmbeddingGemma 2 semantic vectors blended with BM25 for exact page recall across 300-page filings.</p>
-          <div class="stack-spec">Meaning + Keyword Page Matching</div>
+          <div class="stack-num">07 / TOKEN FACTORY</div>
+          <div class="stack-name">Token Factory</div>
+          <p class="stack-role">Gemma 4 (<code>gemma4</code>) reads the rendered filing page and explains its charts, tables, and headline figures in your language. EmbeddingGemma 2 (<code>embeddinggemma-2</code>) 768-dim semantic vectors blend with BM25 for exact page recall across 300-page filings.</p>
+          <div class="stack-spec">gemma4 Multimodal Chart/Table Analysis · embeddinggemma-2 Semantic Retrieval</div>
         </div>
         <div class="stack-cell">
           <div class="stack-num">08 / DECISION AI</div>
@@ -346,6 +346,9 @@
             <span id="pageCounter">Page 1 / 1</span>
             <button type="button" id="nextPageBtn" class="icon-btn" title="Next Page">→</button>
           </div>
+          <button type="button" id="analyzeVisualsBtn" class="visual-pill-btn" title="Token Factory · Gemma 4 reads this page image and explains its charts and tables" disabled>
+            <span class="visual-pill-dot" aria-hidden="true"></span><span class="visual-pill-label">Analyze Visuals · Gemma 4</span>
+          </button>
         </div>
 
         <div id="inspectorBody" class="inspector-body">
