@@ -195,7 +195,9 @@ def test_market_endpoint_mocked_live_and_cache(client):
         assert d["change_pct"] == -0.6
         assert d["week52_high_inr"] == 1006.4
         assert d["week52_low_inr"] == 669.2
-        assert d["source"] == "NSE via Yahoo Finance"
+        assert d["source"] == "Yahoo Finance (NSE)"
+        assert d["is_realtime"] is False
+        assert d["freshness_label"] in ("NSE (~15m delayed)", "NSE (Last close)")
         assert d["as_of_ist"] and "IST" in d["as_of_ist"]
 
         # Second call hits 5-minute TTL cache without calling httpx again

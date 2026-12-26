@@ -1737,9 +1737,12 @@ async def concall_translate_endpoint(request: Request) -> dict[str, Any]:
 
 @app.get("/api/market/{symbol_or_filing_id:path}")
 async def market_quote_endpoint(symbol_or_filing_id: str, refresh: bool = False) -> dict[str, Any]:
-    """Return live/latest NSE market quote for a pre-indexed filing or sanitized NSE ticker.
+    """Return the NSE market quote for a pre-indexed filing or sanitized NSE ticker.
 
-    ?refresh=1 bypasses the 5-minute cache (with a 15-second per-symbol anti-abuse floor).
+    Source priority: Zerodha Kite (real-time) -> Upstox (real-time) -> Yahoo Finance (~15m delayed),
+    falling back automatically when broker credentials are absent or a daily token has expired.
+    Response includes source, is_realtime and an honest freshness_label.
+    ?refresh=1 bypasses the cache (with a 15-second per-symbol anti-abuse floor).
     """
     try:
         resolve_market_symbol(symbol_or_filing_id)

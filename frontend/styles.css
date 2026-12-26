@@ -4856,3 +4856,21 @@ body.view-workspace {
   .live-bse-pdf { grid-column: 2; grid-row: 1; }
   .market-refresh-btn { margin-left: 0; }
 }
+
+/* Honest quote freshness badge (Live NSE via Kite/Upstox vs delayed/last-close Yahoo) */
+.market-freshness-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--gold-border);
+  background: var(--gold-dim);
+  color: var(--gold);
+  white-space: nowrap;
+}
+.market-freshness-badge.is-realtime {
+  border-color: var(--tone-positive);
+  color: var(--tone-positive);
+}

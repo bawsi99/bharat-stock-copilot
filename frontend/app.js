@@ -2943,6 +2943,20 @@
     return sign + Number(chgInr).toFixed(2) + pctPart;
   }
 
+  function _marketFreshnessLabel(q) {
+    if (q && q.freshness_label) return String(q.freshness_label);
+    return q && q.is_realtime ? "Live NSE" : "NSE";
+  }
+
+  function _marketFreshnessBadgeHtml(q) {
+    const rt = !!(q && q.is_realtime);
+    return (
+      '<span class="market-freshness-badge ' + (rt ? "is-realtime" : "is-delayed") + '" title="' +
+      escapeHtml(rt ? "Real-time NSE quote from broker feed" : "Public NSE quote (Yahoo Finance, ~15 min delayed in market hours)") +
+      '">' + escapeHtml(_marketFreshnessLabel(q)) + "</span>"
+    );
+  }
+
   function buildScorecardMarketHtml(q, fid) {
     fid = fid || (q && q.filing_id) || state.activeFilingId || "";
     if (!q) {
@@ -2961,7 +2975,7 @@
       : "";
     return (
       '<span class="mc-ms-left">' +
-      '<span class="market-strip-kicker">NSE</span>' +
+      _marketFreshnessBadgeHtml(q) +
       '<span class="market-strip-symbol">' + escapeHtml(q.symbol || "") + "</span>" +
       '<span class="market-strip-price">' + escapeHtml(_fmtInrPrice(q.price_inr)) + "</span>" +
       '<span class="market-strip-chg ' + chgCls + '">' + escapeHtml(_fmtChangeText(q.change_inr, q.change_pct)) + "</span>" +
@@ -2999,9 +3013,9 @@
     const w52 = (q.week52_low_inr && q.week52_high_inr)
       ? "52W: " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
       : "";
-    const metaParts = [q.company, w52, q.as_of_ist, q.source].filter(Boolean);
+    const metaParts = [q.company, w52, q.as_of_ist].filter(Boolean);
     main.innerHTML =
-      '<span class="market-strip-kicker">NSE LIVE</span>' +
+      _marketFreshnessBadgeHtml(q) +
       '<span class="market-strip-symbol">' + escapeHtml(q.symbol || "") + "</span>" +
       '<span class="market-strip-price">' + escapeHtml(_fmtInrPrice(q.price_inr)) + "</span>" +
       '<span class="market-strip-chg ' + chgCls + '">' + escapeHtml(_fmtChangeText(q.change_inr, q.change_pct)) + "</span>" +
@@ -3115,7 +3129,7 @@
       ? (Number(pct) > 0 ? "+" : "") + Number(pct).toFixed(2) + "% 1D"
       : _fmtChangeText(q.change_inr, q.change_pct);
     return (
-      '<span class="market-strip-kicker">NSE LIVE</span>' +
+      _marketFreshnessBadgeHtml(q) +
       '<span class="market-strip-symbol">' + escapeHtml(q.symbol || sym) + "</span>" +
       '<span class="market-strip-price">' + escapeHtml(_fmtInrPrice(q.price_inr)) + "</span>" +
       '<span class="market-strip-chg ' + _fmtChangeClass(q.change_inr) + '">' + escapeHtml(pctText) + "</span>" +
