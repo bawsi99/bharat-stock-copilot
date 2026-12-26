@@ -163,6 +163,11 @@ All 5 official Q2 FY27 (quarter ended September 30, 2026) corporate filings are 
 | 4 | **Bharti Airtel** | `NSE: BHARTIARTL` | Telecom · Digital · Africa | Q2 FY27 Consolidated Media Release |
 | 5 | **Wipro** | `NSE: WIPRO` | IT Services | Q2 FY27 Consolidated Financial Results |
 
+## Live Concall Translator & Live NSE Market Data (v11)
+
+- **Concall Live (`GET /api/concall/samples`, `POST /api/concall/translate`):** Translate 1-click Q2 FY27 earnings call excerpts (HDFC Bank, Reliance, ICICI Bank), live browser mic recordings, or uploaded audio clips (`.wav`, `.mp3`, `.webm`, `.m4a`, `.ogg`, up to 10 MB) into 10 Indian languages via **Saaras → Sarvam Translate → Sarvam 105B → Filing Verifier → Bulbul** (`bulbul:v3`), with side-by-side transcripts, clickable `[p.N]` citations, and 1-click spoken takeaways.
+- **Live NSE Market Data (`GET /api/market/{symbol_or_filing_id}`):** Fetches public NSE quotes via Yahoo Finance's v8 chart API (5-minute TTL cache) for all 5 pre-indexed Nifty 50 filings plus any sanitized NSE ticker, powering the workspace **NSE Market Snapshot** strip and exact estimated share counts in **Before you buy** (`I plan to invest ₹1,00,000`).
+
 ## Known Limits & Measured Benchmarks
 
 ### Measured Evaluation Results (41 Live Sarvam AI Cases)

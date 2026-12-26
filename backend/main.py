@@ -52,6 +52,13 @@ from backend.rag import (
     score_filing_prism,
     verify_claim_against_filing,
 )
+from backend.concall import (
+    get_concall_sample,
+    list_concall_samples,
+    translate_and_factcheck_concall,
+    validate_concall_audio,
+)
+from backend.market import fetch_nse_quote, resolve_market_symbol
 from backend.demo_cache import demo_cache
 from backend.rate_limit import client_ip, live_limiter, voice_agent_limiter
 from backend.sarvam_client import DUBBING_LANGUAGE_NAMES, SUPPORTED_LANGUAGES, SarvamClient
@@ -1607,3 +1614,126 @@ async def get_benchmarks() -> dict[str, Any]:
     if not bench_path.exists():
         raise HTTPException(status_code=404, detail="Benchmarks artifact not generated yet.")
     return json.loads(bench_path.read_text(encoding="utf-8"))
+
+
+@app.get("/api/concall/samples")
+async def concall_samples_endpoint() -> dict[str, Any]:
+    """Return 1-click Q2 FY27 earnings call excerpts grounded in the indexed filings."""
+    return {"samples": list_concall_samples()}
+
+
+@app.post("/api/concall/translate")
+async def concall_translate_endpoint(request: Request) -> dict[str, Any]:
+    """Translate and fact-check a concall audio clip, live mic clip, or transcript against the Q2 FY27 filing."""
+    content_type = (request.headers.get("content-type") or "").lower()
+
+    filing_id = ""
+    target_language = "hi-IN"
+    sample_id: str | None = None
+    transcript: str | None = None
+    audio_bytes: bytes | None = None
+    audio_filename: str | None = None
+    audio_content_type: str | None = None
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        filing_id = str(form.get("filing_id") or "").strip()
+        target_language = str(form.get("target_language") or "hi-IN").strip() or "hi-IN"
+        sample_id = str(form.get("sample_id") or "").strip() or None
+        transcript = str(form.get("transcript") or "").strip() or None
+        audio_field = form.get("audio") or form.get("file")
+        if audio_field is not None and hasattr(audio_field, "read"):
+            raw_bytes = await audio_field.read()
+            raw_name = getattr(audio_field, "filename", None) or "concall.webm"
+            raw_ct = getattr(audio_field, "content_type", None) or "audio/webm"
+            try:
+                clean_name, _ext = validate_concall_audio(raw_name, raw_bytes)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            norm_bytes, norm_name, norm_ct = _normalize_audio_to_wav(
+                raw_bytes,
+                filename=clean_name,
+                content_type=raw_ct,
+            )
+            audio_bytes = norm_bytes
+            audio_filename = norm_name
+            audio_content_type = norm_ct
+    else:
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid JSON request body.") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Expected a JSON object.")
+        filing_id = str(body.get("filing_id") or "").strip()
+        target_language = str(body.get("target_language") or "hi-IN").strip() or "hi-IN"
+        sample_id = str(body.get("sample_id") or "").strip() or None
+        transcript = str(body.get("transcript") or "").strip() or None
+
+    if sample_id:
+        sample_obj = get_concall_sample(sample_id)
+        if sample_obj is None:
+            raise HTTPException(status_code=404, detail=f"Unknown concall sample: {sample_id}")
+        if not filing_id:
+            filing_id = sample_obj["filing_id"]
+
+    if not filing_id:
+        filing_id = "hdfc_bank_q2_fy27"
+    if len(filing_id) > 120:
+        raise HTTPException(status_code=400, detail="Invalid filing_id.")
+    if transcript and len(transcript) > 6000:
+        transcript = transcript[:6000]
+
+    if target_language not in SUPPORTED_LANGUAGES:
+        target_language = "hi-IN"
+
+    if audio_bytes is None and not sample_id and not transcript:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide a concall audio file, a sample_id, or a transcript to translate and fact-check.",
+        )
+
+    idx = await _get_index(filing_id)
+    client = _get_sarvam_client()
+    if audio_bytes is not None:
+        if not client.is_configured:
+            raise HTTPException(
+                status_code=503,
+                detail="Live concall audio transcription requires SARVAM_API_KEY. Try a 1-click sample concall or paste a transcript.",
+            )
+        _reserve_live_call(request)
+    elif client.is_configured and target_language != "en-IN":
+        _reserve_live_call(request)
+
+    try:
+        return await translate_and_factcheck_concall(
+            idx,
+            transcript=transcript,
+            sample_id=sample_id,
+            audio_bytes=audio_bytes,
+            audio_filename=audio_filename,
+            audio_content_type=audio_content_type,
+            target_language=target_language,
+            client=client,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Concall translation is temporarily unavailable. Try one of the bundled Q2 FY27 concall excerpts.",
+        ) from exc
+
+
+@app.get("/api/market/{symbol_or_filing_id:path}")
+async def market_quote_endpoint(symbol_or_filing_id: str) -> dict[str, Any]:
+    """Return live/latest NSE market quote for a pre-indexed filing or sanitized NSE ticker."""
+    try:
+        resolve_market_symbol(symbol_or_filing_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await fetch_nse_quote(symbol_or_filing_id)

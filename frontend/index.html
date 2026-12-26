@@ -237,6 +237,16 @@
     </section>
 
     <section id="kpiLedger" class="kpi-ledger" aria-label="Headline Filing KPIs"></section>
+    <section id="marketStrip" class="market-strip" aria-label="Live NSE Market Snapshot">
+      <div class="market-strip-main" id="marketStripMain">
+        <span class="market-strip-kicker">NSE SNAPSHOT</span>
+        <span class="market-strip-loading">Loading latest NSE quote…</span>
+      </div>
+      <form id="marketTickerForm" class="market-ticker-form" autocomplete="off">
+        <input type="text" id="marketTickerInput" class="market-ticker-input" placeholder="Check NSE ticker (e.g. TCS)" maxlength="24" aria-label="Check any NSE ticker" />
+        <button type="submit" class="market-ticker-btn">Quote</button>
+      </form>
+    </section>
 
     <!-- Sarvam Voice Agents (Samvaad): compact live earnings voice bar. -->
     <section id="voiceAgentBar" class="voice-agent-bar" aria-label="Talk to Bhav live earnings voice analyst" hidden>
@@ -264,6 +274,7 @@
         <nav class="ws-tabs" role="tablist">
           <button type="button" class="ws-tab active" data-tab="ask">Ask &amp; Voice</button>
           <button type="button" class="ws-tab" data-tab="claim">Check a tip</button>
+          <button type="button" class="ws-tab" data-tab="concall">Concall</button>
           <button type="button" class="ws-tab" data-tab="brief">60s Audio Brief</button>
           <button type="button" class="ws-tab" data-tab="flags">Red Flags</button>
           <button type="button" class="ws-tab" data-tab="compare">Compare</button>
@@ -275,6 +286,7 @@
             <span class="judge-try-label">Quick checks</span>
             <button type="button" class="judge-try-btn money-check-cta" id="moneyCheckBtn" title="Run a 4-point Before you buy check (Growth, Margins, Balance Sheet, Watch-Out)">Before you buy</button>
             <button type="button" class="judge-try-btn" id="judgeVisualBtn" title="Read the cited filing page and explain its charts and tables">Read page charts</button>
+            <button type="button" class="judge-try-btn" id="judgeConcallBtn" title="Translate &amp; fact-check a Q2 FY27 earnings call in 10 Indian languages">Concall Live</button>
             <button type="button" class="judge-try-btn" id="judgeTalkBtn" title="Jump to the Talk to Bhav live voice call">Live voice call</button>
           </div>
           <div id="chatFeed" class="scroll-feed">
@@ -322,6 +334,65 @@
             <div class="empty-state">
               <h3>Check stock tips against the filing</h3>
               <p>Pick a sample tip above or paste your own claim to get a filing-cited verdict card you can save as a PNG.</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-concall" class="tab-panel">
+          <div class="concall-panel-head">
+            <div class="claim-panel-kicker">CONCALL LIVE · TRANSLATE &amp; FACT-CHECK</div>
+            <h3 class="claim-panel-title">Translate earnings calls &amp; verify against the filing</h3>
+            <p class="claim-panel-sub">Pick a Q2 FY27 concall excerpt, record live from your mic, or upload an audio clip (.wav, .mp3, .webm, .m4a, .ogg). Saaras transcribes, Sarvam Translate renders your language, and Bhav verifies management numbers against the indexed PDF.</p>
+          </div>
+
+          <div class="concall-controls">
+            <div class="concall-samples-row" id="concallSamplesRow" aria-label="Sample Q2 FY27 concall excerpts">
+              <span class="concall-samples-label">1-Click Q2 FY27 Samples</span>
+              <button type="button" class="concall-sample-btn" data-sample-id="hdfc_q2_concall" data-fid="hdfc_bank_q2_fy27">HDFC Bank Q2</button>
+              <button type="button" class="concall-sample-btn" data-sample-id="reliance_q2_concall" data-fid="reliance_q2_fy27">Reliance Q2</button>
+              <button type="button" class="concall-sample-btn" data-sample-id="icici_q2_concall" data-fid="icici_bank_q2_fy27">ICICI Bank Q2</button>
+            </div>
+
+            <div class="concall-toolbar">
+              <label class="concall-lang-wrap">
+                <span>Translate to</span>
+                <select id="concallLangSelect" class="ws-select concall-lang-select" aria-label="Concall target language">
+                  <option value="hi-IN" selected>Hindi (hi-IN)</option>
+                  <option value="ta-IN">Tamil (ta-IN)</option>
+                  <option value="te-IN">Telugu (te-IN)</option>
+                  <option value="kn-IN">Kannada (kn-IN)</option>
+                  <option value="bn-IN">Bengali (bn-IN)</option>
+                  <option value="mr-IN">Marathi (mr-IN)</option>
+                  <option value="gu-IN">Gujarati (gu-IN)</option>
+                  <option value="ml-IN">Malayalam (ml-IN)</option>
+                  <option value="pa-IN">Punjabi (pa-IN)</option>
+                  <option value="od-IN">Odia (od-IN)</option>
+                  <option value="en-IN">English (en-IN)</option>
+                </select>
+              </label>
+
+              <div class="concall-audio-actions">
+                <button type="button" id="concallMicBtn" class="btn-architectural concall-mic-btn" title="Record live concall audio via microphone">Record live mic</button>
+                <label class="btn-architectural concall-upload-label" for="concallAudioInput" title="Upload .wav, .mp3, .webm, .m4a, or .ogg (max 10 MB)">
+                  Upload audio
+                  <input type="file" id="concallAudioInput" accept=".wav,.mp3,.webm,.m4a,.ogg,audio/*" style="display:none;" />
+                </label>
+              </div>
+            </div>
+
+            <form id="concallForm" class="concall-form">
+              <textarea id="concallTranscriptInput" class="claim-textarea" rows="3" placeholder="Or paste a management commentary / concall transcript excerpt to translate and verify against the active Q2 FY27 filing…"></textarea>
+              <div class="claim-form-actions">
+                <span id="concallInputHint" class="concall-input-hint">Max audio: 10 MB · Grounded in active filing</span>
+                <button type="submit" id="concallSubmitBtn" class="btn-action">Translate &amp; Fact-Check</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="concallOutput" class="scroll-feed">
+            <div class="empty-state">
+              <h3>Live Concall Translator &amp; Filing Verifier</h3>
+              <p>Click any Q2 FY27 sample concall above, record live speech, or upload an audio clip to see side-by-side translation and page-cited filing verification.</p>
             </div>
           </div>
         </div>

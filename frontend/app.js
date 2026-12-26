@@ -611,6 +611,7 @@
       resetFilingPanels(filingId);
     }
     renderKpiLedger();
+    loadActiveFilingMarketQuote(filingId);
     renderSamplePrompts();
     loadInspectorPage(filingId, 1, false);
     if (changed && document.body.classList.contains("view-workspace")) {
@@ -1672,17 +1673,28 @@
     return "₹" + n.toLocaleString("en-IN");
   }
 
-  function buildInvestWatchoutHtml(amountNum, data, fid) {
+  function buildInvestWatchoutHtml(amountNum, data, fid, marketQuote) {
     const fmt = formatInrAmount(amountNum);
     if (!fmt) {
-      return "Enter any rupee amount (e.g. ₹50,000) to see filing-grounded watch-outs for your position size.";
+      return "Enter any rupee amount (e.g. ₹1,00,000) to see filing-grounded watch-outs and estimated NSE shares.";
     }
     const items = data.items || [];
     const watch = items.find((i) => i.key === "watch_out") || items[items.length - 1] || {};
     const margin = items.find((i) => i.key === "margins") || {};
     const company = data.company || fid;
     const pg = Number(watch.page) || 1;
+    const q = marketQuote || (state.marketQuotes && state.marketQuotes[fid]) || null;
+    let sharePhrase = "";
+    if (q && q.live && Number(q.price_inr) > 0) {
+      const price = Number(q.price_inr);
+      const shares = Math.max(0, Math.round(Number(amountNum) / price));
+      const priceFmt = "₹" + price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      sharePhrase =
+        "<strong>~" + escapeHtml(shares.toLocaleString("en-IN")) + " shares</strong> at " +
+        escapeHtml(priceFmt) + " NSE (" + escapeHtml(q.symbol || "NSE") + "). ";
+    }
     return (
+      sharePhrase +
       "<strong>Before putting " + escapeHtml(fmt) + " into " + escapeHtml(company) + ":</strong> " +
       "check <strong>" + escapeHtml(watch.metric || "the main watch-out") + "</strong> " +
       '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">p.' + pg + "</button>" +
@@ -1974,21 +1986,24 @@
       _activeVerdictAudio = null;
     }
     if (_activeVerdictBtn) {
-      _activeVerdictBtn.textContent = "Hear summary";
+      _activeVerdictBtn.textContent = _activeVerdictBtn.dataset.defaultLabel || "Hear summary";
       _activeVerdictBtn.classList.remove("is-playing");
       _activeVerdictBtn.disabled = false;
       _activeVerdictBtn = null;
     }
   }
 
-  async function playSpokenSummary(btn, text, noteEl) {
+  async function playSpokenSummary(btn, text, noteEl, opts) {
+    opts = opts || {};
     if (!btn || !text) return;
     if (_activeVerdictBtn === btn && _activeVerdictAudio) {
       _stopVerdictAudio();
       return;
     }
     _stopVerdictAudio();
-    const lang = ($("langSelect") && $("langSelect").value) || "en-IN";
+    const defaultLabel = opts.defaultLabel || btn.dataset.defaultLabel || "Hear summary";
+    btn.dataset.defaultLabel = defaultLabel;
+    const lang = opts.languageCode || ($("langSelect") && $("langSelect").value) || "en-IN";
     btn.disabled = true;
     btn.textContent = "Loading audio…";
     if (noteEl) noteEl.textContent = "";
@@ -2016,7 +2031,7 @@
       await audio.play();
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = "Hear summary";
+      btn.textContent = defaultLabel;
       btn.classList.remove("is-playing");
       if (noteEl) noteEl.textContent = err.message || "Voice playback is unavailable right now.";
     }
@@ -2169,16 +2184,17 @@
         '<button type="button" class="btn-card-action" id="mcCopyBtn">Copy verdict</button>' +
         "</div>" +
         '<div class="hear-summary-note" id="mcHearNote" aria-live="polite"></div>' +
+        '<div class="mc-market-snapshot" id="mcMarketSnapshot">' + buildScorecardMarketHtml(state.marketQuotes && state.marketQuotes[fid]) + "</div>" +
         '<div class="mc-grid">' + tilesHtml + "</div>" +
         '<div class="mc-invest-box">' +
         '<div class="mc-invest-row">' +
         '<label class="mc-invest-label" for="mcInvestAmount">I plan to invest</label>' +
-        '<span class="mc-invest-input-wrap"><span class="mc-invest-rupee">₹</span><input type="text" id="mcInvestAmount" class="mc-invest-input" inputmode="numeric" placeholder="50,000" value="50,000" aria-label="Planned investment amount in rupees" /></span>' +
+        '<span class="mc-invest-input-wrap"><span class="mc-invest-rupee">₹</span><input type="text" id="mcInvestAmount" class="mc-invest-input" inputmode="numeric" placeholder="1,00,000" value="1,00,000" aria-label="Planned investment amount in rupees" /></span>' +
         '<button type="button" class="mc-invest-chip" data-amt="25000">₹25,000</button>' +
         '<button type="button" class="mc-invest-chip" data-amt="50000">₹50,000</button>' +
         '<button type="button" class="mc-invest-chip" data-amt="100000">₹1,00,000</button>' +
         "</div>" +
-        '<div class="mc-invest-output" id="mcInvestOutput">' + buildInvestWatchoutHtml(50000, data, fid) + "</div>" +
+        '<div class="mc-invest-output" id="mcInvestOutput">' + buildInvestWatchoutHtml(100000, data, fid, state.marketQuotes && state.marketQuotes[fid]) + "</div>" +
         '<div class="mc-invest-disclaimer">Not investment advice — verify every figure directly with the cited filing pages.</div>' +
         "</div>" +
         renderPipelineTrace(data.pipeline_trace || []);
@@ -2187,8 +2203,13 @@
       const amtOut = card.querySelector("#mcInvestOutput");
       const updateAmt = (rawVal) => {
         const cleaned = Number(String(rawVal || "").replace(/[^0-9.]/g, ""));
-        if (amtOut) amtOut.innerHTML = buildInvestWatchoutHtml(cleaned, data, fid);
+        if (amtOut) amtOut.innerHTML = buildInvestWatchoutHtml(cleaned, data, fid, state.marketQuotes && state.marketQuotes[fid]);
       };
+      fetchMarketQuote(fid).then((q) => {
+        const snapEl = card.querySelector("#mcMarketSnapshot");
+        if (snapEl) snapEl.innerHTML = buildScorecardMarketHtml(q);
+        if (amtInput) updateAmt(amtInput.value);
+      });
       if (amtInput) {
         amtInput.addEventListener("input", (e) => updateAmt(e.target.value));
       }
@@ -2891,9 +2912,342 @@
       $("apiStatusText").textContent = "Offline";
     }
 
+    initConcallAndMarketUi();
     await refreshFilings("hdfc_bank_q2_fy27");
     initVoiceAgent();
   }
+
+  // ---------------------------------------------------------------------------
+  // Bhav v11: Live NSE Market Data (/api/market/{symbol_or_filing_id})
+  // ---------------------------------------------------------------------------
+  state.marketQuotes = state.marketQuotes || {};
+
+  function _fmtInrPrice(val) {
+    if (val === null || val === undefined || isNaN(Number(val))) return "—";
+    return "₹" + Number(val).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function _fmtChangeClass(chg) {
+    if (chg === null || chg === undefined || isNaN(Number(chg)) || Number(chg) === 0) return "neutral";
+    return Number(chg) > 0 ? "positive" : "negative";
+  }
+
+  function _fmtChangeText(chgInr, chgPct) {
+    if (chgInr === null || chgInr === undefined || isNaN(Number(chgInr))) return "";
+    const sign = Number(chgInr) > 0 ? "+" : "";
+    const pctPart = chgPct !== null && chgPct !== undefined && !isNaN(Number(chgPct))
+      ? " (" + (Number(chgPct) > 0 ? "+" : "") + Number(chgPct).toFixed(2) + "%)"
+      : "";
+    return sign + Number(chgInr).toFixed(2) + pctPart;
+  }
+
+  function buildScorecardMarketHtml(q) {
+    if (!q) {
+      return '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span><span class="market-strip-loading">Fetching live NSE quote…</span></span>';
+    }
+    if (!q.live || !q.price_inr) {
+      return (
+        '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span>' +
+        '<span class="market-strip-meta">' + escapeHtml(q.note || "Live NSE quote temporarily unavailable") + "</span></span>"
+      );
+    }
+    const chgCls = _fmtChangeClass(q.change_inr);
+    const w52 = (q.week52_low_inr && q.week52_high_inr)
+      ? "52W " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
+      : "";
+    return (
+      '<span class="mc-ms-left">' +
+      '<span class="market-strip-kicker">NSE</span>' +
+      '<span class="market-strip-symbol">' + escapeHtml(q.symbol || "") + "</span>" +
+      '<span class="market-strip-price">' + escapeHtml(_fmtInrPrice(q.price_inr)) + "</span>" +
+      '<span class="market-strip-chg ' + chgCls + '">' + escapeHtml(_fmtChangeText(q.change_inr, q.change_pct)) + "</span>" +
+      "</span>" +
+      '<span class="mc-ms-right">' +
+      escapeHtml([w52, q.as_of_ist].filter(Boolean).join(" · ")) +
+      "</span>"
+    );
+  }
+
+  function renderMarketStrip(q) {
+    const main = $("marketStripMain");
+    if (!main) return;
+    if (!q) {
+      main.innerHTML = '<span class="market-strip-kicker">NSE SNAPSHOT</span><span class="market-strip-loading">Loading latest NSE quote…</span>';
+      return;
+    }
+    if (!q.live || !q.price_inr) {
+      main.innerHTML =
+        '<span class="market-strip-kicker">NSE SNAPSHOT</span>' +
+        '<span class="market-strip-symbol">' + escapeHtml(q.symbol || "") + "</span>" +
+        '<span class="market-strip-meta">' + escapeHtml(q.note || "Live NSE quote temporarily unavailable") + "</span>";
+      return;
+    }
+    const chgCls = _fmtChangeClass(q.change_inr);
+    const w52 = (q.week52_low_inr && q.week52_high_inr)
+      ? "52W: " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
+      : "";
+    const metaParts = [q.company, w52, q.as_of_ist, q.source].filter(Boolean);
+    main.innerHTML =
+      '<span class="market-strip-kicker">NSE LIVE</span>' +
+      '<span class="market-strip-symbol">' + escapeHtml(q.symbol || "") + "</span>" +
+      '<span class="market-strip-price">' + escapeHtml(_fmtInrPrice(q.price_inr)) + "</span>" +
+      '<span class="market-strip-chg ' + chgCls + '">' + escapeHtml(_fmtChangeText(q.change_inr, q.change_pct)) + "</span>" +
+      '<span class="market-strip-meta">' + escapeHtml(metaParts.join(" · ")) + "</span>";
+  }
+
+  async function fetchMarketQuote(symbolOrFilingId) {
+    const key = String(symbolOrFilingId || "").trim();
+    if (!key) return null;
+    try {
+      const res = await fetch("/api/market/" + encodeURIComponent(key));
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return { live: false, symbol: key.toUpperCase(), note: err.detail || "Unable to fetch quote for " + key };
+      }
+      const data = await res.json();
+      state.marketQuotes[key] = data;
+      if (data.filing_id) state.marketQuotes[data.filing_id] = data;
+      return data;
+    } catch {
+      return { live: false, symbol: key.toUpperCase(), note: "Live NSE quote temporarily unavailable" };
+    }
+  }
+
+  async function loadActiveFilingMarketQuote(fid) {
+    renderMarketStrip(state.marketQuotes[fid] || null);
+    const q = await fetchMarketQuote(fid);
+    if (state.activeFilingId === fid) {
+      renderMarketStrip(q);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bhav v11: Live Concall Translator & Filing Fact-Checker
+  // ---------------------------------------------------------------------------
+  let _concallMediaRecorder = null;
+  let _concallAudioChunks = [];
+
+  function _verdictCssClass(verdict) {
+    const v = String(verdict || "").toUpperCase();
+    if (v === "VERIFIED") return "verdict-verified";
+    if (v === "CONFLICT") return "verdict-conflict";
+    if (v === "PARTIAL") return "verdict-partial";
+    return "verdict-unverified";
+  }
+
+  function renderConcallResult(data) {
+    const out = $("concallOutput");
+    if (!out) return;
+    const fid = data.filing_id || state.activeFilingId;
+    const pages = Array.isArray(data.cited_pages) ? data.cited_pages : [];
+    const pageButtons = pages
+      .map((pg) => '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + Number(pg) + '">Verify p.' + Number(pg) + "</button>")
+      .join("");
+
+    const takeaways = Array.isArray(data.guidance_takeaways) ? data.guidance_takeaways : [];
+    const takeawaysHtml = takeaways.length
+      ? '<div class="concall-takeaways"><div class="concall-col-label">Guidance &amp; Filing Verification</div><ul>' +
+        takeaways.map((t) => "<li>" + renderRichMarkdown(t, fid) + "</li>").join("") +
+        "</ul></div>"
+      : "";
+
+    const noteHtml = data.translation_note
+      ? '<div class="hear-summary-note" style="margin-bottom:8px;">' + escapeHtml(data.translation_note) + "</div>"
+      : "";
+
+    const traceHtml = renderPipelineTrace(data.pipeline_trace || []);
+
+    out.innerHTML =
+      '<div class="msg-card assistant concall-result-card">' +
+      '<div class="msg-meta">' +
+      "<span>Concall Live · " + escapeHtml(data.company || fid) + " → " + escapeHtml(data.target_language_name || data.target_language) + "</span>" +
+      '<span class="meta-caption"><span>' + escapeHtml(fmtSecs(data.latency_ms)) + "</span></span>" +
+      "</div>" +
+      '<div class="concall-factcheck-strip">' +
+      '<div class="concall-fc-head">' +
+      '<span class="concall-verdict-pill ' + _verdictCssClass(data.verdict) + '">' + escapeHtml(data.verdict || "UNVERIFIED") + "</span>" +
+      '<div class="sources-row" style="margin:0;">' + pageButtons + "</div>" +
+      "</div>" +
+      '<div class="msg-body" style="margin-bottom:10px;">' + renderRichMarkdown(data.verdict_detail || "", fid) + "</div>" +
+      '<div class="card-action-row" style="margin:0;">' +
+      '<button type="button" class="btn-card-action" id="concallHearBtn" data-default-label="Hear translated takeaway">Hear translated takeaway</button>' +
+      "</div>" +
+      '<div class="hear-summary-note" id="concallHearNote" aria-live="polite"></div>' +
+      "</div>" +
+      noteHtml +
+      '<div class="concall-grid">' +
+      '<div class="concall-col">' +
+      '<div class="concall-col-label">Original English Transcript</div>' +
+      '<div class="concall-col-body">' + escapeHtml(data.original_transcript || "") + "</div>" +
+      "</div>" +
+      '<div class="concall-col">' +
+      '<div class="concall-col-label">Translated · ' + escapeHtml(data.target_language_name || data.target_language) + "</div>" +
+      '<div class="concall-col-body">' + escapeHtml(data.translated_transcript || "") + "</div>" +
+      "</div>" +
+      "</div>" +
+      takeawaysHtml +
+      traceHtml +
+      "</div>";
+
+    const hearBtn = out.querySelector("#concallHearBtn");
+    const hearNote = out.querySelector("#concallHearNote");
+    if (hearBtn) {
+      hearBtn.addEventListener("click", () => {
+        playSpokenSummary(
+          hearBtn,
+          data.translated_summary || data.translated_transcript || data.verdict_detail,
+          hearNote,
+          { languageCode: data.target_language || "hi-IN", defaultLabel: "Hear translated takeaway" }
+        );
+      });
+    }
+
+    if (pages.length) {
+      loadInspectorPage(fid, Number(pages[0]), false);
+    }
+    updateTelemetry({ actionLabel: "Concall Live · " + (data.verdict || "DONE") + " · " + Math.round(data.latency_ms || 0) + " ms" });
+  }
+
+  async function runConcallJson(payload) {
+    const out = $("concallOutput");
+    if (!out) return;
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Translating concall &amp; fact-checking numbers against Q2 FY27 filing…</div>';
+    try {
+      const res = await fetch("/api/concall/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(typeof err.detail === "string" ? err.detail : "HTTP " + res.status);
+      }
+      const data = await res.json();
+      renderConcallResult(data);
+    } catch (err) {
+      out.innerHTML = '<div class="empty-state"><h3>Concall check failed</h3><p>' + escapeHtml(err.message || "Please try again.") + "</p></div>";
+    }
+  }
+
+  async function runConcallAudioUpload(fileOrBlob, filename) {
+    const out = $("concallOutput");
+    if (!out || !fileOrBlob) return;
+    if (fileOrBlob.size > 10 * 1024 * 1024) {
+      out.innerHTML = '<div class="empty-state"><h3>Audio file too large</h3><p>Maximum supported audio size is 10 MB.</p></div>';
+      return;
+    }
+    const lang = ($("concallLangSelect") && $("concallLangSelect").value) || "hi-IN";
+    const fid = state.activeFilingId || "hdfc_bank_q2_fy27";
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Transcribing via Saaras, translating via Sarvam Translate &amp; fact-checking against filing…</div>';
+    try {
+      const fd = new FormData();
+      fd.append("audio", fileOrBlob, filename || fileOrBlob.name || "concall.webm");
+      fd.append("filing_id", fid);
+      fd.append("target_language", lang);
+      const res = await fetch("/api/concall/translate", { method: "POST", body: fd });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(typeof err.detail === "string" ? err.detail : "HTTP " + res.status);
+      }
+      const data = await res.json();
+      renderConcallResult(data);
+    } catch (err) {
+      out.innerHTML = '<div class="empty-state"><h3>Audio translation unavailable</h3><p>' + escapeHtml(err.message || "Please try a sample concall or paste text.") + "</p></div>";
+    }
+  }
+
+  async function toggleConcallMic() {
+    const btn = $("concallMicBtn");
+    if (!btn) return;
+    if (_concallMediaRecorder && _concallMediaRecorder.state === "recording") {
+      _concallMediaRecorder.stop();
+      btn.classList.remove("is-recording");
+      btn.textContent = "Record live mic";
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const out = $("concallOutput");
+      if (out) out.innerHTML = '<div class="empty-state"><h3>Microphone unavailable</h3><p>Your browser does not allow live microphone capture here. Upload an audio clip or try a 1-click Q2 FY27 sample.</p></div>';
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      _concallAudioChunks = [];
+      _concallMediaRecorder = new MediaRecorder(stream);
+      _concallMediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) _concallAudioChunks.push(ev.data);
+      };
+      _concallMediaRecorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(_concallAudioChunks, { type: "audio/webm" });
+        if (blob.size > 0) {
+          runConcallAudioUpload(blob, "live-concall.webm");
+        }
+      };
+      _concallMediaRecorder.start();
+      btn.classList.add("is-recording");
+      btn.textContent = "Stop & translate";
+    } catch (err) {
+      const out = $("concallOutput");
+      if (out) out.innerHTML = '<div class="empty-state"><h3>Microphone permission needed</h3><p>' + escapeHtml(err.message || "Allow microphone access or upload an audio clip.") + "</p></div>";
+    }
+  }
+
+  function initConcallAndMarketUi() {
+    if ($("judgeConcallBtn")) {
+      $("judgeConcallBtn").addEventListener("click", () => {
+        switchTab("concall");
+      });
+    }
+
+    if ($("marketTickerForm")) {
+      $("marketTickerForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const inp = $("marketTickerInput");
+        const val = (inp && inp.value || "").trim();
+        if (!val) return;
+        renderMarketStrip(null);
+        const q = await fetchMarketQuote(val);
+        renderMarketStrip(q);
+      });
+    }
+
+    document.querySelectorAll(".concall-sample-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sampleId = btn.dataset.sampleId;
+        const fid = btn.dataset.fid || state.activeFilingId;
+        document.querySelectorAll(".concall-sample-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        if (fid && fid !== state.activeFilingId) {
+          selectActiveFiling(fid);
+        }
+        const lang = ($("concallLangSelect") && $("concallLangSelect").value) || "hi-IN";
+        runConcallJson({ sample_id: sampleId, filing_id: fid, target_language: lang });
+      });
+    });
+
+    if ($("concallForm")) {
+      $("concallForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const text = ($("concallTranscriptInput") && $("concallTranscriptInput").value || "").trim();
+        if (!text) return;
+        const lang = ($("concallLangSelect") && $("concallLangSelect").value) || "hi-IN";
+        runConcallJson({ transcript: text, filing_id: state.activeFilingId, target_language: lang });
+      });
+    }
+
+    if ($("concallAudioInput")) {
+      $("concallAudioInput").addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) runConcallAudioUpload(file, file.name);
+        e.target.value = "";
+      });
+    }
+
+    if ($("concallMicBtn")) {
+      $("concallMicBtn").addEventListener("click", toggleConcallMic);
+    }
+  }
+
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
