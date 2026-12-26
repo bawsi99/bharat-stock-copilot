@@ -27,7 +27,7 @@
       <div class="home-nav-center">
         <span id="homeFilingsCount">Q2 FY27 · 5 Nifty 50 filings</span>
       </div>
-      <button type="button" id="navOpenTerminalBtn" class="btn-architectural">Open Terminal →</button>
+      <button type="button" id="navOpenTerminalBtn" class="btn-architectural">Check before you buy →</button>
     </nav>
 
     <section class="hero-stage">
@@ -36,14 +36,15 @@
 
       <div class="hero-inner">
         <div class="hero-editorial">
-          <div class="hero-eyebrow">2027 Resolution: Pre-Buy Filing Check · Sarvam AI</div>
-          <h1 class="hero-title">Interrogate Indian filings <em>by voice.</em></h1>
+          <div class="hero-eyebrow">Save More Money · 2027 Resolution: Pre-Buy Filing Check · Sarvam AI</div>
+          <h1 class="hero-title">Never buy a stock without <em>checking the filing.</em></h1>
           <p class="hero-subcopy">
-            Ask Q2 FY27 Nifty 50 filings or upload your own PDF in any of 10 Indian languages, including Hindi, Hinglish, Tamil, Bengali, and Marathi — every number verified to the exact PDF page.
+            60-second pre-buy check in 10 Indian languages — verify stock tips, spot red flags, and jump to the exact PDF page before you invest.
           </p>
           <div class="hero-actions">
-            <button type="button" id="heroEnterTerminalBtn" class="btn-primary-hero">Enter Terminal →</button>
-            <button type="button" id="heroHdfcDemoBtn" class="btn-secondary-hero">Try HDFC Hinglish Demo</button>
+            <button type="button" id="heroEnterTerminalBtn" class="btn-primary-hero">Check before you buy →</button>
+            <button type="button" id="heroJudgeTourBtn" class="btn-secondary-hero">Judge Tour · 90s</button>
+            <button type="button" id="heroVerifyTipBtn" class="btn-secondary-hero btn-tip-hero">Verify a Stock Tip</button>
           </div>
         </div>
       </div>
@@ -54,21 +55,21 @@
             <span class="hero-tel-value gold">₹362,268 Cr</span>
             <div class="hero-tel-meta">
               <span class="hero-tel-label">Reliance Q2 FY27</span>
-              <span class="hero-tel-sub">Cited Page 1 · Vision OCR</span>
+              <span class="hero-tel-sub">Cited Page 1 · Sarvam Vision</span>
             </div>
           </div>
           <div class="hero-tel-cell">
-            <span class="hero-tel-value">Page-Cited</span>
+            <span class="hero-tel-value">10 Languages</span>
             <div class="hero-tel-meta">
-              <span class="hero-tel-label">Abstention-Guarded</span>
-              <span class="hero-tel-sub">41 Live Sarvam AI Evals</span>
+              <span class="hero-tel-label">Voice + Pre-Buy Check</span>
+              <span class="hero-tel-sub">Every number tied to a PDF page</span>
             </div>
           </div>
           <div class="hero-tel-cell">
-            <span class="hero-tel-value">851 ms</span>
+            <span class="hero-tel-value">Tip vs. Filing</span>
             <div class="hero-tel-meta">
-              <span class="hero-tel-label">P50 Text Latency</span>
-              <span class="hero-tel-sub">Sarvam 105B + Vision</span>
+              <span class="hero-tel-label">Catch False Forwards</span>
+              <span class="hero-tel-sub">Refuses if not printed in filing</span>
             </div>
           </div>
         </div>
@@ -192,6 +193,7 @@
       </div>
 
       <div class="ws-controls">
+        <button type="button" id="wsJudgeTourBtn" class="btn-architectural btn-tour-pill" title="Run a 90-second zero-friction guided walkthrough">Judge Tour · 90s</button>
         <select id="filingSelect" class="ws-select" aria-label="Select Filing"></select>
         <select id="langSelect" class="ws-select" aria-label="Select Language">
           <option value="en-IN">English (en-IN)</option>
@@ -208,6 +210,21 @@
         </select>
       </div>
     </header>
+
+    <!-- 1-Click Judge Tour · 90s Guided Stepper Banner -->
+    <section id="judgeTourBanner" class="judge-tour-banner" aria-label="Judge Tour 90s Guided Walkthrough" hidden>
+      <div class="jt-head">
+        <span class="jt-pill" id="jtStepBadge">JUDGE TOUR · STEP 1 / 4</span>
+        <strong class="jt-title" id="jtStepTitle">Pre-Buy Money Check Scorecard</strong>
+        <button type="button" id="jtCloseBtn" class="jt-close" aria-label="Exit Judge Tour">✕ Exit</button>
+      </div>
+      <p class="jt-desc" id="jtStepDesc">Auto-runs the 4-point Pre-Buy Money Check Scorecard on HDFC Bank Q2 FY27 with Sarvam Prism and clickable page citations.</p>
+      <div class="jt-actions">
+        <button type="button" id="jtPrevBtn" class="btn-architectural jt-btn" disabled>← Back</button>
+        <div class="jt-dots" id="jtDots" aria-hidden="true"></div>
+        <button type="button" id="jtNextBtn" class="btn-action jt-btn">Next Step →</button>
+      </div>
+    </section>
 
     <section id="kpiLedger" class="kpi-ledger" aria-label="Headline Filing KPIs"></section>
 
@@ -238,6 +255,7 @@
       <section class="ws-left">
         <nav class="ws-tabs" role="tablist">
           <button type="button" class="ws-tab active" data-tab="ask">Ask &amp; Voice</button>
+          <button type="button" class="ws-tab" data-tab="claim">Verify a Tip</button>
           <button type="button" class="ws-tab" data-tab="brief">60s Audio Brief</button>
           <button type="button" class="ws-tab" data-tab="flags">Red Flags</button>
           <button type="button" class="ws-tab" data-tab="compare">Compare</button>
@@ -271,6 +289,33 @@
             />
             <button type="submit" class="btn-action">Ask →</button>
           </form>
+        </div>
+
+        <div id="tab-claim" class="tab-panel">
+          <div class="claim-panel-head">
+            <div class="claim-panel-kicker">ORIGINAL HOOK · TIP / CLAIM VS. FILING</div>
+            <h3 class="claim-panel-title">Verify a Stock Tip or WhatsApp Forward</h3>
+            <p class="claim-panel-sub">Paste or dictate any stock tip, YouTube claim, or headline. Bhav checks it against the actual filing and stamps <strong>TRUE / FALSE / MISLEADING / NOT STATED</strong> with the exact PDF page.</p>
+          </div>
+          <div class="claim-presets" id="claimPresets" aria-label="1-click sample stock tips">
+            <button type="button" class="claim-preset-chip" data-fid="hdfc_bank_q2_fy27" data-claim="WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27">WhatsApp tip: HDFC PAT +20%?</button>
+            <button type="button" class="claim-preset-chip" data-fid="bharti_airtel_q2_fy27" data-claim="Tip: Bharti Airtel net debt-to-EBITDA got worse this quarter">Tip: Airtel debt got worse?</button>
+            <button type="button" class="claim-preset-chip" data-fid="icici_bank_q2_fy27" data-claim="Claim: ICICI Bank Gross NPA is above 2%">Claim: ICICI Gross NPA &gt; 2%?</button>
+            <button type="button" class="claim-preset-chip" data-fid="reliance_q2_fy27" data-claim="Headline: Reliance Industries quarterly PAT crossed ₹29,000 crore in Q2 FY27">Headline: Reliance PAT &gt; ₹29k cr?</button>
+          </div>
+          <form id="claimForm" class="claim-form">
+            <textarea id="claimInput" class="claim-textarea" rows="2" placeholder="Paste any WhatsApp forward, stock tip, or headline to verify against the active filing…"></textarea>
+            <div class="claim-form-actions">
+              <button type="button" id="claimDictateBtn" class="btn-architectural" title="Speak a stock tip using Sarvam Dictate">Speak Tip</button>
+              <button type="submit" id="claimSubmitBtn" class="btn-action">Verify Against Filing</button>
+            </div>
+          </form>
+          <div id="claimOutput" class="panel-output">
+            <div class="empty-state">
+              <h3>Catch misleading stock tips before you buy</h3>
+              <p>Tap any 1-click preset tip above (instant, zero quota) or paste your own claim to get a filing-cited verdict card.</p>
+            </div>
+          </div>
         </div>
 
         <div id="tab-brief" class="tab-panel">

@@ -99,6 +99,21 @@ def is_valid_cacheable_response(
             return False
         return True
 
+    if ep in {"claim check", "claim-check"}:
+        verdict = str(response.get("verdict") or "").strip().upper()
+        headline = str(response.get("headline") or "").strip()
+        if verdict not in {"TRUE", "FALSE", "MISLEADING", "NOT STATED"} or not headline:
+            return False
+        if looks_like_raw_json(headline):
+            return False
+        return True
+
+    if ep in {"money check", "money-check"}:
+        items = response.get("items")
+        if not isinstance(items, list) or len(items) == 0:
+            return False
+        return True
+
     return True
 
 

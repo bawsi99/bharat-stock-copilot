@@ -22,14 +22,14 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 > **2027 Money Resolution — *"Never buy a stock without checking the actual filing first."*** (*Read the filing before you buy.*) Built for Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns 300-page BSE/NSE releases into a 60-second pre-buy discipline check in your own Indian language, backed by clickable PDF page citations and zero-hallucination guardrails.
 
-## Judge Quickstart (30 seconds)
+## 60-Second Judge Quickstart
 
 Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/)
 
-0. **1-Click Pre-Buy Money Check Scorecard (`Save More Money` track):** In the workspace, click **Pre-Buy Money Check · 4-Point + Prism** to get a 4-point verdict (**Revenue/Growth Trend**, **Margin Direction**, **Balance Sheet / Asset Quality**, **Biggest Red Flag / Watch-Out**) with green/amber/red badges, clickable PDF citations, and a live **Sarvam Prism** verification badge — in any of 10 Indian languages + English. All 11 Sarvam AI products (including **Sarvam Cowork Deep Research Memo**) are 1-click accessible.
-1. **Cited Hinglish Q&A with PDF page jump:** Click **Try HDFC Hinglish Demo**. Bhav answers in Hindi that HDFC Bank's Q2 FY27 standalone NII was ₹346.2 bn and PAT ₹195.1 bn, cited to **[Page 4]**. Click the citation to jump to the exact rendered PDF page in the inspector.
-2. **Sub-second Visual Chart Read:** In the workspace, click **Visual Chart Read · Gemma 4** (above the sample questions). The PDF Page Inspector opens the cited page and **Token Factory Gemma 4** reads its charts and tables in seconds.
-3. **Live Talk to Bhav voice call:** Click **Talk to Bhav · Live Voice Call** to jump to the **Talk to Bhav** voice widget (Sarvam Voice Agents), then tap it to start a live multilingual earnings call grounded in the 5 Q2 FY27 filings.
+1. **Zero-Friction Walkthrough — click `Judge Tour · 90s`** (right on the hero or top bar): runs a 4-step guided tour (Pre-Buy Money Check Scorecard → Tip vs. Filing Fact-Check → Clickable PDF Page 4 Inspector → Hindi Spoken Brief & Live Voice) with zero mic, login, or live-quota friction.
+2. **Pre-Buy Money Check — click `Check before you buy`**: opens the active Nifty 50 filing and auto-loads the 4-point **Pre-Buy Money Check Scorecard** (Growth, Margins, Balance Sheet, Biggest Watch-Out) with green/amber/red badges, **Sarvam Prism** reliability badge, clickable `[Page N]` citations, an interactive **"I plan to invest ₹___"** watch-out box, and the expandable **"How Bhav checked this"** pipeline trace.
+3. **Original Hook — click `Verify a Stock Tip`** (or the **Verify a Tip** tab): tap any 1-click WhatsApp forward preset (e.g. *"HDFC Bank PAT jumped 20% YoY"* → stamped **FALSE**, actual +4.7% YoY / ₹19,510 cr on **Page 4**) or paste/speak your own stock tip, then copy the verdict card.
+4. **Deep Research & Live Voice**: open the **Red Flags** tab and click **Deep Research Memo** (**Sarvam Cowork**) for a full bull/bear filing memo, or tap **Talk to Bhav** (**Sarvam Voice Agents**) for a live multilingual earnings call.
 
 ## Try Bhav in 60 Seconds
 
@@ -66,19 +66,19 @@ Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.ama
 
 Each product does a job a retail investor actually has. None of them is a hidden API checkbox.
 
-| # | Sarvam Product | What the investor gets | Why it belongs in Bhav |
+| # | Sarvam Product | What the investor gets | Exact Code Location |
 | :---: | --- | --- | --- |
-| 1 | **Sarvam Vision (Document AI)** | The cited PDF page, with tables intact | Indian earnings PDFs are multi-column and table-heavy. Vision turns them into page-indexed Markdown so every later answer can point at the exact page. |
-| 2 | **Sarvam 105B** | Grounded answers, follow-ups, red flags, comparisons, and the 60-second brief | Reads the retrieved pages, answers in the chosen language, cites `[Page N]`, and refuses figures the filing does not state. |
-| 3 | **Saaras** | Ask by speaking | Retail investors often mix Hindi and English. Saaras codemix speech-to-text turns that spoken question into the query Bhav answers aloud. |
-| 4 | **Dictate** | A formatted question you can check before asking | Dictation writes numbers and market terms (FY27, EBITDA, GNPA, NIM) cleanly into the composer, then waits for Ask instead of firing immediately. |
-| 5 | **Bulbul** | Spoken answers and 60-second briefs in 10 Indian languages + English | A pre-buy check is easier to hear on a phone than to read as a dense filing. |
-| 6 | **Mayura / Sarvam Translate** | Translate an answer or brief into another language | After a Hindi answer, one control translates it to English, Tamil, Odia, or any other supported language, while the original page citations stay visible. |
-| 7 | **Token Factory** (`gemma4` multimodal chart/table analysis + `embeddinggemma-2` semantic retrieval) | A visual read of any cited page, plus better page retrieval on long filings | **Analyze Visuals · Gemma 4** in the PDF Page Inspector sends the rendered page image to the open-weight `gemma4` model on `POST /v2/chat/completions`, which explains the page's charts, tables, and headline figures in the selected language. Separately, `embeddinggemma-2` vectors are blended with keyword retrieval, so a vernacular or paraphrased question can still land on the right page of a long filing. |
-| 8 | **Sarvam Prism** | A fast pre-buy check: tone, risk level, caution, and source pages | Before reading every red flag, Prism scores whether the filing reads bullish, how severe the risk looks, and whether the footnotes deserve a pause. |
-| 9 | **Content Studio** | The earnings brief dubbed into another Indian language, with subtitles | One grounded brief can be heard in a second language without rewriting it, which is the point of a vernacular research desk. |
-| 10 | **Sarvam Cowork (Managed Agents)** | A structured **Deep Research Memo** (thesis, financial highlights, bull/bear risks, and next-quarter watchpoints) | A pre-buy decision needs more than a single Q&A — Cowork synthesizes multi-angle filing research with inline `[Page N]` citations into one investor-ready memo. |
-| 11 | **Sarvam Voice Agents (Samvaad)** | A live spoken conversation with the **Bhav Earnings Analyst** via **Talk to Bhav** in the workspace | Some investors would rather talk than type. The embedded Sarvam voice agent holds a real-time call grounded in a knowledge base of the 5 Q2 FY27 Nifty 50 filings, supports Indian languages with mid-call switching, and caps each call at 3 minutes. Its API key stays on the server behind a rate-limited proxy (`/api/sarvam/`). |
+| 1 | **Sarvam Vision (Document AI)** | Multi-column PDF tables & page-indexed Markdown | [`backend/ingest.py`](backend/ingest.py) (`ingest_pdf`) & [`backend/sarvam_client.py`](backend/sarvam_client.py) (`parse_document_vision`) |
+| 2 | **Sarvam 105B** | Grounded Ask, Claim Check, Money Check Scorecard, Compare, Red Flags, Audio Brief | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`chat_completion`) & [`backend/rag.py`](backend/rag.py) (`answer_question`, `verify_claim_against_filing`, `generate_money_check_scorecard`, `compare_filings`) |
+| 3 | **Saaras** | Ask by speaking in Hinglish or 10 Indian languages | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`speech_to_text`) & [`backend/main.py`](backend/main.py) (`/api/transcribe`, `/api/voice-ask`) |
+| 4 | **Dictate** | Formatted financial dictation (FY27, EBITDA, GNPA) you review before Ask | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`dictate_audio`) & [`backend/main.py`](backend/main.py) (`/api/transcribe?mode=dictate`) |
+| 5 | **Bulbul** | Spoken answers & 60-second briefs in 10 Indian languages + English | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`text_to_speech`) & [`backend/main.py`](backend/main.py) (`/api/audio-brief`, `/api/ask`) |
+| 6 | **Mayura / Sarvam Translate** | 1-click translation of any answer or brief while preserving page citations | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`translate_text`) & [`backend/main.py`](backend/main.py) (`/api/translate`) |
+| 7 | **Token Factory** (`gemma4` + `embeddinggemma-2`) | Multimodal visual chart/table reading on rendered PDF pages + hybrid semantic retrieval | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`analyze_page_visual`, `embed_documents`) & [`backend/main.py`](backend/main.py) (`/api/page-visual`) |
+| 8 | **Sarvam Prism** | Reliability, earnings tone, and risk-level verification badge on every Money Check & Claim Check | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`prism_classify`) & [`backend/rag.py`](backend/rag.py) (`score_filing_prism`) |
+| 9 | **Content Studio** | Dubs the 60-second spoken brief into another Indian language with subtitles | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`dub_audio`) & [`backend/main.py`](backend/main.py) (`/api/dub-brief`) |
+| 10 | **Sarvam Cowork (Managed Agents)** | Structured **Deep Research Memo** (thesis, highlights, bull/bear risks, watchpoints) | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`run_cowork_research_memo`) & [`backend/main.py`](backend/main.py) (`/api/cowork-memo`) |
+| 11 | **Sarvam Voice Agents (Samvaad)** | Live spoken **Talk to Bhav** earnings call grounded in the 5 Q2 FY27 filings | [`backend/main.py`](backend/main.py) (`/api/voice-agent/config`, `/api/sarvam/`) & [`frontend/app.js`](frontend/app.js) (`initVoiceAgent`) |
 
 ## 10 Indian Languages (+ English — 11 Total)
 
@@ -161,22 +161,30 @@ All 5 official Q2 FY27 (quarter ended September 30, 2026) corporate filings are 
 | 4 | **Bharti Airtel** | `NSE: BHARTIARTL` | Telecom · Digital · Africa | Q2 FY27 Consolidated Media Release |
 | 5 | **Wipro** | `NSE: WIPRO` | IT Services | Q2 FY27 Consolidated Financial Results |
 
-## Verified eval benchmarks
+## Known Limits & Measured Benchmarks
 
-Evaluated live against 98 pages of official Q2 FY27 filings for **HDFC Bank**, **Reliance Industries**, and **Wipro**.
+### Measured Evaluation Results (41 Live Sarvam AI Cases)
 
-| Suite | Cases | Result |
+Evaluated across 108 pages of official Q2 FY27 Nifty 50 filings (**HDFC Bank**, **ICICI Bank**, **Bharti Airtel**, **Reliance Industries**, and **Wipro**), plus an offline automated regression suite:
+
+| Suite | Cases | Measured Result |
 | --- | ---: | --- |
-| Golden financial Q&A | 15 | **100.0% numeric accuracy, 100.0% citation recall**, 1597.5 ms p50 |
-| Vernacular Q&A | 10 | 100% numeric accuracy, 90% citation recall |
-| Adversarial / unanswerable | 10 | 100% clean abstention |
-| Cross-company comparison | 5 | 100% numeric accuracy and citation recall |
-| Live voice round-trip | 1 | 3.53 s end-to-end (STT 1.13 s + LLM 0.75 s + TTS 1.65 s) |
-| **Total** | **41** | **0 hallucinations across all 41 live cases** |
+| Golden financial Q&A | 15 | 15/15 numeric match, 15/15 citation recall (1,597.5 ms p50) |
+| Vernacular Q&A (Indian languages) | 10 | 10/10 numeric match, 9/10 citation recall |
+| Adversarial / unanswerable refusal | 10 | 10/10 clean abstention |
+| Cross-company comparison | 5 | 5/5 numeric match and citation recall |
+| Live voice round-trip (Saaras + 105B + Bulbul) | 1 | 3.53 s end-to-end (STT 1.13 s + LLM 0.75 s + TTS 1.65 s) |
+| **Total Live Evals** | **41** | **0 ungrounded figures detected across the 41 measured cases** |
 
-- **851 ms** median text answer latency.
-- **3.53 s** end-to-end voice round-trip.
-- **100% pytest passing** for the offline test suite.
+- **Median text latency:** 851 ms across live cached/uncached runs.
+- **Deterministic rule shown in every result:** *"Every number must appear on the cited page, or Bhav refuses."* (including exact Indian `₹ crore ↔ ₹ billion` unit equivalence where `1 billion = 100 crore`).
+
+### Known Limits (Honest Disclosures)
+
+- **Not investment advice:** Bhav is a pre-buy filing verification tool, not a SEBI-registered investment advisor. Every verdict and watch-out links directly to the original PDF page so investors can verify before acting.
+- **Chart-only totals & scanned image PDFs:** If a figure exists only inside an unlabelled bar chart or a low-DPI scanned image PDF, text retrieval can miss it unless you trigger **Analyze Visuals · Gemma 4** on that page in the PDF Inspector.
+- **Public demo rate limits:** To keep the live AWS demo responsive and within budget, bundled filing scorecards and preset stock-tip checks serve from an instant zero-quota cache, while custom live Sarvam calls are capped per IP and globally per day.
+- **Vernacular nuance:** Native-script financial terminology across 10 Indian languages can occasionally simplify footnote qualifiers — always click the `[Page N]` chip when checking legal contingencies or accounting restatements.
 
 ## Quickstart
 

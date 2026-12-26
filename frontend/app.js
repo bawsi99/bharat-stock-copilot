@@ -125,11 +125,19 @@
       .replace(/"/g, "&quot;");
   }
 
-  function switchView(mode) {
+  function switchView(mode, opts) {
+    opts = opts || {};
     if (mode === "workspace") {
       document.body.classList.remove("view-home");
       document.body.classList.add("view-workspace");
       window.scrollTo(0, 0);
+      if (!opts.skipAutoScorecard && state.activeFilingId) {
+        const lang = ($("langSelect") && $("langSelect").value) || "en-IN";
+        const key = state.activeFilingId + "|" + lang;
+        if (state.lastMoneyCheckKey !== key) {
+          runMoneyCheckScorecard({ auto: true });
+        }
+      }
     } else {
       document.body.classList.remove("view-workspace");
       document.body.classList.add("view-home");
@@ -593,10 +601,16 @@
     state.activeFilingId = filingId;
     const sel = $("filingSelect");
     if (sel) sel.value = filingId;
-    if (changed) resetFilingPanels(filingId);
+    if (changed) {
+      state.lastMoneyCheckKey = null;
+      resetFilingPanels(filingId);
+    }
     renderKpiLedger();
     renderSamplePrompts();
     loadInspectorPage(filingId, 1, false);
+    if (changed && document.body.classList.contains("view-workspace")) {
+      runMoneyCheckScorecard({ auto: true });
+    }
   }
 
   async function refreshFilings(preferredId) {
@@ -875,6 +889,29 @@
     );
   }
 
+  function renderPipelineTrace(trace) {
+    if (!Array.isArray(trace) || !trace.length) return "";
+    const totalMs = trace.reduce((sum, s) => sum + (Number(s.latency_ms) || 0), 0);
+    const products = trace.map((s) => s.product).filter(Boolean).join(" → ");
+    const rows = trace.map((s) =>
+      '<div class="pipeline-trace-row">' +
+      '<span class="pt-product">' + escapeHtml(s.product || s.step) + "</span>" +
+      '<span class="pt-detail">' + escapeHtml(s.detail || s.step) + "</span>" +
+      '<span class="pt-lat">' + escapeHtml(s.status === "cached" ? "cached · " : "") + Math.round(Number(s.latency_ms) || 0) + " ms</span>" +
+      "</div>"
+    ).join("");
+    return (
+      '<details class="pipeline-trace-drawer">' +
+      '<summary class="pipeline-trace-summary">' +
+      '<span>How Bhav checked this · ' + escapeHtml(products) + "</span>" +
+      '<span>' + Math.round(totalMs) + ' ms ▾</span>' +
+      "</summary>" +
+      '<div class="pipeline-trace-rule"><strong>Rule:</strong> Every number must appear on the cited page, or Bhav refuses.</div>' +
+      '<div class="pipeline-trace-list">' + rows + "</div>" +
+      "</details>"
+    );
+  }
+
   function appendChatMessage(role, contentHtml, meta) {
     meta = meta || {};
     const feed = $("chatFeed");
@@ -905,6 +942,7 @@
         '<div class="msg-meta"><span>Answer</span>' + caption + "</div>" +
         '<div class="msg-body">' + contentHtml + "</div>" +
         sourcesRow(missing) +
+        renderPipelineTrace(meta.pipelineTrace) +
         (meta.citations || meta.grounding ? translateActionsHtml(contentHtml, meta.lang || $("langSelect").value) : "");
 
       if (meta.audioBase64) {
@@ -974,6 +1012,7 @@
         lang: data.language_code || lang,
         audioBase64: data.audio_base64 || "",
         audioMimeType: data.audio_mime_type || "audio/wav",
+        pipelineTrace: data.pipeline_trace || [],
       });
       updateTelemetry({
         sttMs: options.sttMs,
@@ -1385,7 +1424,8 @@
         metaCaption(data.grounding, [typeof data.latency_ms === "number" ? fmtSecs(data.latency_ms) : ""]) +
         "</div>" +
         '<div class="msg-body">' + answerHtml + "</div>" +
-        sourcesRow(citePills);
+        sourcesRow(citePills) +
+        renderPipelineTrace(data.pipeline_trace || []);
       out.appendChild(card);
       updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Compare (" + selected.length + " filings) · " + Math.round(data.latency_ms) + " ms" });
       if (pillSources.length) {
@@ -1621,24 +1661,51 @@
     }
   }
 
-  async function runMoneyCheckScorecard() {
+  function formatInrAmount(num) {
+    const n = Math.round(Number(num) || 0);
+    if (!n || n <= 0) return "";
+    return "₹" + n.toLocaleString("en-IN");
+  }
+
+  function buildInvestWatchoutHtml(amountNum, data, fid) {
+    const fmt = formatInrAmount(amountNum);
+    if (!fmt) {
+      return "Enter any rupee amount (e.g. ₹50,000) to see filing-grounded watch-outs for your position size.";
+    }
+    const items = data.items || [];
+    const watch = items.find((i) => i.key === "watch_out") || items[items.length - 1] || {};
+    const margin = items.find((i) => i.key === "margins") || {};
+    const company = data.company || fid;
+    const pg = Number(watch.page) || 1;
+    return (
+      "<strong>Before putting " + escapeHtml(fmt) + " into " + escapeHtml(company) + ":</strong> " +
+      "check <strong>" + escapeHtml(watch.metric || "the main watch-out") + "</strong> " +
+      '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">p.' + pg + "</button>" +
+      (margin.metric ? " and margin trend (<strong>" + escapeHtml(margin.metric) + "</strong>)" : "") +
+      ". Staggering or verifying the cited page first helps avoid chasing headlines on a " + escapeHtml(fmt) + " ticket."
+    );
+  }
+
+  async function runMoneyCheckScorecard(opts) {
+    opts = opts || {};
     const fid = state.activeFilingId;
-    if (!fid) return;
-    switchTab("ask");
     const lang = ($("langSelect") && $("langSelect").value) || "en-IN";
-    const btn = $("moneyCheckBtn");
     const feed = $("chatFeed");
+    const btn = $("moneyCheckBtn");
+    if (!feed || !fid) return;
+    if (!opts.auto) switchTab("ask");
     if (btn) btn.disabled = true;
+
     const empty = feed.querySelector(".empty-state");
     if (empty) empty.remove();
+    feed.querySelectorAll(".money-check-card").forEach((el) => el.remove());
 
     const card = document.createElement("div");
-    card.className = "msg-card money-check-card";
+    card.className = "msg-card assistant money-check-card";
     card.innerHTML =
-      '<div class="msg-meta"><span>Pre-Buy Money Check Scorecard · Save More Money</span><span class="mono">Sarvam 105B + Prism</span></div>' +
-      '<div class="msg-body"><span class="spinner"></span> Auditing Growth, Margins, Balance Sheet &amp; Watch-Outs with Sarvam Prism verification…</div>';
-    feed.appendChild(card);
-    feed.scrollTop = feed.scrollHeight;
+      '<div class="msg-meta"><span>Pre-Buy Money Check Scorecard · Sarvam 105B + Prism</span></div>' +
+      '<div class="msg-body"><span class="spinner"></span> Running 4-point pre-buy filing check (Growth, Margins, Balance Sheet, Watch-Out)…</div>';
+    feed.prepend(card);
 
     try {
       const res = await fetch("/api/money-check", {
@@ -1651,64 +1718,261 @@
         throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status);
       }
       const data = await res.json();
+      state.lastMoneyCheckKey = fid + "|" + lang;
+      const items = data.items || [];
       const prismDec = (data.prism && data.prism.decisions) || {};
-      const toneChoice = (prismDec.earnings_tone && prismDec.earnings_tone.choice) || "neutral";
-      const toneConf = prismDec.earnings_tone && typeof prismDec.earnings_tone.confidence === "number"
-        ? Math.round(prismDec.earnings_tone.confidence * 100) + "%"
-        : "";
-      const riskScore = prismDec.risk_severity && typeof prismDec.risk_severity.score === "number"
-        ? prismDec.risk_severity.score.toFixed(1) + "/4"
-        : "";
-      const badgeLabels = { green: "HEALTHY", amber: "WATCH", red: "RISK" };
-
-      const itemsHtml = (data.items || []).map((it) => {
-        const b = it.badge === "green" || it.badge === "red" ? it.badge : "amber";
-        const pg = it.page || 1;
+      const prismParts = Object.keys(prismDec).slice(0, 3).map((k) => k.replace(/_/g, " ") + ": " + prismDec[k]);
+      const tilesHtml = items.map((it) => {
+        const badge = (it.badge || "amber").toLowerCase();
+        const badgeLabel = badge === "green" ? "GREEN" : badge === "red" ? "RED" : "AMBER";
+        const pg = Number(it.page) || 1;
         return (
-          '<div class="mc-tile mc-' + b + '">' +
+          '<div class="mc-tile mc-' + escapeHtml(badge) + '">' +
           '<div class="mc-tile-head">' +
-          '<span class="mc-tile-title">' + escapeHtml(it.title || "") + "</span>" +
-          '<span class="mc-badge mc-badge-' + b + '">' + (badgeLabels[b] || "WATCH") + "</span>" +
+          '<span class="mc-tile-title">' + escapeHtml(it.title || it.key) + "</span>" +
+          '<span class="mc-badge mc-badge-' + escapeHtml(badge) + '">' + badgeLabel + "</span>" +
           "</div>" +
-          (it.metric ? '<div class="mc-metric">' + escapeHtml(it.metric) + "</div>" : "") +
+          '<div class="mc-metric">' + escapeHtml(it.metric || "") + "</div>" +
           '<div class="mc-detail">' + renderRichMarkdown(it.detail || "", fid) + "</div>" +
           '<div class="mc-tile-foot">' +
-          '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">Inspect Page ' + pg + "</button>" +
-          "</div></div>"
+          '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">Verify on p.' + pg + "</button>" +
+          "</div>" +
+          "</div>"
         );
       }).join("");
 
-      const prismPill =
-        '<div class="mc-prism-bar">' +
-        '<span class="mc-prism-tag">Sarvam Prism Verified</span>' +
-        '<span>Tone: <strong>' + escapeHtml(toneChoice.toUpperCase()) + "</strong>" + (toneConf ? " (" + toneConf + ")" : "") + "</span>" +
-        (riskScore ? '<span>Risk: <strong>' + escapeHtml(riskScore) + "</strong></span>" : "") +
-        "</div>";
+      const grounding = data.grounding || {};
+      const verifiedNote = grounding.hallucination_free
+        ? "✓ Verified · " + (grounding.checked_count || 0) + " figures"
+        : "Check cited pages";
 
       card.innerHTML =
-        '<div class="msg-meta">' +
-        '<span>Pre-Buy Money Check · ' + escapeHtml(data.company || "") + "</span>" +
-        '<span class="mono">' + fmtSecs(data.latency_ms || 0) + "</span>" +
+        '<div class="msg-meta"><span>Pre-Buy Money Check · ' + escapeHtml(data.company || fid) + "</span>" +
+        '<span class="meta-caption"><span class="meta-verified">' + escapeHtml(verifiedNote) + "</span>" +
+        (prismParts.length ? '<span class="meta-dot">·</span><span>Prism: ' + escapeHtml(prismParts.join(" · ")) + "</span>" : "") +
+        '<span class="meta-dot">·</span><span>' + fmtSecs(data.latency_ms) + "</span></span></div>" +
+        '<div class="mc-verdict" style="margin-top:0;margin-bottom:10px;padding-top:0;border-top:none;"><strong>Pre-Buy Takeaway:</strong> ' + escapeHtml(data.overall_verdict || "") + "</div>" +
+        '<div class="mc-grid">' + tilesHtml + "</div>" +
+        '<div class="mc-invest-box">' +
+        '<div class="mc-invest-row">' +
+        '<label class="mc-invest-label" for="mcInvestAmount">I plan to invest</label>' +
+        '<span class="mc-invest-input-wrap"><span class="mc-invest-rupee">₹</span><input type="text" id="mcInvestAmount" class="mc-invest-input" inputmode="numeric" placeholder="50,000" value="50,000" aria-label="Planned investment amount in rupees" /></span>' +
+        '<button type="button" class="mc-invest-chip" data-amt="25000">₹25,000</button>' +
+        '<button type="button" class="mc-invest-chip" data-amt="50000">₹50,000</button>' +
+        '<button type="button" class="mc-invest-chip" data-amt="100000">₹1,00,000</button>' +
         "</div>" +
-        prismPill +
-        '<div class="mc-grid">' + itemsHtml + "</div>" +
-        '<div class="mc-verdict"><strong>Takeaway:</strong> ' + escapeHtml(data.overall_verdict || "") + " <em>(Filing check only — not investment advice.)</em></div>";
+        '<div class="mc-invest-output" id="mcInvestOutput">' + buildInvestWatchoutHtml(50000, data, fid) + "</div>" +
+        '<div class="mc-invest-disclaimer">Not investment advice — verify every figure directly with the cited filing pages.</div>' +
+        "</div>" +
+        renderPipelineTrace(data.pipeline_trace || []);
 
-      if (data.cited_pages && data.cited_pages.length) {
-        loadInspectorPage(fid, data.cited_pages[0], true);
+      const amtInput = card.querySelector("#mcInvestAmount");
+      const amtOut = card.querySelector("#mcInvestOutput");
+      const updateAmt = (rawVal) => {
+        const cleaned = Number(String(rawVal || "").replace(/[^0-9.]/g, ""));
+        if (amtOut) amtOut.innerHTML = buildInvestWatchoutHtml(cleaned, data, fid);
+      };
+      if (amtInput) {
+        amtInput.addEventListener("input", (e) => updateAmt(e.target.value));
       }
-      updateTelemetry({
-        llmMs: data.latency_ms,
-        actionLabel: "Pre-Buy Money Check · " + Math.round(data.latency_ms || 0) + " ms",
+      card.querySelectorAll(".mc-invest-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const val = Number(chip.dataset.amt) || 50000;
+          if (amtInput) amtInput.value = val.toLocaleString("en-IN");
+          updateAmt(val);
+        });
       });
-      feed.scrollTop = feed.scrollHeight;
+
+      updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Pre-Buy Money Check · " + Math.round(data.latency_ms || 0) + " ms" });
+      if (data.cited_pages && data.cited_pages.length) {
+        loadInspectorPage(fid, data.cited_pages[0], !opts.auto);
+      }
+      if (!opts.auto) {
+        try { card.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { card.scrollIntoView(); }
+      }
     } catch (err) {
       card.innerHTML =
         '<div class="msg-meta"><span>Pre-Buy Money Check</span></div>' +
-        '<div class="msg-body" style="color:var(--tone-watch)">Could not run Pre-Buy Money Check: ' + escapeHtml(err.message) + "</div>";
+        '<div class="msg-body" style="color:var(--tone-watch)">Scorecard unavailable: ' + escapeHtml(err.message) + "</div>";
     } finally {
       if (btn) btn.disabled = false;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bhav v9: Original Hook — Tip / Claim vs. Filing Fact-Checker
+  // ---------------------------------------------------------------------------
+  async function runClaimCheck(claimTextOverride, filingIdOverride) {
+    if (filingIdOverride && filingIdOverride !== state.activeFilingId) {
+      state.activeFilingId = filingIdOverride;
+      const sel = $("filingSelect");
+      if (sel) sel.value = filingIdOverride;
+      renderKpiLedger();
+      renderSamplePrompts();
+    }
+    const fid = filingIdOverride || state.activeFilingId;
+    const lang = ($("langSelect") && $("langSelect").value) || "en-IN";
+    const input = $("claimInput");
+    const claim = String(claimTextOverride || (input && input.value) || "").trim();
+    const out = $("claimOutput");
+    const btn = $("claimSubmitBtn");
+    if (!claim || claim.length < 3 || !out) return;
+    if (input) input.value = claim;
+    if (btn) btn.disabled = true;
+
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Fact-checking claim against ' + escapeHtml(fid) + " filing pages…</div>";
+    try {
+      const res = await fetch("/api/claim-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filing_id: fid, claim: claim, language_code: lang }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status);
+      }
+      const data = await res.json();
+      const verdict = String(data.verdict || "NOT STATED").toUpperCase();
+      const stampCls = verdict === "TRUE"
+        ? "claim-stamp-true"
+        : verdict === "FALSE"
+          ? "claim-stamp-false"
+          : verdict === "MISLEADING"
+            ? "claim-stamp-misleading"
+            : "claim-stamp-not-stated";
+      const pages = Array.isArray(data.cited_pages) ? data.cited_pages : [];
+      const citeChips = pages.map((pg) =>
+        '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + Number(pg) + '">Verify on p.' + Number(pg) + "</button>"
+      ).join("");
+
+      const shareText =
+        "Bhav Filing Check [" + verdict + "] — " + (data.company || fid) + "\n" +
+        "Claim: " + claim + "\n" +
+        "Verdict: " + (data.headline || "") + "\n" +
+        "Filing Fact: " + (data.actual_filing_fact || "") + "\n" +
+        "Pages: " + pages.map((p) => "p." + p).join(", ");
+
+      out.innerHTML =
+        '<div class="claim-verdict-card">' +
+        '<div class="claim-verdict-top">' +
+        '<span class="claim-stamp ' + stampCls + '">' + escapeHtml(verdict) + "</span>" +
+        '<span class="meta-caption">' + escapeHtml(data.company || fid) + ' · ' + fmtSecs(data.latency_ms) + "</span>" +
+        '<button type="button" class="claim-copy-btn" id="copyVerdictCardBtn">Copy Verdict Card</button>' +
+        "</div>" +
+        '<div class="claim-quote">“' + escapeHtml(claim) + "”</div>" +
+        '<h4 class="claim-headline">' + escapeHtml(data.headline || "") + "</h4>" +
+        '<div class="claim-explanation">' + renderRichMarkdown(data.explanation || "", fid) + "</div>" +
+        '<div class="claim-fact-box"><strong>Actual Filing Fact:</strong> ' + renderRichMarkdown(data.actual_filing_fact || "", fid) + "</div>" +
+        (citeChips ? '<div class="sources-row"><span class="sources-label">Proof</span>' + citeChips + "</div>" : "") +
+        renderPipelineTrace(data.pipeline_trace || []) +
+        "</div>";
+
+      const copyBtn = $("copyVerdictCardBtn");
+      if (copyBtn) {
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(shareText);
+            copyBtn.textContent = "Copied ✓";
+            setTimeout(() => { copyBtn.textContent = "Copy Verdict Card"; }, 1800);
+          } catch {
+            copyBtn.textContent = "Copy manually";
+          }
+        });
+      }
+
+      updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Claim Check [" + verdict + "] · " + Math.round(data.latency_ms || 0) + " ms" });
+      if (pages.length) {
+        loadInspectorPage(fid, pages[0], true);
+      }
+    } catch (err) {
+      out.innerHTML = '<div class="empty-state"><h3>Fact-check failed</h3><p>' + escapeHtml(err.message) + "</p></div>";
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bhav v9: Zero-Friction 1-Click "Judge Tour · 90s" (4 Guided Steps)
+  // ---------------------------------------------------------------------------
+  const JUDGE_TOUR_STEPS = [
+    {
+      title: "1/4 · Pre-Buy Money Check Scorecard",
+      desc: "Instant 4-point pre-buy check on HDFC Bank Q2 FY27 (Growth, Margins, Balance Sheet, Watch-Out) with Sarvam Prism and 'I plan to invest ₹___' watch-outs — zero quota burn.",
+      run: async () => {
+        state.activeFilingId = "hdfc_bank_q2_fy27";
+        if ($("filingSelect")) $("filingSelect").value = "hdfc_bank_q2_fy27";
+        if ($("langSelect")) $("langSelect").value = "en-IN";
+        renderKpiLedger();
+        switchTab("ask");
+        await runMoneyCheckScorecard({ auto: false });
+      },
+    },
+    {
+      title: "2/4 · Original Hook: Tip / Claim vs. Filing",
+      desc: "Catches a false WhatsApp forward ('HDFC Bank PAT jumped 20% YoY') and stamps FALSE against the real Q2 FY27 filing (+4.7% YoY, ₹19,510 cr) with Page 4 proof.",
+      run: async () => {
+        switchTab("claim");
+        await runClaimCheck("WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27", "hdfc_bank_q2_fy27");
+      },
+    },
+    {
+      title: "3/4 · Clickable PDF Page Inspector",
+      desc: "Jumps straight to HDFC Bank Page 4 (Income Statement) so any investor can verify every exact rupee figure directly on the original filing page.",
+      run: async () => {
+        if (isMobileWorkspace()) setMobilePane("inspector");
+        await loadInspectorPage("hdfc_bank_q2_fy27", 4, true);
+        const hdr = $("inspectorHeader");
+        if (hdr && hdr.scrollIntoView) {
+          try { hdr.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch {}
+        }
+      },
+    },
+    {
+      title: "4/4 · Multilingual 60s Audio Brief & Live Voice",
+      desc: "Switches to Hindi (hi-IN) for Bulbul spoken audio briefings and highlights Samvaad Live Voice ('Talk to Bhav') across 10 Indian languages.",
+      run: async () => {
+        if (isMobileWorkspace()) setMobilePane("research");
+        if ($("langSelect")) $("langSelect").value = "hi-IN";
+        switchTab("brief");
+        const bar = $("voiceAgentBar");
+        if (bar && !bar.hidden) {
+          bar.classList.add("judge-highlight");
+          setTimeout(() => bar.classList.remove("judge-highlight"), 2200);
+        }
+      },
+    },
+  ];
+
+  let judgeTourIdx = -1;
+
+  async function goToJudgeTourStep(idx) {
+    const banner = $("judgeTourBanner");
+    if (!banner) return;
+    if (idx < 0 || idx >= JUDGE_TOUR_STEPS.length) {
+      judgeTourIdx = -1;
+      banner.hidden = true;
+      return;
+    }
+    judgeTourIdx = idx;
+    const step = JUDGE_TOUR_STEPS[idx];
+    banner.hidden = false;
+    $("jtStepBadge").textContent = "JUDGE TOUR · STEP " + (idx + 1) + " / " + JUDGE_TOUR_STEPS.length;
+    $("jtStepTitle").textContent = step.title;
+    $("jtStepDesc").textContent = step.desc;
+    $("jtPrevBtn").disabled = idx === 0;
+    $("jtNextBtn").textContent = idx === JUDGE_TOUR_STEPS.length - 1 ? "Finish Tour ✓" : "Next Step →";
+    const dots = $("jtDots");
+    if (dots) {
+      dots.innerHTML = JUDGE_TOUR_STEPS.map((_, i) =>
+        '<span class="jt-dot' + (i === idx ? " active" : "") + '"></span>'
+      ).join("");
+    }
+    await step.run();
+  }
+
+  async function startJudgeTour() {
+    switchView("workspace", { skipAutoScorecard: true });
+    await goToJudgeTourStep(0);
   }
 
   async function runCoworkMemo() {
@@ -1981,13 +2245,44 @@
     if ($("judgeVisualBtn")) $("judgeVisualBtn").addEventListener("click", runJudgeVisualRead);
     if ($("judgeTalkBtn")) $("judgeTalkBtn").addEventListener("click", focusJudgeTalkToBhav);
 
-    $("heroHdfcDemoBtn").addEventListener("click", () => {
-      selectActiveFiling("hdfc_bank_q2_fy27");
-      $("langSelect").value = "hi-IN";
-      switchTab("ask");
-      switchView("workspace");
-      submitQuestion("Q2 FY27 mein HDFC Bank ka standalone Net Interest Income aur PAT kitna tha?");
+    if ($("heroHdfcDemoBtn")) {
+      $("heroHdfcDemoBtn").addEventListener("click", () => {
+        selectActiveFiling("hdfc_bank_q2_fy27");
+        $("langSelect").value = "hi-IN";
+        switchTab("ask");
+        switchView("workspace");
+        submitQuestion("Q2 FY27 mein HDFC Bank ka standalone Net Interest Income aur PAT kitna tha?");
+      });
+    }
+    if ($("heroJudgeTourBtn")) $("heroJudgeTourBtn").addEventListener("click", startJudgeTour);
+    if ($("wsJudgeTourBtn")) $("wsJudgeTourBtn").addEventListener("click", startJudgeTour);
+    if ($("heroVerifyTipBtn")) {
+      $("heroVerifyTipBtn").addEventListener("click", () => {
+        switchView("workspace", { skipAutoScorecard: true });
+        switchTab("claim");
+        runClaimCheck("WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27", "hdfc_bank_q2_fy27");
+      });
+    }
+    if ($("jtPrevBtn")) $("jtPrevBtn").addEventListener("click", () => goToJudgeTourStep(judgeTourIdx - 1));
+    if ($("jtNextBtn")) $("jtNextBtn").addEventListener("click", () => goToJudgeTourStep(judgeTourIdx + 1));
+    if ($("jtCloseBtn")) $("jtCloseBtn").addEventListener("click", () => goToJudgeTourStep(-1));
+    if ($("claimForm")) {
+      $("claimForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        runClaimCheck();
+      });
+    }
+    document.querySelectorAll(".claim-preset-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        runClaimCheck(chip.dataset.claim, chip.dataset.fid);
+      });
     });
+    if ($("claimDictateBtn")) {
+      $("claimDictateBtn").addEventListener("click", () => {
+        switchTab("ask");
+        startDictation();
+      });
+    }
 
     document.querySelectorAll(".ws-tab").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));

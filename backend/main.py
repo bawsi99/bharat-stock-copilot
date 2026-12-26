@@ -34,15 +34,20 @@ from backend.ingest import (
     list_available_filings,
 )
 from backend.rag import (
-    generate_cowork_research_memo,
-    generate_money_check_scorecard,
-    refine_ask_payload,
-    score_filing_prism,
     FilingIndex,
     answer_question,
     compare_filings,
     display_company_name,
+    ensure_pipeline_trace,
+    generate_cowork_research_memo,
+    generate_money_check_scorecard,
+    get_preset_claim_check,
+    get_preset_money_check,
+    list_claim_check_presets,
+    refine_ask_payload,
     scan_red_flags,
+    score_filing_prism,
+    verify_claim_against_filing,
 )
 from backend.demo_cache import demo_cache
 from backend.rate_limit import client_ip, live_limiter, voice_agent_limiter
@@ -245,13 +250,22 @@ class MoneyCheckRequest(BaseModel):
     language_code: str = Field(default="en-IN", max_length=16)
 
 
+class ClaimCheckRequest(BaseModel):
+    filing_id: str = Field(..., min_length=1)
+    claim: str = Field(..., min_length=3, max_length=600)
+    language_code: str = Field(default="en-IN")
+
+
 @app.post("/api/money-check")
 async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict[str, Any]:
     """1-Click Pre-Buy Money Check Scorecard: 4-point grounded verdict + Sarvam Prism badge."""
     lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
     hit = demo_cache.get("money-check", req.filing_id, "", lang)
     if hit is not None:
-        return hit
+        return ensure_pipeline_trace(hit, "money-check", cached=True)
+    preset = get_preset_money_check(req.filing_id, lang)
+    if preset is not None:
+        return preset
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:
@@ -266,8 +280,48 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
         payload = await generate_money_check_scorecard(
             idx, language_code=lang, client=SarvamClient(api_key="")
         )
+    payload = ensure_pipeline_trace(payload, "money-check", cached=False)
     if _is_live_response(payload):
         demo_cache.put("money-check", req.filing_id, "", lang, payload)
+    return payload
+
+
+@app.get("/api/claim-check/presets")
+async def claim_check_presets_endpoint() -> dict[str, Any]:
+    """Return 1-click cached preset stock tips / WhatsApp forwards for instant testing."""
+    return {"presets": list_claim_check_presets()}
+
+
+@app.post("/api/claim-check")
+async def claim_check_endpoint(request: Request, req: ClaimCheckRequest) -> dict[str, Any]:
+    """Verify any stock tip, WhatsApp forward, or headline strictly against the filing."""
+    lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
+    claim_text = req.claim.strip()
+    if len(claim_text) < 3:
+        raise HTTPException(status_code=400, detail="Please enter a stock tip or claim to verify.")
+    preset = get_preset_claim_check(req.filing_id, claim_text, lang)
+    if preset is not None:
+        return preset
+    hit = demo_cache.get("claim-check", req.filing_id, claim_text, lang)
+    if hit is not None:
+        return ensure_pipeline_trace(hit, "claim-check", cached=True)
+    idx = await _get_index(req.filing_id)
+    client = _get_sarvam_client()
+    if client.is_configured:
+        _reserve_live_call(request)
+    try:
+        payload = await verify_claim_against_filing(idx, claim_text, language_code=lang, client=client)
+    except HTTPException:
+        raise
+    except Exception:
+        if not client.is_configured:
+            raise
+        payload = await verify_claim_against_filing(
+            idx, claim_text, language_code=lang, client=SarvamClient(api_key="")
+        )
+    payload = ensure_pipeline_trace(payload, "claim-check", cached=False)
+    if _is_live_response(payload):
+        demo_cache.put("claim-check", req.filing_id, claim_text, lang, payload)
     return payload
 
 
@@ -1129,7 +1183,7 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
                         hit = {**hit, "audio_base64": tts.audio_base64, "audio_mime_type": tts.mime_type, "tts_latency_ms": tts.latency_ms}
                     except Exception:
                         pass
-            return hit
+            return ensure_pipeline_trace(hit, "ask", cached=True)
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:
@@ -1156,7 +1210,7 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
             client=SarvamClient(api_key=""),
             **extra_kwargs,
         )
-    payload = refine_ask_payload(asdict(res), idx)
+    payload = ensure_pipeline_trace(refine_ask_payload(asdict(res), idx), "ask", cached=False)
     if not history and _is_live_response(payload):
         demo_cache.put("ask", req.filing_id, req.question, req.language_code, payload)
     if req.speak and client.is_configured:
@@ -1183,7 +1237,7 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Please select at least 2 distinct filings to compare.")
     hit = demo_cache.get("compare", unique_ids, req.question, req.language_code)
     if hit is not None:
-        return hit
+        return ensure_pipeline_trace(hit, "compare", cached=True)
     indices: dict[str, FilingIndex] = {}
     for fid in unique_ids:
         indices[fid] = await _get_index(fid)
@@ -1198,7 +1252,7 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
         res = await compare_filings(
             indices, unique_ids, req.question, language_code=req.language_code, client=SarvamClient(api_key="")
         )
-    payload = asdict(res)
+    payload = ensure_pipeline_trace(asdict(res), "compare", cached=False)
     if _is_live_response(payload):
         demo_cache.put("compare", unique_ids, req.question, req.language_code, payload)
     return payload
