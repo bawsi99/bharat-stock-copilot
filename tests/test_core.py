@@ -194,8 +194,7 @@ def test_upload_endpoint_and_cleanup() -> None:
     doc.close()
 
     stem = "pytest_tmp_acme_q2_fy27"
-    uploaded_pdf = SAMPLE_FILINGS_DIR / f"{stem}.pdf"
-    local_cache = CACHE_DIR / f"{stem}_local.json"
+    fid = stem
     try:
         res = client.post(
             "/api/upload",
@@ -203,18 +202,19 @@ def test_upload_endpoint_and_cleanup() -> None:
         )
         assert res.status_code == 200
         body = res.json()
-        assert body["filing_id"] == stem
+        fid = body["filing_id"]
+        assert fid.startswith(f"{stem}_")
         assert body["num_pages"] == 1
         assert body["indexed"] is True
 
         qa = client.post(
             "/api/ask",
-            json={"filing_id": stem, "question": "What was Acme India gross revenue and PAT?"},
+            json={"filing_id": fid, "question": "What was Acme India gross revenue and PAT?"},
         )
         assert qa.status_code == 200
         assert "1,250" in qa.json()["answer"] or "1250" in qa.json()["answer"]
     finally:
-        _INDEX_CACHE.pop(stem, None)
-        for p in (uploaded_pdf, local_cache):
+        _INDEX_CACHE.pop(fid, None)
+        for p in (SAMPLE_FILINGS_DIR / f"{fid}.pdf", CACHE_DIR / f"{fid}_local.json"):
             if p.exists():
                 p.unlink()

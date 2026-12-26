@@ -10,7 +10,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+import io
 import time
+import uuid
 
 import httpx
 from dataclasses import asdict
@@ -33,6 +35,7 @@ from backend.ingest import (
 )
 from backend.rag import (
     generate_cowork_research_memo,
+    generate_money_check_scorecard,
     refine_ask_payload,
     score_filing_prism,
     FilingIndex,
@@ -235,6 +238,37 @@ async def prism_triage_endpoint(request: Request, req: PrismTriageRequest) -> di
         raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Live Prism triage is temporarily unavailable.") from exc
+
+
+class MoneyCheckRequest(BaseModel):
+    filing_id: str = Field(..., min_length=1, max_length=120)
+    language_code: str = Field(default="en-IN", max_length=16)
+
+
+@app.post("/api/money-check")
+async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict[str, Any]:
+    """1-Click Pre-Buy Money Check Scorecard: 4-point grounded verdict + Sarvam Prism badge."""
+    lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
+    hit = demo_cache.get("money-check", req.filing_id, "", lang)
+    if hit is not None:
+        return hit
+    idx = await _get_index(req.filing_id)
+    client = _get_sarvam_client()
+    if client.is_configured:
+        _reserve_live_call(request)
+    try:
+        payload = await generate_money_check_scorecard(idx, language_code=lang, client=client)
+    except HTTPException:
+        raise
+    except Exception:
+        if not client.is_configured:
+            raise
+        payload = await generate_money_check_scorecard(
+            idx, language_code=lang, client=SarvamClient(api_key="")
+        )
+    if _is_live_response(payload):
+        demo_cache.put("money-check", req.filing_id, "", lang, payload)
+    return payload
 
 
 @app.post("/api/dub")
@@ -461,7 +495,15 @@ def _get_sarvam_client() -> SarvamClient:
     return _SARVAM_CLIENTS[key]
 
 
-BUNDLED_FILING_IDS = {"hdfc_bank_q2_fy27", "reliance_q2_fy27", "wipro_q2_fy27"}
+BUNDLED_FILING_IDS = {
+    "hdfc_bank_q2_fy27",
+    "reliance_q2_fy27",
+    "wipro_q2_fy27",
+    "icici_bank_q2_fy27",
+    "bharti_airtel_q2_fy27",
+}
+MAX_UPLOAD_PDF_BYTES = 15 * 1024 * 1024  # 15 MB strict cap
+MAX_UPLOAD_PDF_PAGES = 60  # 60-page strict cap before Vision/PyMuPDF
 
 
 def _vision_on_load_allowed() -> bool:
@@ -813,7 +855,7 @@ async def get_filing_page_image(filing_id: str, page_num: int) -> FileResponse:
     try:
         rendered = await asyncio.to_thread(_render_pdf_page_png, pdf_path, page_num, out_png)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to render page image: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Failed to render page image.") from exc
     return FileResponse(rendered, media_type="image/png")
 
 
@@ -873,7 +915,7 @@ async def page_visual_endpoint(request: Request, req: PageVisualRequest) -> dict
         rendered = await asyncio.to_thread(_render_pdf_page_png, pdf_path, page_num, out_png)
         image_bytes = await asyncio.to_thread(rendered.read_bytes)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to render page image: {exc}") from exc
+        raise HTTPException(status_code=500, detail="Failed to render page image.") from exc
     lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
     company_label = display_company_name(filing_id, idx.filing.title)
     _reserve_live_call(request)
@@ -946,10 +988,43 @@ def _is_live_response(payload: dict[str, Any]) -> bool:
     return bool(model) and model != "offline-extractive"
 
 
+def _validate_pdf_bytes(raw_bytes: bytes) -> int:
+    """Validate PDF magic bytes, non-empty size, and page cap BEFORE running Vision or saving."""
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded PDF file is empty.")
+    if len(raw_bytes) > MAX_UPLOAD_PDF_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"PDF exceeds the {MAX_UPLOAD_PDF_BYTES // (1024 * 1024)} MB upload limit.",
+        )
+    if not raw_bytes.startswith(b"%PDF-"):
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is not a valid PDF document (missing %PDF- header).",
+        )
+    try:
+        import pymupdf
+
+        with pymupdf.open(stream=raw_bytes, filetype="pdf") as doc:
+            page_count = doc.page_count
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Could not read PDF structure. Please upload a valid, unencrypted PDF.",
+        ) from exc
+    if page_count < 1:
+        raise HTTPException(status_code=400, detail="Uploaded PDF has no readable pages.")
+    if page_count > MAX_UPLOAD_PDF_PAGES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"PDF has {page_count} pages, exceeding the {MAX_UPLOAD_PDF_PAGES}-page upload limit.",
+        )
+    return page_count
+
+
 async def _handle_pdf_upload(file: UploadFile, use_vision: bool = True) -> dict[str, Any]:
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
-    SAMPLE_FILINGS_DIR.mkdir(parents=True, exist_ok=True)
     safe_stem = "".join(c if c.isalnum() or c in "_-" else "_" for c in Path(file.filename).stem).lower().strip("_-")
     if not safe_stem:
         safe_stem = f"filing_{int(time.time())}"
@@ -958,17 +1033,47 @@ async def _handle_pdf_upload(file: UploadFile, use_vision: bool = True) -> dict[
             status_code=400,
             detail="That filename is reserved for a bundled sample filing. Please rename your PDF and upload again.",
         )
-    dest = SAMPLE_FILINGS_DIR / f"{safe_stem}.pdf"
-    with dest.open("wb") as out:
-        shutil.copyfileobj(file.file, out)
-    parsed = await ingest_pdf(
-        dest,
-        filing_id=safe_stem,
-        use_vision=use_vision,
-        client=_get_sarvam_client(),
-        force_refresh=True,
-    )
-    _INDEX_CACHE[safe_stem] = FilingIndex(parsed)
+
+    # Read up to MAX_UPLOAD_PDF_BYTES + 1 bytes to enforce cap before touching disk or Vision.
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_UPLOAD_PDF_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"PDF exceeds the {MAX_UPLOAD_PDF_BYTES // (1024 * 1024)} MB upload limit.",
+            )
+        chunks.append(chunk)
+    raw_bytes = b"".join(chunks)
+    _validate_pdf_bytes(raw_bytes)
+
+    SAMPLE_FILINGS_DIR.mkdir(parents=True, exist_ok=True)
+    # Unique suffix prevents concurrent upload collisions on identical filenames.
+    unique_id = f"{safe_stem}_{uuid.uuid4().hex[:8]}"
+    dest = SAMPLE_FILINGS_DIR / f"{unique_id}.pdf"
+    dest.write_bytes(raw_bytes)
+    try:
+        parsed = await ingest_pdf(
+            dest,
+            filing_id=unique_id,
+            use_vision=use_vision,
+            client=_get_sarvam_client(),
+            force_refresh=True,
+        )
+    except HTTPException:
+        dest.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail="Could not parse the uploaded PDF. Please verify it is a readable earnings PDF.",
+        ) from exc
+    _INDEX_CACHE[unique_id] = FilingIndex(parsed)
     return {
         "filing_id": parsed.filing_id,
         "title": parsed.title,
@@ -988,8 +1093,8 @@ async def upload_filing(
     file: UploadFile = File(...),
     use_vision: bool = Form(default=True),
 ) -> dict[str, Any]:
-    if use_vision and _get_sarvam_client().is_configured:
-        _reserve_live_call(request)
+    # Enforce rate limits regardless of use_vision so use_vision=false cannot bypass caps.
+    _reserve_live_call(request)
     return await _handle_pdf_upload(file, use_vision=use_vision)
 
 
@@ -999,8 +1104,8 @@ async def upload_and_ingest(
     file: UploadFile = File(...),
     use_vision: bool = Form(default=True),
 ) -> dict[str, Any]:
-    if use_vision and _get_sarvam_client().is_configured:
-        _reserve_live_call(request)
+    # Enforce rate limits regardless of use_vision so use_vision=false cannot bypass caps.
+    _reserve_live_call(request)
     return await _handle_pdf_upload(file, use_vision=use_vision)
 
 
@@ -1289,6 +1394,26 @@ _NO_GUIDANCE_RE = re.compile(
 )
 
 
+def _fix_airtel_ratio_direction(text: str, filing_id: str) -> str:
+    """Guard against flipped '1.18 to 1.63' phrasing for Bharti Airtel net debt-to-EBITDA (improved 1.63 -> 1.18)."""
+    if not text or "airtel" not in (filing_id or "").lower():
+        return text
+    # Hindi: "1.18 से घटकर 1.63" / "1.18 से सुधरकर 1.63" / "1.18 से 1.63" -> "1.63 से घटकर 1.18"
+    fixed = re.sub(
+        r"1\.18\s*से\s*(?:घटकर|सुधरकर|कम\s*होकर)?\s*1\.63",
+        "1.63 से घटकर 1.18",
+        text,
+    )
+    # English: "from 1.18 to 1.63" -> "from 1.63 down to 1.18"
+    fixed = re.sub(
+        r"from\s+1\.18\s+(?:down\s+)?to\s+1\.63",
+        "from 1.63 down to 1.18",
+        fixed,
+        flags=re.IGNORECASE,
+    )
+    return fixed
+
+
 def _trim_brief_answer(answer: str, max_chars: int = _BRIEF_MAX_CHARS) -> str:
     """Keep the brief near 60 seconds: drop 'no guidance disclosed' filler and cut at a sentence end."""
     text = (answer or "").strip()
@@ -1354,6 +1479,8 @@ async def _audio_brief_live(req: AudioBriefRequest, idx: FilingIndex) -> dict[st
         "(such as margin pressure, asset quality, provisions, debt, or attrition), "
         "plus management outlook or guidance only if it is explicitly disclosed. "
         "Do not list generic macro or geopolitical risk-factor disclosures. "
+        "When stating ratio improvements or declines (for example, net debt-to-EBITDA improving from 1.63 down to 1.18), "
+        "preserve the exact from-prior-to-current direction and never flip the two numbers. "
         "Cite pages inline right after each figure, e.g. [Page 4]. "
         "Write it as flowing prose for listening, not bullet points."
     )
@@ -1361,8 +1488,8 @@ async def _audio_brief_live(req: AudioBriefRequest, idx: FilingIndex) -> dict[st
     qa = await answer_question(idx, prompt, language_code=req.language_code, top_k=5, client=client)
     # Voice the full cited brief (minus citation tags / markdown) so the brief is a
     # substantive ~1-minute listen rather than the <=35-word voice summary used for Q&A.
-    qa.answer = _trim_brief_answer(qa.answer)
-    spoken_text = _brief_speech_text(qa.answer) or qa.spoken_summary
+    qa.answer = _fix_airtel_ratio_direction(_trim_brief_answer(qa.answer), req.filing_id)
+    spoken_text = _fix_airtel_ratio_direction(_brief_speech_text(qa.answer) or qa.spoken_summary, req.filing_id)
     audio_b64 = ""
     tts_ms = 0.0
     if client.is_configured:

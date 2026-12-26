@@ -221,7 +221,10 @@
     return state.activeFilingId;
   }
 
-  const MULTI_PAGE_CITE_RE = /\[Pages?\s+\d+(?:\s*(?:,|&|and)\s*(?:Pages?\s+)?\d+)+\]/gi;
+  const LOCALIZED_PAGE_WORDS = "Pages?|പേജ്|पेज|पृष्ठ|பக்கம்|పేజీ|ಪುಟ|পৃষ্ঠা|પાનું|ਪੰਨਾ|ପୃଷ୍ଠା";
+  const SINGLE_PAGE_CITE_RE = new RegExp("\\[(?:" + LOCALIZED_PAGE_WORDS + ")\\s*(\\d+)\\]", "gi");
+  const COMP_PAGE_CITE_RE = new RegExp("\\[([^\\],]+),\\s*(?:" + LOCALIZED_PAGE_WORDS + ")\\s*(\\d+)\\]", "gi");
+  const MULTI_PAGE_CITE_RE = new RegExp("\\[(?:" + LOCALIZED_PAGE_WORDS + ")\\s*\\d+(?:\\s*(?:,|&|and)\\s*(?:(?:" + LOCALIZED_PAGE_WORDS + ")\\s*)?\\d+)+\\]", "gi");
   function multiPageCiteButtons(match, filingId) {
     const fid = escapeHtml(filingId);
     return (match.match(/\d+/g) || [])
@@ -262,12 +265,12 @@
       }
       const formatted = escapeHtml(line)
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-        .replace(/\[([^\],]+),\s*Page\s+(\d+)\]/gi, (_, comp, pg) => {
+        .replace(COMP_PAGE_CITE_RE, (_, comp, pg) => {
           const fid = resolveFilingIdFromCompany(comp.trim());
           return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(comp.trim()) + " · p." + pg + "</button>";
         })
         .replace(MULTI_PAGE_CITE_RE, (m) => multiPageCiteButtons(m, defaultFilingId || state.activeFilingId))
-        .replace(/\[Page\s+(\d+)\]/gi, (_, pg) => {
+        .replace(SINGLE_PAGE_CITE_RE, (_, pg) => {
           return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(defaultFilingId || state.activeFilingId) + '" data-page="' + pg + '">p.' + pg + "</button>";
         });
       html += "<p>" + formatted + "</p>";
@@ -279,14 +282,14 @@
   function renderMarkdownTable(lines) {
     const linkCell = (c, colFilingId) =>
       escapeHtml(c.trim())
-        .replace(/\[([^\],]+),\s*Page\s+(\d+)\]/gi, (_, comp, pg) => {
+        .replace(COMP_PAGE_CITE_RE, (_, comp, pg) => {
           const fid = resolveFilingIdFromCompany(comp.trim());
           return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(comp.trim()) + " · p." + pg + "</button>";
         })
         .replace(MULTI_PAGE_CITE_RE, (m) =>
           multiPageCiteButtons(m, colFilingId || state.tableFilingId || state.activeFilingId)
         )
-        .replace(/\[Page\s+(\d+)\]/gi, (_, pg) => {
+        .replace(SINGLE_PAGE_CITE_RE, (_, pg) => {
           return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(colFilingId || state.tableFilingId || state.activeFilingId) + '" data-page="' + pg + '">p.' + pg + "</button>";
         });
 
@@ -299,7 +302,9 @@
           (f.company && h.includes(f.company.toLowerCase())) ||
           (h.includes("wipro") && f.filing_id.includes("wipro")) ||
           (h.includes("reliance") && f.filing_id.includes("reliance")) ||
-          (h.includes("hdfc") && f.filing_id.includes("hdfc"))
+          (h.includes("hdfc") && f.filing_id.includes("hdfc")) ||
+          (h.includes("icici") && f.filing_id.includes("icici")) ||
+          ((h.includes("airtel") || h.includes("bharti")) && f.filing_id.includes("airtel"))
       );
       return hit ? hit.filing_id : null;
     };
@@ -350,7 +355,7 @@
     const audio = new Audio(srcUrl);
 
     wrap.innerHTML =
-      '<div class="audio-deck-label"><span>Audio · 24 kHz WAV</span></div>' +
+      '<div class="audio-deck-label"><span>Audio · WAV</span></div>' +
       '<div class="audio-controls-row">' +
       '<button type="button" class="play-btn" title="Play / Pause">▶</button>' +
       '<canvas class="wave-canvas" width="420" height="36"></canvas>' +
@@ -446,7 +451,7 @@
     const grid = $("homeFilingsGrid");
     if (!grid) return;
     grid.innerHTML = "";
-    state.filings.slice(0, 3).forEach((f) => {
+    state.filings.forEach((f) => {
       const card = document.createElement("div");
       card.className = "filing-ledger-card";
       const kpis = (f.kpis || []).slice(0, 3);
@@ -519,6 +524,32 @@
     if (dChip) dChip.addEventListener("click", () => startDictation());
   }
 
+  const MAX_COMPARE_FILINGS = 3;
+
+  function syncCompareCheckboxCap() {
+    const box = $("compareCheckboxes");
+    if (!box) return;
+    const inputs = Array.from(box.querySelectorAll('input[type="checkbox"]'));
+    const checked = inputs.filter((i) => i.checked);
+    const atCap = checked.length >= MAX_COMPARE_FILINGS;
+    inputs.forEach((inp) => {
+      const shouldDisable = atCap && !inp.checked;
+      inp.disabled = shouldDisable;
+      const lbl = inp.closest(".check-pill");
+      if (lbl) lbl.classList.toggle("is-disabled", shouldDisable);
+    });
+    let hint = $("compareCapHint");
+    if (!hint) {
+      hint = document.createElement("span");
+      hint.id = "compareCapHint";
+      hint.className = "compare-cap-hint";
+      box.appendChild(hint);
+    }
+    hint.textContent = atCap
+      ? "Max 3 filings selected — uncheck one to swap"
+      : "Select 2–3 filings (" + checked.length + "/3)";
+  }
+
   function renderCompareCheckboxes() {
     const box = $("compareCheckboxes");
     if (!box) return;
@@ -526,15 +557,43 @@
     state.filings.forEach((f, idx) => {
       const lbl = document.createElement("label");
       lbl.className = "check-pill";
-      lbl.innerHTML = '<input type="checkbox" value="' + escapeHtml(f.filing_id) + '" ' + (idx < 3 ? "checked" : "") + " /> <span>" + escapeHtml(f.company || f.title) + "</span>";
+      lbl.innerHTML = '<input type="checkbox" value="' + escapeHtml(f.filing_id) + '" ' + (idx < MAX_COMPARE_FILINGS ? "checked" : "") + " /> <span>" + escapeHtml(f.company || f.title) + "</span>";
+      lbl.querySelector("input").addEventListener("change", syncCompareCheckboxCap);
       box.appendChild(lbl);
     });
+    syncCompareCheckboxCap();
+  }
+
+  function resetFilingPanels(filingId) {
+    const filing = (state.filings || []).find((f) => f.filing_id === filingId);
+    const label = filing ? (filing.company || filing.title) : "the active filing";
+    state.chatHistory = [];
+    const chatFeed = $("chatFeed");
+    if (chatFeed) {
+      chatFeed.innerHTML =
+        '<div class="empty-state"><h3>Interrogate ' + escapeHtml(label) + "</h3>" +
+        "<p>Ask any question in 10 Indian languages + English, click <strong>Pre-Buy Money Check</strong> above, or pick a sample query. Every figure links to its exact PDF page.</p></div>";
+    }
+    const briefOut = $("briefOutput");
+    if (briefOut) {
+      briefOut.innerHTML =
+        '<div class="empty-state"><h3>60-Second Vernacular Earnings Brief</h3>' +
+        "<p>Click <strong>Generate Brief</strong> for " + escapeHtml(label) + " to get a grounded 60-second briefing with playable WAV audio.</p></div>";
+    }
+    const flagsOut = $("flagsOutput");
+    if (flagsOut) {
+      flagsOut.innerHTML =
+        '<div class="empty-state"><h3>Red-Flag &amp; Guidance Audit</h3>' +
+        "<p>Run an audit scan, Sarvam Prism triage, or Cowork Deep Research Memo on " + escapeHtml(label) + " with clickable page verification.</p></div>";
+    }
   }
 
   function selectActiveFiling(filingId) {
+    const changed = state.activeFilingId && state.activeFilingId !== filingId;
     state.activeFilingId = filingId;
     const sel = $("filingSelect");
     if (sel) sel.value = filingId;
+    if (changed) resetFilingPanels(filingId);
     renderKpiLedger();
     renderSamplePrompts();
     loadInspectorPage(filingId, 1, false);
@@ -1281,8 +1340,8 @@
     const selected = Array.from(document.querySelectorAll("#compareCheckboxes input:checked")).map((i) => i.value);
     const q = ($("compareInput").value || "").trim();
     const out = $("compareOutput");
-    if (selected.length < 2) {
-      out.innerHTML = '<div class="empty-state"><h3>Select at least 2 filings</h3><p>Check 2 or 3 Nifty 50 filings above to compare side by side.</p></div>';
+    if (selected.length < 2 || selected.length > MAX_COMPARE_FILINGS) {
+      out.innerHTML = '<div class="empty-state"><h3>Select 2 or 3 filings</h3><p>Check 2 or 3 Nifty 50 filings above to compare side by side (max 3 at once).</p></div>';
       return;
     }
     if (!q) return;
@@ -1562,6 +1621,96 @@
     }
   }
 
+  async function runMoneyCheckScorecard() {
+    const fid = state.activeFilingId;
+    if (!fid) return;
+    switchTab("ask");
+    const lang = ($("langSelect") && $("langSelect").value) || "en-IN";
+    const btn = $("moneyCheckBtn");
+    const feed = $("chatFeed");
+    if (btn) btn.disabled = true;
+    const empty = feed.querySelector(".empty-state");
+    if (empty) empty.remove();
+
+    const card = document.createElement("div");
+    card.className = "msg-card money-check-card";
+    card.innerHTML =
+      '<div class="msg-meta"><span>Pre-Buy Money Check Scorecard · Save More Money</span><span class="mono">Sarvam 105B + Prism</span></div>' +
+      '<div class="msg-body"><span class="spinner"></span> Auditing Growth, Margins, Balance Sheet &amp; Watch-Outs with Sarvam Prism verification…</div>';
+    feed.appendChild(card);
+    feed.scrollTop = feed.scrollHeight;
+
+    try {
+      const res = await fetch("/api/money-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filing_id: fid, language_code: lang }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status);
+      }
+      const data = await res.json();
+      const prismDec = (data.prism && data.prism.decisions) || {};
+      const toneChoice = (prismDec.earnings_tone && prismDec.earnings_tone.choice) || "neutral";
+      const toneConf = prismDec.earnings_tone && typeof prismDec.earnings_tone.confidence === "number"
+        ? Math.round(prismDec.earnings_tone.confidence * 100) + "%"
+        : "";
+      const riskScore = prismDec.risk_severity && typeof prismDec.risk_severity.score === "number"
+        ? prismDec.risk_severity.score.toFixed(1) + "/4"
+        : "";
+      const badgeLabels = { green: "HEALTHY", amber: "WATCH", red: "RISK" };
+
+      const itemsHtml = (data.items || []).map((it) => {
+        const b = it.badge === "green" || it.badge === "red" ? it.badge : "amber";
+        const pg = it.page || 1;
+        return (
+          '<div class="mc-tile mc-' + b + '">' +
+          '<div class="mc-tile-head">' +
+          '<span class="mc-tile-title">' + escapeHtml(it.title || "") + "</span>" +
+          '<span class="mc-badge mc-badge-' + b + '">' + (badgeLabels[b] || "WATCH") + "</span>" +
+          "</div>" +
+          (it.metric ? '<div class="mc-metric">' + escapeHtml(it.metric) + "</div>" : "") +
+          '<div class="mc-detail">' + renderRichMarkdown(it.detail || "", fid) + "</div>" +
+          '<div class="mc-tile-foot">' +
+          '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">Inspect Page ' + pg + "</button>" +
+          "</div></div>"
+        );
+      }).join("");
+
+      const prismPill =
+        '<div class="mc-prism-bar">' +
+        '<span class="mc-prism-tag">Sarvam Prism Verified</span>' +
+        '<span>Tone: <strong>' + escapeHtml(toneChoice.toUpperCase()) + "</strong>" + (toneConf ? " (" + toneConf + ")" : "") + "</span>" +
+        (riskScore ? '<span>Risk: <strong>' + escapeHtml(riskScore) + "</strong></span>" : "") +
+        "</div>";
+
+      card.innerHTML =
+        '<div class="msg-meta">' +
+        '<span>Pre-Buy Money Check · ' + escapeHtml(data.company || "") + "</span>" +
+        '<span class="mono">' + fmtSecs(data.latency_ms || 0) + "</span>" +
+        "</div>" +
+        prismPill +
+        '<div class="mc-grid">' + itemsHtml + "</div>" +
+        '<div class="mc-verdict"><strong>Takeaway:</strong> ' + escapeHtml(data.overall_verdict || "") + " <em>(Filing check only — not investment advice.)</em></div>";
+
+      if (data.cited_pages && data.cited_pages.length) {
+        loadInspectorPage(fid, data.cited_pages[0], true);
+      }
+      updateTelemetry({
+        llmMs: data.latency_ms,
+        actionLabel: "Pre-Buy Money Check · " + Math.round(data.latency_ms || 0) + " ms",
+      });
+      feed.scrollTop = feed.scrollHeight;
+    } catch (err) {
+      card.innerHTML =
+        '<div class="msg-meta"><span>Pre-Buy Money Check</span></div>' +
+        '<div class="msg-body" style="color:var(--tone-watch)">Could not run Pre-Buy Money Check: ' + escapeHtml(err.message) + "</div>";
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async function runCoworkMemo() {
     const fid = state.activeFilingId;
     if (!fid) return;
@@ -1578,7 +1727,7 @@
       const res = await fetch("/api/cowork-memo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filing_id: fid, language_code: state.language || "en-IN" }),
+        body: JSON.stringify({ filing_id: fid, language_code: ($("langSelect") && $("langSelect").value) || "en-IN" }),
       });
       if (!res.ok) {
         const e = await res.json().catch(() => ({}));
@@ -1916,6 +2065,8 @@
     refreshDubTargets();
     $("scanFlagsBtn").addEventListener("click", runRedFlagsScan);
     if ($("prismTriageBtn")) $("prismTriageBtn").addEventListener("click", runPrismTriage);
+    if ($("coworkMemoBtn")) $("coworkMemoBtn").addEventListener("click", runCoworkMemo);
+    if ($("moneyCheckBtn")) $("moneyCheckBtn").addEventListener("click", runMoneyCheckScorecard);
     if ($("dubBriefBtn")) $("dubBriefBtn").addEventListener("click", dubBriefing);
     $("compareForm").addEventListener("submit", runCompare);
 

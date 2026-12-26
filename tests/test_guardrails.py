@@ -210,9 +210,10 @@ def test_runtime_cache_persists_to_file(tmp_path) -> None:
     )
 
 
-def test_client_ip_prefers_proxy_headers() -> None:
-    assert client_ip(_Headers({"cf-connecting-ip": "203.0.113.1", "x-forwarded-for": "1.1.1.1"}), "9.9.9.9") == "203.0.113.1"
-    assert client_ip(_Headers({"fly-client-ip": "203.0.113.2"}), "9.9.9.9") == "203.0.113.2"
-    assert client_ip(_Headers({"x-forwarded-for": "203.0.113.3, 10.0.0.2"}), "9.9.9.9") == "203.0.113.3"
+def test_client_ip_prefers_rightmost_xff_and_ignores_spoofable_headers() -> None:
+    # Spoofed third-party headers must be ignored; right-most XFF (Lightsail LB) wins.
+    assert client_ip(_Headers({"cf-connecting-ip": "203.0.113.1", "x-forwarded-for": "1.1.1.1, 198.51.100.7"}), "9.9.9.9") == "198.51.100.7"
+    assert client_ip(_Headers({"fly-client-ip": "203.0.113.2", "true-client-ip": "203.0.113.9"}), "9.9.9.9") == "9.9.9.9"
+    assert client_ip(_Headers({"x-forwarded-for": "203.0.113.3, 10.0.0.2"}), "9.9.9.9") == "10.0.0.2"
     assert client_ip(_Headers({"x-forwarded-for": "garbage"}), "9.9.9.9") == "9.9.9.9"
     assert client_ip(_Headers({}), None) == "unknown"

@@ -38,26 +38,24 @@ def _valid_ip(value: str) -> str | None:
 
 
 def client_ip(headers: Any, fallback: str | None) -> str:
-    """Resolve the real client IP behind Render / Cloudflare / Fly reverse proxies."""
-    for name in ("cf-connecting-ip", "fly-client-ip", "true-client-ip"):
-        val = headers.get(name)
-        if val:
-            ip = _valid_ip(val)
-            if ip:
-                return ip
+    """Resolve the client IP using the right-most X-Forwarded-For entry appended by the trusted proxy.
+
+    Never trust spoofable third-party headers (cf-connecting-ip, fly-client-ip, true-client-ip)
+    or the client-controlled left-most X-Forwarded-For entry.
+    """
     xff = headers.get("x-forwarded-for")
     if xff:
-        # Left-most entry is the original client.
-        for part in xff.split(","):
+        # Right-most valid entry is appended by AWS Lightsail's load balancer and cannot be spoofed by clients.
+        for part in reversed(xff.split(",")):
             ip = _valid_ip(part)
             if ip:
                 return ip
-    real = headers.get("x-real-ip")
-    if real:
-        ip = _valid_ip(real)
+    if fallback:
+        ip = _valid_ip(fallback)
         if ip:
             return ip
-    return fallback or "unknown"
+        return fallback
+    return "unknown"
 
 
 class LiveCallLimiter:

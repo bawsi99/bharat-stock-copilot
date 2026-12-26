@@ -26,6 +26,7 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/)
 
+0. **1-Click Pre-Buy Money Check Scorecard (`Save More Money` track):** In the workspace, click **Pre-Buy Money Check · 4-Point + Prism** to get a 4-point verdict (**Revenue/Growth Trend**, **Margin Direction**, **Balance Sheet / Asset Quality**, **Biggest Red Flag / Watch-Out**) with green/amber/red badges, clickable PDF citations, and a live **Sarvam Prism** verification badge — in any of 10 Indian languages + English. All 11 Sarvam AI products (including **Sarvam Cowork Deep Research Memo**) are 1-click accessible.
 1. **Cited Hinglish Q&A with PDF page jump:** Click **Try HDFC Hinglish Demo**. Bhav answers in Hindi that HDFC Bank's Q2 FY27 standalone NII was ₹346.2 bn and PAT ₹195.1 bn, cited to **[Page 4]**. Click the citation to jump to the exact rendered PDF page in the inspector.
 2. **Sub-second Visual Chart Read:** In the workspace, click **Visual Chart Read · Gemma 4** (above the sample questions). The PDF Page Inspector opens the cited page and **Token Factory Gemma 4** reads its charts and tables in seconds.
 3. **Live Talk to Bhav voice call:** Click **Talk to Bhav · Live Voice Call** to jump to the **Talk to Bhav** voice widget (Sarvam Voice Agents), then tap it to start a live multilingual earnings call grounded in the 5 Q2 FY27 filings.

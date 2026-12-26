@@ -24,18 +24,56 @@ SARVAM_BASE_URL = "https://api.sarvam.ai"
 SARVAM_COWORK_BASE_URL = "https://chat.sarvamclaw.sarvam.ai"
 
 SUPPORTED_LANGUAGES: dict[str, dict[str, str]] = {
-    "en-IN": {"label": "English (India)", "speaker": "shubh_enhi_ads"},
-    "hi-IN": {"label": "Hindi / Hinglish", "speaker": "shubh_enhi_ads"},
-    "ta-IN": {"label": "Tamil", "speaker": "shubh_enhi_ads"},
-    "te-IN": {"label": "Telugu", "speaker": "shubh_enhi_ads"},
-    "kn-IN": {"label": "Kannada", "speaker": "shubh_enhi_ads"},
-    "bn-IN": {"label": "Bengali", "speaker": "shubh_enhi_ads"},
-    "mr-IN": {"label": "Marathi", "speaker": "shubh_enhi_ads"},
-    "gu-IN": {"label": "Gujarati", "speaker": "shubh_enhi_ads"},
-    "ml-IN": {"label": "Malayalam", "speaker": "shubh_enhi_ads"},
-    "pa-IN": {"label": "Punjabi", "speaker": "shubh_enhi_ads"},
-    "od-IN": {"label": "Odia", "speaker": "shubh_enhi_ads"},
+    "en-IN": {"label": "English (India)", "speaker": "shubh"},
+    "hi-IN": {"label": "Hindi / Hinglish", "speaker": "shubh"},
+    "ta-IN": {"label": "Tamil", "speaker": "shubh"},
+    "te-IN": {"label": "Telugu", "speaker": "shubh"},
+    "kn-IN": {"label": "Kannada", "speaker": "shubh"},
+    "bn-IN": {"label": "Bengali", "speaker": "shubh"},
+    "mr-IN": {"label": "Marathi", "speaker": "shubh"},
+    "gu-IN": {"label": "Gujarati", "speaker": "shubh"},
+    "ml-IN": {"label": "Malayalam", "speaker": "shubh"},
+    "pa-IN": {"label": "Punjabi", "speaker": "shubh"},
+    "od-IN": {"label": "Odia", "speaker": "shubh"},
 }
+
+# Sarvam Dictate uses ISO 639-1 'or-IN' for Odia, whereas Ask/Translate/TTS/STT use 'od-IN'.
+DICTATE_LANGUAGE_MAP: dict[str, str] = {
+    "od-IN": "or-IN",
+}
+
+_FISCAL_TOKEN_RE = re.compile(
+    r"\b(?:Q[1-4]\s*(?:FY\s*\d{2,4}|['\u2019]\d{2}|-\d{4})|FY\s*\d{2,4})\b",
+    re.IGNORECASE,
+)
+
+
+def dictate_language_code(language_code: str) -> str:
+    """Map Bhav UI language codes to Sarvam Dictate's expected language_code."""
+    return DICTATE_LANGUAGE_MAP.get(language_code, language_code)
+
+
+def _protect_fiscal_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Replace fiscal period tags (e.g. 'Q2 FY27') with digit-free placeholders before Mayura translation."""
+    replacements: list[tuple[str, str]] = []
+
+    def _sub(m: re.Match[str]) -> str:
+        idx = len(replacements)
+        # Letters-only token so Mayura never misinterprets digits as ordinals ("27th quarter").
+        letters = "".join(chr(ord("A") + ((idx >> (4 * shift)) & 0xF)) for shift in (1, 0))
+        token = f"ZXFISCAL{letters}XZ"
+        replacements.append((token, m.group(0)))
+        return token
+
+    protected = _FISCAL_TOKEN_RE.sub(_sub, text)
+    return protected, replacements
+
+
+def _restore_fiscal_tokens(text: str, replacements: list[tuple[str, str]]) -> str:
+    restored = text
+    for token, original in replacements:
+        restored = re.sub(re.escape(token), original, restored, flags=re.IGNORECASE)
+    return restored
 
 DUBBING_LANGUAGE_NAMES: dict[str, str] = {
     "en-IN": "English",
@@ -291,8 +329,8 @@ class SarvamClient:
         self.timeout = timeout
         self.chat_model = os.getenv("SARVAM_CHAT_MODEL", "sarvam-105b")
         self.stt_model = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
-        self.tts_model = os.getenv("SARVAM_TTS_MODEL", "bulbul:v4-flash")
-        self.default_speaker = os.getenv("SARVAM_TTS_SPEAKER", "shubh_enhi_ads")
+        self.tts_model = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
+        self.default_speaker = os.getenv("SARVAM_TTS_SPEAKER", "shubh")
         self.translate_model = os.getenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
         self.embeddings_model = os.getenv("SARVAM_EMBEDDINGS_MODEL", "embeddinggemma-2")
         # Token Factory open-weight vision model (gemma4); glm5.3-flash is an alternate Token Factory model.
@@ -576,8 +614,9 @@ class SarvamClient:
         t0 = time.perf_counter()
         chosen_model = model or self.translate_model
         clean_text = text.strip()[:1000]
+        protected_text, fiscal_tokens = _protect_fiscal_tokens(clean_text)
         payload = {
-            "input": clean_text,
+            "input": protected_text,
             "source_language_code": source_language_code,
             "target_language_code": target_language_code,
             "model": chosen_model,
@@ -592,8 +631,9 @@ class SarvamClient:
         resp.raise_for_status()
         data = resp.json()
         latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+        raw_translated = (data.get("translated_text") or "").strip()
         return TranslateResult(
-            translated_text=(data.get("translated_text") or "").strip(),
+            translated_text=_restore_fiscal_tokens(raw_translated, fiscal_tokens),
             source_language_code=data.get("source_language_code") or source_language_code,
             target_language_code=target_language_code,
             model=chosen_model,
@@ -619,7 +659,7 @@ class SarvamClient:
             "vocabulary": json.dumps(vocabulary if vocabulary is not None else DEFAULT_FINANCIAL_VOCABULARY),
         }
         if language_code and language_code != "unknown":
-            form_data["language_code"] = language_code
+            form_data["language_code"] = dictate_language_code(language_code)
         if style:
             form_data["style"] = json.dumps(style)
         client = self._get_http_client()

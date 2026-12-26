@@ -405,16 +405,7 @@
         "language_code": "en-IN",
         "answer": "abstained: true. The requested information regarding HDFC Bank's standalone PAT in Q2 FY27 is not reported in the provided ICICI Bank filing excerpts.",
         "spoken_summary": "The requested HDFC Bank data is not available in the provided ICICI Bank filing excerpts.",
-        "citations": [
-          {
-            "page": 1,
-            "chunk_id": "icici_bank_q2_fy27_p1_c0",
-            "score": 1.03,
-            "snippet": "ICICI Bank ICICI Bank Limited ICICI Bank Towers Bandra Kurla Complex Mumbai 400 051 October 17, 2026 News Release Performance Review: Quarter ended September 30, 2026 * Profit before tax excluding treasury grew by 23.4% year-on-year to ₹ 19",
-            "filing_id": "icici_bank_q2_fy27",
-            "company": "ICICI Bank"
-          }
-        ],
+        "citations": [],
         "grounding": {
           "checked_count": 0,
           "ungrounded_numbers": [],
@@ -538,22 +529,6 @@
             "snippet": "bharti airtel Bharti Airtel Limited – Media Release November 05, 2026 Gurugram, India, November 05, 2026: Bharti Airtel Limited (“Bharti Airtel” or “the Company”) today announced its audited consolidated results for the quarter ended Septem",
             "filing_id": "bharti_airtel_q2_fy27",
             "company": "Bharti Airtel"
-          },
-          {
-            "page": 2,
-            "chunk_id": "bharti_airtel_q2_fy27_p2_c1",
-            "score": 0.8275,
-            "snippet": "f 11.4% YoY, led by strong momentum across the portfolio. During the quarter, Airtel Business and ITI Limited enter into strategic partnership to accelerate India's digital transformation. As enterprises across the country advance their dig",
-            "filing_id": "bharti_airtel_q2_fy27",
-            "company": "Bharti Airtel"
-          },
-          {
-            "page": 1,
-            "chunk_id": "bharti_airtel_q2_fy27_p1_c1",
-            "score": 0.8184,
-            "snippet": "e ○ Postpaid net additions of 1.2 Mn in Q2'27 – strongest performance in any single quarter. Industry leading mobile ARPU increased to Rs 271 from Rs 256 in Q2'26 ○ Mobile data usage increased 36.5% YoY to 36.5 GB per customer per month Hom",
-            "filing_id": "bharti_airtel_q2_fy27",
-            "company": "Bharti Airtel"
           }
         ],
         "grounding": {
@@ -585,14 +560,6 @@
             "chunk_id": "bharti_airtel_q2_fy27_p2_c0",
             "score": 0.8589,
             "snippet": "bharti airtel Bharti Airtel Limited – Media Release November 05, 2026 Gurugram, India, November 05, 2026: Bharti Airtel Limited (“Bharti Airtel” or “the Company”) today announced its audited consolidated results for the quarter ended Septem",
-            "filing_id": "bharti_airtel_q2_fy27",
-            "company": "Bharti Airtel"
-          },
-          {
-            "page": 2,
-            "chunk_id": "bharti_airtel_q2_fy27_p2_c1",
-            "score": 0.76,
-            "snippet": "f 11.4% YoY, led by strong momentum across the portfolio. During the quarter, Airtel Business and ITI Limited enter into strategic partnership to accelerate India's digital transformation. As enterprises across the country advance their dig",
             "filing_id": "bharti_airtel_q2_fy27",
             "company": "Bharti Airtel"
           }
@@ -736,14 +703,6 @@
             "snippet": "ICICI Bank ICICI Bank Limited ICICI Bank Towers Bandra Kurla Complex Mumbai 400 051 corporate portfolio grew by 30.6% year-on-year and 10.4% sequentially at September 30, 2026. The domestic advances grew by 22.8% year-on",
             "filing_id": "icici_bank_q2_fy27",
             "company": "ICICI Bank"
-          },
-          {
-            "page": 2,
-            "chunk_id": "icici_bank_q2_fy27_p2_c1",
-            "score": 0.5,
-            "snippet": "asset provision of ₹ 1,283 crore (US 134 million) made in Q3-2026 as directed by RBI in respect of the agricultural priority sector portfolio - Profit before tax increased by 20.4% year-on-year to ₹ 19,724 crore (US 2.1 ",
-            "filing_id": "icici_bank_q2_fy27",
-            "company": "ICICI Bank"
           }
         ],
         "grounding": {
@@ -819,30 +778,6 @@
             "snippet": "bharti airtel Bharti Airtel Limited – Media Release November 05, 2026 Gurugram, India, November 05, 2026: Bharti Airtel Limited (“Bharti Airtel” or “the Company”) today announced its audited consolidated results for the ",
             "filing_id": "bharti_airtel_q2_fy27",
             "company": "Bharti Airtel"
-          },
-          {
-            "page": 2,
-            "chunk_id": "bharti_airtel_q2_fy27_p2_c1",
-            "score": 0.5083,
-            "snippet": "f 11.4% YoY, led by strong momentum across the portfolio. During the quarter, Airtel Business and ITI Limited enter into strategic partnership to accelerate India's digital transformation. As enterprises across the count",
-            "filing_id": "bharti_airtel_q2_fy27",
-            "company": "Bharti Airtel"
-          },
-          {
-            "page": 1,
-            "chunk_id": "bharti_airtel_q2_fy27_p1_c1",
-            "score": 0.463,
-            "snippet": "e ○ Postpaid net additions of 1.2 Mn in Q2'27 – strongest performance in any single quarter. Industry leading mobile ARPU increased to Rs 271 from Rs 256 in Q2'26 ○ Mobile data usage increased 36.5% YoY to 36.5 GB per cu",
-            "filing_id": "bharti_airtel_q2_fy27",
-            "company": "Bharti Airtel"
-          },
-          {
-            "page": 2,
-            "chunk_id": "bharti_airtel_q2_fy27_p2_c2",
-            "score": 0.28,
-            "snippet": "tep towards realising our ambition of building 1 GW of data centre capacity. In Financial Services, early traction following the commercial launch has been very encouraging, with our digital platforms, advanced data anal",
-            "filing_id": "bharti_airtel_q2_fy27",
-            "company": "Bharti Airtel"
           }
         ],
         "grounding": {
@@ -869,7 +804,7 @@
         ],
         "question": "Compare Net Interest Income, Profit After Tax, Net Interest Margin, and Capital Adequacy Ratio in Q2 FY27.",
         "language_code": "en-IN",
-        "answer": "## Comparison: HDFC Bank vs ICICI Bank (Q2 FY27)\n\n| Metric | HDFC Bank | ICICI Bank |\n| --- | --- | --- |\n| Net interest income | ₹ 346.2 bn [YoY +9.7%, QoQ +3.2%] [HDFC Bank, Page 4] | ₹ 25,339 crore [YoY +17.7%] [ICICI Bank, Page 2] |\n| Profit after tax | ₹ 195.1 bn [YoY +4.7%, QoQ +2.4%] [HDFC Bank, Page 4] | ₹ 14,843 crore [YoY +20.1%] [ICICI Bank, Page 1] |\n| Net interest margin | 3.16% [HDFC Bank, Page 3] | 4.18% [ICICI Bank, Page 2] |\n| Capital adequacy ratio | 18.9% [HDFC Bank, Page 3] | 16.68% [ICICI Bank, Page 1] |\n\n[HDFC Bank, Page 1], [HDFC Bank, Page 3], [HDFC Bank, Page 4], [ICICI Bank, Page 1], [ICICI Bank, Page 2]",
+        "answer": "## Comparison: HDFC Bank vs ICICI Bank (Q2 FY27)\n\n| Metric | HDFC Bank | ICICI Bank |\n| --- | --- | --- |\n| Net interest income | ₹ 34,620 crore (₹ 346.2 bn) [YoY +9.7%, QoQ +3.2%] [HDFC Bank, Page 4] | ₹ 25,339 crore [YoY +17.7%] [ICICI Bank, Page 2] |\n| Profit after tax | ₹ 19,510 crore (₹ 195.1 bn) [YoY +4.7%, QoQ +2.4%] [HDFC Bank, Page 4] | ₹ 14,843 crore [YoY +20.1%] [ICICI Bank, Page 1] |\n| Net interest margin | 3.16% [HDFC Bank, Page 3] | 4.18% [ICICI Bank, Page 2] |\n| Capital adequacy ratio | 18.9% [HDFC Bank, Page 3] | 16.68% [ICICI Bank, Page 1] |\n\n[HDFC Bank, Page 1], [HDFC Bank, Page 3], [HDFC Bank, Page 4], [ICICI Bank, Page 1], [ICICI Bank, Page 2]",
         "spoken_summary": "In Q2 FY27, HDFC Bank reported a net interest income of ₹ 346.2 bn and a profit after tax of ₹ 195.1 bn with a net interest margin of 3.16% and a capital adequacy ratio of 18.9%. ICICI Bank reported a net interest income of ₹ 25,339 crore and a profit after tax of ₹ 14,843 crore with a net interest margin of 4.18% and a capital adequacy ratio of 16.68%.",
         "citations": [
           {

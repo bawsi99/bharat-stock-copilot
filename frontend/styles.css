@@ -3458,3 +3458,129 @@ body.view-workspace {
   }
   .judge-try-btn { flex: 0 0 auto; white-space: nowrap; }
 }
+
+
+/* Pre-Buy Money Check Scorecard & Compare Cap Polish */
+.money-check-cta {
+  border-color: rgba(216, 179, 106, 0.55) !important;
+  background: rgba(216, 179, 106, 0.12) !important;
+  color: var(--gold-bright) !important;
+}
+.money-check-cta:hover {
+  background: rgba(216, 179, 106, 0.22) !important;
+}
+.mc-prism-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 6px;
+  background: rgba(216, 179, 106, 0.08);
+  border: 1px solid rgba(216, 179, 106, 0.26);
+  font-size: 12px;
+  color: var(--text-alabaster);
+}
+.mc-prism-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+  font-weight: 600;
+}
+.mc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 720px) {
+  .mc-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.mc-tile {
+  padding: 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mc-tile.mc-green { border-left: 3px solid #34d399; }
+.mc-tile.mc-amber { border-left: 3px solid #fbbf24; }
+.mc-tile.mc-red   { border-left: 3px solid #f87171; }
+.mc-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mc-tile-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-alabaster);
+}
+.mc-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.05em;
+}
+.mc-badge-green { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.38); }
+.mc-badge-amber { background: rgba(251, 191, 36, 0.16); color: #fcd34d; border: 1px solid rgba(251, 191, 36, 0.38); }
+.mc-badge-red   { background: rgba(248, 113, 113, 0.16); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.38); }
+.mc-metric {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gold-bright);
+}
+.mc-detail {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.mc-detail p { margin: 0; }
+.mc-tile-foot {
+  margin-top: auto;
+  padding-top: 4px;
+}
+.mc-verdict {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 12.5px;
+  color: var(--text-alabaster);
+}
+.mc-verdict em { color: var(--text-muted); }
+
+.check-pill.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.compare-cap-hint {
+  width: 100%;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Mobile tab bar: keep all 4 tabs (incl. Compare) cleanly visible at 360px */
+@media (max-width: 720px) {
+  .ws-tabs {
+    padding: 0 10px !important;
+    gap: 12px !important;
+    justify-content: space-between;
+    mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+  }
+  .ws-tab {
+    font-size: 12.5px !important;
+    padding: 0 2px !important;
+  }
+}

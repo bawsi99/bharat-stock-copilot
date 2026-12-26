@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from rank_bm25 import BM25Okapi
@@ -154,7 +155,34 @@ VERNACULAR_FIN_SYNONYMS: dict[str, list[str]] = {
 }
 
 NUMBER_RE = re.compile(r"(?<!\w)(?:₹|\$)?\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d)\s*%?")
-PAGE_TAG_RE = re.compile(r"(?:\[(?:[^\]]*,\s*)?Pages?\s+\d+(?:\s*(?:,|&|and|-)\s*(?:Pages?\s+)?\d+)*\]|\bPages?\s+\d+(?:\s*(?:,|&|and|-)\s*\d+)*)", re.IGNORECASE)
+_LOCALIZED_PAGE_WORD = r"(?:Pages?|പേജ്|पेज|पृष्ठ|பக்கம்|పేజీ|ಪುಟ|পৃষ্ঠা|પાનું|ਪੰਨਾ|ପୃଷ୍ଠା)"
+PAGE_TAG_RE = re.compile(
+    rf"(?:\[(?:[^\]]*,\s*)?{_LOCALIZED_PAGE_WORD}\s*\d+(?:\s*(?:,|&|and|-)\s*(?:{_LOCALIZED_PAGE_WORD}\s*)?\d+)*\]|\bPages?\s+\d+(?:\s*(?:,|&|and|-)\s*\d+)*)",
+    re.IGNORECASE,
+)
+INLINE_PAGE_NUM_RE = re.compile(rf"\[(?:[^\]]*,\s*)?{_LOCALIZED_PAGE_WORD}\s*(\d+)\]", re.IGNORECASE)
+
+
+def _extract_inline_pages(text: str) -> list[int]:
+    return [int(m.group(1)) for m in INLINE_PAGE_NUM_RE.finditer(text or "")]
+
+
+def _dedupe_citations(citations: list[Any]) -> list[Any]:
+    seen: set[tuple[str, int]] = set()
+    out: list[Any] = []
+    for c in citations:
+        if isinstance(c, Citation):
+            key = (c.filing_id, int(c.page))
+        elif isinstance(c, dict) and str(c.get("page", "")).isdigit():
+            key = (str(c.get("filing_id") or ""), int(c["page"]))
+        else:
+            out.append(c)
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(c)
+    return out
 FENCE_PREFIX = chr(96) * 3
 
 ABSTENTION_PATTERNS = [
@@ -918,9 +946,13 @@ def _drop_page_tags(text: str, dropped: set[int]) -> str:
 
 
 def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[str, Any]:
-    """Restore 1-decimal table precision and drop cited pages that do not contain the quoted figures."""
-    if not isinstance(payload, dict) or payload.get("abstained"):
+    """Restore 1-decimal table precision, strip citations on abstentions, deduplicate, and drop unsupported pages."""
+    if not isinstance(payload, dict):
         return payload
+    if payload.get("abstained"):
+        out = dict(payload)
+        out["citations"] = []
+        return out
     try:
         page_texts = _filing_page_texts(index)
         if not page_texts:
@@ -932,7 +964,7 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
 
         citations = [dict(c) if isinstance(c, dict) else c for c in (out.get("citations") or [])]
         cited = {int(c.get("page")) for c in citations if isinstance(c, dict) and str(c.get("page", "")).isdigit()}
-        cited |= {int(p) for p in re.findall(r"\[Page\s+(\d+)\]", answer)}
+        cited |= set(_extract_inline_pages(answer))
         keys = [f for f, _, _ in _figure_tokens(answer) if _is_key_figure(f)]
         dropped: set[int] = set()
         if keys and len(cited) > 1:
@@ -949,7 +981,7 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
         out["answer"] = answer
         if out.get("spoken_summary"):
             out["spoken_summary"] = spoken
-        out["citations"] = citations
+        out["citations"] = _dedupe_citations(citations)
         return out
     except Exception:
         return payload
@@ -1027,8 +1059,8 @@ async def answer_question(
         spoken_summary = answer_text[:300]
     abstained = detect_abstention(answer_text, parsed.get("abstained"))
     raw_cited = parsed.get("cited_pages")
-    inline_pages = [int(p) for p in re.findall(r"\[Page\s+(\d+)\]", answer_text)]
-    if abstained and not raw_cited and not inline_pages:
+    inline_pages = _extract_inline_pages(answer_text)
+    if abstained:
         cited_pages: list[int] = []
     else:
         base_pages = [int(p) for p in (raw_cited or []) if str(p).isdigit()]
@@ -1071,6 +1103,7 @@ async def answer_question(
             for chunk, score in retrieved[:2]
         ]
 
+    citations = [] if abstained else _dedupe_citations(citations)
     grounding = verify_numeric_grounding(answer_text, context_text)
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
 
@@ -1150,7 +1183,12 @@ async def compare_filings(
             "For banks, use the bank's reported net revenue / total income when gross revenue is requested, and label the row accordingly.\n"
             "4d. Preserve the direction of every change: if the filing says a figure decreased or declined YoY, write the growth as negative (e.g. -1.9%), never as a positive number. "
             "Do not put citation tags in the table header row.\n"
-            "Write each currency symbol once per value (e.g. '₹ 484.5 bn', never '₹ 484.5 ₹ bn') and keep the unit printed in the filing.\n"
+            "4e. BANK & METRIC PRECISION: Strictly distinguish Gross NPA (GNPA) vs Net NPA (NNPA) — NEVER label Net NPA as Gross NPA or vice versa. "
+            "Strictly distinguish Net Interest Income (NII) YoY growth vs Net Interest Margin (NIM) — NEVER attribute NII growth to NIM. "
+            "If a requested metric or YoY change is not explicitly printed in a company's excerpt, write 'Not disclosed in excerpt' instead of guessing or extrapolating.\n"
+            "4f. UNIT NORMALIZATION: Present monetary values consistently in ₹ crore as the primary unit for apples-to-apples comparison across Indian companies. "
+            "If a filing reports in ₹ billion (1 billion = 100 crore, e.g. HDFC Bank ₹ 346.2 bn), write the normalized ₹ crore value with the exact filing figure in parentheses, e.g. '₹ 34,620 crore (₹ 346.2 bn)'. "
+            "Write each currency symbol once per value (never '₹ 484.5 ₹ bn').\n"
             f"5. Respond in {lang_label}.\n"
             "6. Return valid JSON with keys: "
             '{"answer": "markdown comparison with [Company, Page X] citations", "spoken_summary": "concise <=70-word voice takeaway", "citations_by_filing": {"filing_id": [1]}}.'
@@ -1223,6 +1261,7 @@ async def compare_filings(
                 )
                 for chunk, score in hits[:2]
             ]
+        matched = _dedupe_citations(matched)
         citations.extend(matched)
         citations_by_filing[fid] = sorted({c.page for c in matched})
 
@@ -1602,7 +1641,7 @@ async def generate_cowork_research_memo(
     )
 
     cowork_res = await client.run_cowork_memo(prompt)
-    cited_pages = sorted({int(m) for m in re.findall(r"\[Page\s+(\d+)\]", cowork_res.memo_markdown, re.IGNORECASE)})
+    cited_pages = sorted(set(_extract_inline_pages(cowork_res.memo_markdown)))
     if not cited_pages:
         cited_pages = available_pages[:3]
     grounding = verify_numeric_grounding(cowork_res.memo_markdown, context_str)
@@ -1620,4 +1659,234 @@ async def generate_cowork_research_memo(
         "latency_ms": cowork_res.latency_ms,
         "usage": cowork_res.usage,
         "product": "Sarvam Cowork",
+    }
+
+
+_MONEY_CHECK_DEFAULT_ITEMS = (
+    ("growth", "Revenue / Growth Trend"),
+    ("margins", "Margin & Profitability Direction"),
+    ("balance_sheet", "Balance Sheet / Asset Quality"),
+    ("watch_out", "Biggest Red Flag / Watch-Out"),
+)
+
+
+def _normalize_badge(raw: str | None, *, default: str = "amber", is_watch_out: bool = False) -> str:
+    val = (raw or "").strip().lower()
+    if is_watch_out:
+        return "red" if val in {"red", "high", "critical", "bearish"} else "amber"
+    if val in {"green", "positive", "strong", "healthy", "bullish", "low"}:
+        return "green"
+    if val in {"red", "negative", "weak", "high", "critical", "bearish"}:
+        return "red"
+    if val in {"amber", "neutral", "mixed", "moderate", "caution", "watch"}:
+        return "amber"
+    return default
+
+
+def _offline_money_check_items(
+    index: FilingIndex,
+    retrieved: list[tuple[DocumentChunk, float]],
+) -> tuple[str, list[dict[str, Any]]]:
+    """Deterministic grounded fallback for the 4-point Pre-Buy Money Check Scorecard."""
+    company = display_company_name(index.filing.filing_id, index.filing.title)
+    chunks = [c for c, _ in retrieved] or index.chunks[:3]
+
+    def _find_line(keywords: tuple[str, ...]) -> tuple[str, int]:
+        for ch in chunks:
+            for line in ch.text.splitlines():
+                clean = line.strip(" -*•\t")
+                if len(clean) < 18:
+                    continue
+                low = clean.lower()
+                if any(k in low for k in keywords) and re.search(r"\d", clean):
+                    return clean[:190], ch.page
+        ch0 = chunks[0]
+        first = next((l.strip() for l in ch0.text.splitlines() if len(l.strip()) > 20), ch0.text[:160])
+        return first[:190], ch0.page
+
+    g_line, g_pg = _find_line(("revenue", "net interest income", "nii", "profit", "pat", "income"))
+    m_line, m_pg = _find_line(("margin", "ebitda", "nim", "operating", "cost"))
+    b_line, b_pg = _find_line(("npa", "capital adequacy", "car", "cet", "debt", "cash", "deposits", "advances"))
+    w_line, w_pg = _find_line(("provision", "npa", "attrition", "debt", "decline", "pressure", "capex", "risk"))
+
+    items = [
+        {
+            "key": "growth",
+            "title": "Revenue / Growth Trend",
+            "badge": "green",
+            "metric": f"{company} headline growth",
+            "detail": f"{g_line} [Page {g_pg}]",
+            "page": g_pg,
+        },
+        {
+            "key": "margins",
+            "title": "Margin & Profitability Direction",
+            "badge": "amber",
+            "metric": "Margin trajectory",
+            "detail": f"{m_line} [Page {m_pg}]",
+            "page": m_pg,
+        },
+        {
+            "key": "balance_sheet",
+            "title": "Balance Sheet / Asset Quality",
+            "badge": "green",
+            "metric": "Capital / balance sheet",
+            "detail": f"{b_line} [Page {b_pg}]",
+            "page": b_pg,
+        },
+        {
+            "key": "watch_out",
+            "title": "Biggest Red Flag / Watch-Out",
+            "badge": "amber",
+            "metric": "Key pre-buy watch-out",
+            "detail": f"{w_line} [Page {w_pg}]",
+            "page": w_pg,
+        },
+    ]
+    return "Verify key watch-outs in the cited pages before buying.", items
+
+
+async def generate_money_check_scorecard(
+    index: FilingIndex,
+    *,
+    language_code: str = "en-IN",
+    client: SarvamClient | None = None,
+) -> dict[str, Any]:
+    """Generate the 1-Click Pre-Buy Money Check 4-point scorecard + Sarvam Prism verification badge."""
+    t0 = time.perf_counter()
+    company = display_company_name(index.filing.filing_id, index.filing.title)
+    lang = language_code if language_code in SUPPORTED_LANGUAGES else "en-IN"
+    lang_label = SUPPORTED_LANGUAGES.get(lang, {}).get("label", "English (India)")
+    sarvam = client or SarvamClient()
+
+    query = f"{company} revenue profit PAT YoY margin EBITDA NIM GNPA NNPA debt cash capital adequacy provisions risks outlook"
+    if sarvam.is_configured and hasattr(sarvam, "embed_documents"):
+        retrieved = await index.retrieve_semantic(query, top_k=5, client=sarvam)
+    else:
+        retrieved = index.retrieve(query, top_k=5)
+    if retrieved and all(c.page != 1 for c, _ in retrieved):
+        p1 = next((c for c in index.chunks if c.page == 1), None)
+        if p1 is not None:
+            retrieved = [(p1, 1.0)] + list(retrieved[:4])
+
+    context_blocks: list[str] = []
+    valid_pages: set[int] = set()
+    for ch, _ in retrieved:
+        valid_pages.add(ch.page)
+        blk = f"[Page {ch.page}]\n{ch.text}"
+        if ch.tables_md:
+            blk += "\nTables:\n" + "\n".join(ch.tables_md[:2])
+        context_blocks.append(blk)
+    context_text = "\n\n---\n\n".join(context_blocks)
+    fallback_page = min(valid_pages) if valid_pages else 1
+
+    async def _run_scorecard_llm() -> tuple[str, list[dict[str, Any]], str]:
+        if not sarvam.is_configured:
+            verdict, items = _offline_money_check_items(index, retrieved)
+            return verdict, items, "offline-extractive"
+
+        system_prompt = (
+            f"You are Bhav's Pre-Buy Money Check analyst helping retail investors save money by spotting risks BEFORE buying {company}.\n"
+            "Use ONLY facts and numbers explicitly printed in the filing excerpts below. NEVER invent figures.\n"
+            f"Write all prose strictly in {lang_label}, keeping digits, units (₹ crore, ₹ billion, %), and [Page N] tags exact.\n"
+            "Return ONLY valid JSON matching this exact schema:\n"
+            "{\n"
+            '  "overall_verdict": "1-sentence plain-language pre-buy takeaway (not investment advice)",\n'
+            '  "items": [\n'
+            '    {"key": "growth", "title": "Revenue / Growth Trend", "badge": "green|amber|red", "metric": "exact headline figure", "detail": "concise grounded sentence with [Page N]", "page": 1},\n'
+            '    {"key": "margins", "title": "Margin & Profitability Direction", "badge": "green|amber|red", "metric": "exact margin figure", "detail": "concise grounded sentence with [Page N]", "page": 1},\n'
+            '    {"key": "balance_sheet", "title": "Balance Sheet / Asset Quality", "badge": "green|amber|red", "metric": "exact balance-sheet/NPA/debt figure", "detail": "concise grounded sentence with [Page N]", "page": 1},\n'
+            '    {"key": "watch_out", "title": "Biggest Red Flag / Watch-Out", "badge": "amber|red", "metric": "exact watch-out figure", "detail": "concise grounded watch-out with [Page N]", "page": 1}\n'
+            "  ]\n"
+            "}"
+        )
+        try:
+            chat_res = await sarvam.chat_completion(
+                [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": f"Filing Excerpts ({company}):\n{context_text}"},
+                ],
+                temperature=0.0,
+                max_tokens=900,
+            )
+            parsed = _parse_llm_json(chat_res.content)
+            raw_items = parsed.get("items")
+            if not isinstance(raw_items, list) or len(raw_items) < 4:
+                verdict, items = _offline_money_check_items(index, retrieved)
+                return verdict, items, chat_res.model
+
+            by_key = {str(it.get("key", "")).strip().lower(): it for it in raw_items if isinstance(it, dict)}
+            normalized: list[dict[str, Any]] = []
+            for idx_pos, (key, default_title) in enumerate(_MONEY_CHECK_DEFAULT_ITEMS):
+                src = by_key.get(key) or (raw_items[idx_pos] if idx_pos < len(raw_items) and isinstance(raw_items[idx_pos], dict) else {})
+                detail = str(src.get("detail") or "").strip()
+                pg_raw = src.get("page")
+                pg = int(pg_raw) if str(pg_raw).isdigit() and int(pg_raw) in valid_pages else None
+                if pg is None:
+                    inline_pgs = [p for p in _extract_inline_pages(detail) if p in valid_pages]
+                    pg = inline_pgs[0] if inline_pgs else fallback_page
+                if f"[Page {pg}]" not in detail and not _extract_inline_pages(detail):
+                    detail = f"{detail} [Page {pg}]".strip()
+                normalized.append(
+                    {
+                        "key": key,
+                        "title": str(src.get("title") or default_title).strip() or default_title,
+                        "badge": _normalize_badge(src.get("badge"), is_watch_out=(key == "watch_out")),
+                        "metric": str(src.get("metric") or "").strip()[:120],
+                        "detail": detail[:320],
+                        "page": pg,
+                    }
+                )
+            verdict = str(parsed.get("overall_verdict") or "").strip() or "Inspect cited pages before making any investment decision."
+            return verdict, normalized, chat_res.model
+        except Exception:
+            verdict, items = _offline_money_check_items(index, retrieved)
+            return verdict, items, "offline-extractive"
+
+    async def _run_prism_safe() -> dict[str, Any]:
+        try:
+            return await score_filing_prism(index, client=sarvam)
+        except Exception:
+            return await score_filing_prism(index, client=SarvamClient(api_key=""))
+
+    (overall_verdict, items, model_used), prism_res = await asyncio.gather(
+        _run_scorecard_llm(),
+        _run_prism_safe(),
+    )
+
+    cited_pages = sorted({int(it["page"]) for it in items if str(it.get("page", "")).isdigit()})
+    citations = _dedupe_citations([
+        asdict(
+            Citation(
+                page=ch.page,
+                chunk_id=ch.chunk_id,
+                score=score,
+                snippet=ch.text[:220].replace("\n", " "),
+                filing_id=index.filing.filing_id,
+                company=company,
+            )
+        )
+        for ch, score in retrieved
+        if ch.page in set(cited_pages)
+    ])
+    combined_prose = overall_verdict + "\n" + "\n".join(f"{it['metric']} {it['detail']}" for it in items)
+    grounding = verify_numeric_grounding(combined_prose, context_text)
+    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+    return {
+        "filing_id": index.filing.filing_id,
+        "company": company,
+        "language_code": lang,
+        "overall_verdict": overall_verdict,
+        "items": items,
+        "prism": {
+            "model": prism_res.get("model", "sarvam-prism"),
+            "decisions": prism_res.get("decisions", {}),
+            "latency_ms": prism_res.get("latency_ms", 0.0),
+        },
+        "citations": citations,
+        "cited_pages": cited_pages,
+        "grounding": grounding,
+        "latency_ms": latency_ms,
+        "model": model_used,
     }
