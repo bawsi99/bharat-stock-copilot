@@ -7,8 +7,8 @@
 
   const state = {
     filings: [],
-    activeFilingId: "wipro_q2_fy27",
-    inspectorFilingId: "wipro_q2_fy27",
+    activeFilingId: "hdfc_bank_q2_fy27",
+    inspectorFilingId: "hdfc_bank_q2_fy27",
     inspectorPage: 1,
     inspectorNumPages: 1,
     inspectorView: "pdf",
@@ -566,7 +566,30 @@
     if (target) selectActiveFiling(target);
   }
 
+  let inspectorLoadSeq = 0;
+
+  function resetInspectorScroll() {
+    const body = $("inspectorBody");
+    if (body) {
+      body.scrollTop = 0;
+      body.scrollLeft = 0;
+    }
+    const stage = body && body.querySelector(".pdf-stage");
+    if (stage) {
+      stage.scrollTop = 0;
+      stage.scrollLeft = 0;
+    }
+  }
+
   async function loadInspectorPage(filingId, pageNum, flash) {
+    // Always follow the company currently chosen in the filing dropdown when no
+    // explicit filing is given, and ignore stale responses from earlier loads so
+    // a slow previous page can never overwrite the newly selected company.
+    if (!filingId) {
+      const sel = $("filingSelect");
+      filingId = (sel && sel.value) || state.activeFilingId;
+    }
+    const seq = ++inspectorLoadSeq;
     const nextPage = Math.max(1, Number(pageNum) || 1);
     if (filingId !== state.inspectorFilingId || nextPage !== state.inspectorPage) {
       state.visualSeq++;
@@ -582,6 +605,7 @@
       const res = await fetch("/api/filings/" + encodeURIComponent(filingId) + "/page/" + state.inspectorPage);
       if (!res.ok) { const errBody = await res.json().catch(() => ({})); throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status); }
       const data = await res.json();
+      if (seq !== inspectorLoadSeq) return;
       state.inspectorData = data;
       state.inspectorNumPages = data.num_pages || 1;
       $("inspectorTitle").textContent = data.title + " · Page " + data.page;
@@ -600,7 +624,11 @@
         hdr.classList.add("flash");
         setTimeout(() => hdr.classList.remove("flash"), 500);
       }
+      resetInspectorScroll();
+      const img = body.querySelector(".pdf-stage img");
+      if (img && !img.complete) img.addEventListener("load", () => { if (seq === inspectorLoadSeq) resetInspectorScroll(); }, { once: true });
     } catch (err) {
+      if (seq !== inspectorLoadSeq) return;
       body.innerHTML = '<div class="empty-state"><h3>Could not load page</h3><p>' + escapeHtml(err.message) + "</p></div>";
     }
   }
@@ -620,6 +648,9 @@
       img.src = data.image_url;
       img.alt = data.title + " Page " + data.page;
       img.style.width = state.zoomPct + "%";
+      img.style.height = "auto";
+      // Fit the whole page width at or below 100% zoom; allow overflow only when zoomed in.
+      img.style.maxWidth = state.zoomPct <= 100 ? "100%" : "none";
       stage.appendChild(img);
       return stage;
     };
@@ -1797,6 +1828,7 @@
       const ratio = touchDist(e.touches) / pinchStartDist;
       state.zoomPct = Math.max(60, Math.min(260, Math.round(pinchStartZoom * ratio)));
       img.style.width = state.zoomPct + "%";
+      img.style.maxWidth = state.zoomPct <= 100 ? "100%" : "none";
       $("zoomLabel").textContent = state.zoomPct + "%";
       pinchDirty = true;
     }, { passive: true });
@@ -1850,7 +1882,7 @@
       $("apiStatusText").textContent = "Offline";
     }
 
-    await refreshFilings("wipro_q2_fy27");
+    await refreshFilings("hdfc_bank_q2_fy27");
     initVoiceAgent();
   }
 

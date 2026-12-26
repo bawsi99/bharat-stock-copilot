@@ -394,6 +394,7 @@ class SarvamClient:
             "- Note visible trends or comparisons (QoQ / YoY up or down) only when the page shows them.\n"
             "- End with one line on what an investor should check on this page.\n"
             "Use only what is visible on the page; never invent numbers. Keep it under 180 words. "
+            "Copy every number, thousands comma, decimal point, and unit verbatim as printed on the page (for example, write ₹31,664 bn or ₹1,24,500 cr — NEVER turn a thousands comma into a decimal point). "
             f"Write the analysis in {lang_name}, keeping company names, numbers, and units as printed."
         )
         if question and question.strip():

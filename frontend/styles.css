@@ -1622,7 +1622,8 @@ body.view-workspace {
 }
 
 .pdf-stage img {
-  max-width: none;
+  max-width: 100%;
+  height: auto;
   display: block;
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(216, 179, 106, 0.08);
