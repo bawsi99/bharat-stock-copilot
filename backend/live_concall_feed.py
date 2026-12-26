@@ -947,3 +947,149 @@ async def translate_live_concall(
         "pipeline_trace": pipeline_trace,
         "latency_ms": round((time.perf_counter() - t_total) * 1000, 1),
     }
+
+
+# ---------------------------------------------------------------------------
+# Bhav v11.2: Live BSE Corporate Announcements / Updates feed
+# ---------------------------------------------------------------------------
+
+ANNOUNCEMENTS_CACHE_TTL_SECONDS = 600.0  # 10 minutes
+ANNOUNCEMENTS_WINDOW_DAYS = 90  # 3-month rolling window
+ANNOUNCEMENTS_UNAVAILABLE_NOTE = "Live BSE announcements temporarily unavailable"
+
+# resolved_symbol -> (timestamp, payload)
+_LIVE_ANNOUNCEMENTS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def clear_live_announcements_cache() -> None:
+    """Clear the 10-minute in-memory live BSE announcements cache."""
+    _LIVE_ANNOUNCEMENTS_CACHE.clear()
+
+
+def _http_head(url: str, *, headers: dict[str, str] | None = None, timeout: float = 8.0) -> Any:
+    """Wrapper around curl_cffi.requests.head (easy to mock in unit tests)."""
+    return cffi_requests.head(url, headers=headers, impersonate="chrome", timeout=timeout, allow_redirects=True)
+
+
+def _resolve_bse_attachment_url(attachment_name: str) -> str | None:
+    """Return the AttachLive PDF URL, falling back to AttachHis when AttachLive is 404."""
+    clean_att = (attachment_name or "").strip().lstrip("/")
+    if not clean_att or "/" in clean_att or ".." in clean_att:
+        return None
+    live_url = f"{BSE_ATTACH_LIVE}{clean_att}"
+    try:
+        resp = _http_head(live_url, headers=BSE_HEADERS, timeout=8.0)
+        if resp.status_code == 404:
+            return f"{BSE_ATTACH_HIS}{clean_att}"
+    except Exception:
+        pass
+    return live_url
+
+
+def _clean_bse_text(value: Any) -> str:
+    text = html.unescape(str(value or ""))
+    text = text.replace("''", "'")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _announcement_headline(row: dict[str, Any]) -> str:
+    newssub = _clean_bse_text(row.get("NEWSSUB"))
+    headline = _clean_bse_text(row.get("HEADLINE"))
+    generic = (not newssub) or newssub.lower().startswith("announcement under regulation 30")
+    if generic and headline:
+        return headline
+    return newssub or headline or "BSE corporate announcement"
+
+
+def _fetch_live_announcements_sync(raw_symbol: str, limit: int = 5) -> dict[str, Any]:
+    input_symbol, resolved_symbol = normalize_concall_symbol(raw_symbol)
+    limit = max(1, min(int(limit or 5), 10))
+
+    now = time.time()
+    cached = _LIVE_ANNOUNCEMENTS_CACHE.get(resolved_symbol)
+    if cached and (now - cached[0]) < ANNOUNCEMENTS_CACHE_TTL_SECONDS:
+        out = dict(cached[1])
+        out["symbol"] = input_symbol
+        out["items"] = list(cached[1].get("items") or [])[:limit]
+        out["cached"] = True
+        return out
+
+    def _unavailable(company: str | None = None, bse_code: str | None = None) -> dict[str, Any]:
+        known = KNOWN_BSE_SCRIP_CODES.get(resolved_symbol)
+        return {
+            "live": False,
+            "symbol": input_symbol,
+            "resolved_symbol": resolved_symbol,
+            "company": company or (known[1] if known else resolved_symbol),
+            "bse_code": bse_code or (known[0] if known else None),
+            "source": "BSE India",
+            "items": [],
+            "note": ANNOUNCEMENTS_UNAVAILABLE_NOTE,
+        }
+
+    try:
+        resolved = _resolve_bse_scrip(resolved_symbol)
+        if not resolved:
+            return _unavailable()
+        scrip_code, company_name = resolved
+
+        today = datetime.date.today()
+        prev_date = today - datetime.timedelta(days=ANNOUNCEMENTS_WINDOW_DAYS)
+        params = {
+            "pageno": 1,
+            "strCat": "-1",
+            "strPrevDate": prev_date.strftime("%Y%m%d"),
+            "strScrip": scrip_code,
+            "strSearch": "P",
+            "strToDate": today.strftime("%Y%m%d"),
+            "strType": "C",
+            "subcategory": "-1",
+        }
+        resp = _http_get(BSE_ANN_URL, params=params, headers=BSE_HEADERS, impersonate="chrome", timeout=16.0)
+        if resp.status_code != 200:
+            return _unavailable(company_name, scrip_code)
+        payload = resp.json()
+        rows = payload.get("Table") if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            return _unavailable(company_name, scrip_code)
+    except Exception:
+        return _unavailable()
+
+    rows = [r for r in rows if isinstance(r, dict)]
+    rows.sort(key=lambda r: str(r.get("NEWS_DT") or r.get("DT_TM") or ""), reverse=True)
+
+    company = company_name
+    items: list[dict[str, Any]] = []
+    for row in rows[:10]:
+        company = _clean_bse_text(row.get("SLONGNAME")) or company
+        if len(items) >= limit:
+            continue
+        category = _clean_bse_text(row.get("SUBCATNAME")) or _clean_bse_text(row.get("CATEGORYNAME")) or "Update"
+        items.append(
+            {
+                "headline": _announcement_headline(row),
+                "category": category,
+                "announced_date_ist": _format_bse_date_ist(row.get("NEWS_DT") or row.get("DT_TM")),
+                "pdf_url": _resolve_bse_attachment_url(str(row.get("ATTACHMENTNAME") or "")),
+            }
+        )
+
+    result = {
+        "live": True,
+        "symbol": input_symbol,
+        "resolved_symbol": resolved_symbol,
+        "company": company,
+        "bse_code": scrip_code,
+        "source": "BSE India",
+        "items": items,
+        "window_days": ANNOUNCEMENTS_WINDOW_DAYS,
+        "cached": False,
+    }
+    _LIVE_ANNOUNCEMENTS_CACHE[resolved_symbol] = (now, dict(result))
+    return result
+
+
+async def fetch_live_announcements(symbol: str, limit: int = 5) -> dict[str, Any]:
+    """Fetch the latest official BSE corporate announcements for any NSE/BSE stock."""
+    normalize_concall_symbol(symbol)
+    return await asyncio.to_thread(_fetch_live_announcements_sync, symbol, limit)

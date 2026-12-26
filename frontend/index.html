@@ -242,10 +242,22 @@
         <span class="market-strip-kicker">NSE SNAPSHOT</span>
         <span class="market-strip-loading">Loading latest NSE quote…</span>
       </div>
+      <button type="button" id="marketRefreshBtn" class="market-refresh-btn" title="Refresh live NSE price" aria-label="Refresh live NSE price">↻ Refresh</button>
       <form id="marketTickerForm" class="market-ticker-form" autocomplete="off">
         <input type="text" id="marketTickerInput" class="market-ticker-input" placeholder="Check NSE ticker (e.g. TCS)" maxlength="24" aria-label="Check any NSE ticker" />
         <button type="submit" class="market-ticker-btn">Quote</button>
       </form>
+    </section>
+
+    <!-- Bhav v11.2: Live BSE corporate announcements feed (collapsed by default). -->
+    <section id="liveBseUpdates" class="live-bse-updates" aria-label="Live BSE Updates">
+      <button type="button" id="liveBseUpdatesToggle" class="live-bse-toggle" aria-expanded="false" aria-controls="liveBseUpdatesList">
+        <span class="live-bse-kicker">Live BSE Updates</span>
+        <span class="live-bse-symbol" id="liveBseUpdatesSymbol"></span>
+        <span class="live-bse-summary" id="liveBseUpdatesSummary">Latest official exchange filings</span>
+        <span class="live-bse-chevron" aria-hidden="true">▾</span>
+      </button>
+      <div id="liveBseUpdatesList" class="live-bse-list" hidden></div>
     </section>
 
     <!-- Sarvam Voice Agents (Samvaad): compact live earnings voice bar. -->

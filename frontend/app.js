@@ -2146,6 +2146,8 @@
       }
       const data = await res.json();
       state.lastMoneyCheckKey = fid + "|" + lang;
+      state.lastMoneyCheckData = state.lastMoneyCheckData || {};
+      state.lastMoneyCheckData[fid] = data;
       const items = data.items || [];
       const prismDec = (data.prism && data.prism.decisions) || {};
       const prismParts = Object.keys(prismDec).slice(0, 3).map((k) => k.replace(/_/g, " ") + ": " + prismDec[k]);
@@ -2941,14 +2943,16 @@
     return sign + Number(chgInr).toFixed(2) + pctPart;
   }
 
-  function buildScorecardMarketHtml(q) {
+  function buildScorecardMarketHtml(q, fid) {
+    fid = fid || (q && q.filing_id) || state.activeFilingId || "";
     if (!q) {
-      return '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span><span class="market-strip-loading">Fetching live NSE quote…</span></span>';
+      return '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span><span class="market-strip-loading">Fetching live NSE quote…</span></span>' + _marketRefreshBtnHtml(fid);
     }
     if (!q.live || !q.price_inr) {
       return (
         '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span>' +
-        '<span class="market-strip-meta">' + escapeHtml(q.note || "Live NSE quote temporarily unavailable") + "</span></span>"
+        '<span class="market-strip-meta">' + escapeHtml(q.note || "Live NSE quote temporarily unavailable") + "</span></span>" +
+        _marketRefreshBtnHtml(fid)
       );
     }
     const chgCls = _fmtChangeClass(q.change_inr);
@@ -2964,7 +2968,16 @@
       "</span>" +
       '<span class="mc-ms-right">' +
       escapeHtml([w52, q.as_of_ist].filter(Boolean).join(" · ")) +
-      "</span>"
+      "</span>" +
+      _marketRefreshBtnHtml(fid)
+    );
+  }
+
+  function _marketRefreshBtnHtml(key) {
+    return (
+      '<button type="button" class="market-refresh-btn market-refresh-btn-inline" data-market-refresh="' +
+      escapeHtml(key || "") +
+      '" title="Refresh live NSE price" aria-label="Refresh live NSE price">↻ Refresh</button>'
     );
   }
 
@@ -2995,11 +3008,12 @@
       '<span class="market-strip-meta">' + escapeHtml(metaParts.join(" · ")) + "</span>";
   }
 
-  async function fetchMarketQuote(symbolOrFilingId) {
+  async function fetchMarketQuote(symbolOrFilingId, opts) {
     const key = String(symbolOrFilingId || "").trim();
     if (!key) return null;
+    const refresh = !!(opts && opts.refresh);
     try {
-      const res = await fetch("/api/market/" + encodeURIComponent(key));
+      const res = await fetch("/api/market/" + encodeURIComponent(key) + (refresh ? "?refresh=1" : ""));
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         return { live: false, symbol: key.toUpperCase(), note: err.detail || "Unable to fetch quote for " + key };
@@ -3014,10 +3028,202 @@
   }
 
   async function loadActiveFilingMarketQuote(fid) {
+    state.marketStripKey = fid;
     renderMarketStrip(state.marketQuotes[fid] || null);
     const q = await fetchMarketQuote(fid);
-    if (state.activeFilingId === fid) {
+    if (state.marketStripKey === fid) {
       renderMarketStrip(q);
+    }
+    loadLiveBseUpdates(fid);
+    ensureMarketAutoRefresh();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bhav v11.2: Auto-refreshing live NSE prices + Live BSE Updates feed
+  // ---------------------------------------------------------------------------
+  const MARKET_AUTO_REFRESH_MS = 60000;
+  let _marketAutoRefreshTimer = null;
+  let _marketRefreshInFlight = false;
+
+  function _workspaceIsOpen() {
+    return document.body.classList.contains("view-workspace");
+  }
+
+  function ensureMarketAutoRefresh() {
+    if (_marketAutoRefreshTimer !== null) return; // never create duplicate intervals
+    _marketAutoRefreshTimer = setInterval(() => {
+      if (document.visibilityState !== "visible" || !_workspaceIsOpen()) return;
+      refreshLiveMarketPrices({ auto: true });
+    }, MARKET_AUTO_REFRESH_MS);
+  }
+
+  function _applyScorecardQuote(fid, q) {
+    document.querySelectorAll("#mcMarketSnapshot").forEach((snapEl) => {
+      const card = snapEl.closest(".msg-card") || snapEl.parentElement;
+      snapEl.innerHTML = buildScorecardMarketHtml(q, fid);
+      const amtInput = card && card.querySelector("#mcInvestAmount");
+      const amtOut = card && card.querySelector("#mcInvestOutput");
+      if (amtInput && amtOut) {
+        const cleaned = Number(String(amtInput.value || "").replace(/[^0-9.]/g, ""));
+        const data = state.lastMoneyCheckData && state.lastMoneyCheckData[fid];
+        if (data) amtOut.innerHTML = buildInvestWatchoutHtml(cleaned, data, fid, q);
+      }
+    });
+  }
+
+  async function refreshLiveMarketPrices(opts) {
+    if (_marketRefreshInFlight) return;
+    _marketRefreshInFlight = true;
+    const btns = Array.from(document.querySelectorAll(".market-refresh-btn"));
+    if (!(opts && opts.auto)) btns.forEach((b) => b.classList.add("is-refreshing"));
+    try {
+      const fid = state.activeFilingId;
+      const stripKey = state.marketStripKey || fid;
+      const keys = [];
+      if (stripKey) keys.push(stripKey);
+      if (fid && fid !== stripKey) keys.push(fid);
+      const concallSym = state.liveConcallQuoteSymbol;
+      if (concallSym && !keys.includes(concallSym)) keys.push(concallSym);
+      const results = await Promise.all(keys.map((k) => fetchMarketQuote(k, { refresh: true })));
+      const byKey = {};
+      keys.forEach((k, i) => { byKey[k] = results[i]; });
+      if (stripKey && byKey[stripKey] && (state.marketStripKey || fid) === stripKey) renderMarketStrip(byKey[stripKey]);
+      if (fid) {
+        const q = byKey[fid] || (stripKey === fid ? byKey[stripKey] : null) || state.marketQuotes[fid];
+        if (q) _applyScorecardQuote(fid, q);
+      }
+      if (concallSym && byKey[concallSym]) renderLiveConcallQuote(concallSym, byKey[concallSym]);
+    } finally {
+      _marketRefreshInFlight = false;
+      btns.forEach((b) => b.classList.remove("is-refreshing"));
+    }
+  }
+
+  function _concallQuoteHtml(sym, q) {
+    if (!q) {
+      return '<span class="market-strip-kicker">NSE</span><span class="market-strip-loading">Fetching live NSE price…</span>';
+    }
+    if (!q.live || !q.price_inr) {
+      return (
+        '<span class="market-strip-kicker">NSE</span>' +
+        '<span class="market-strip-symbol">' + escapeHtml(q.symbol || sym) + "</span>" +
+        '<span class="market-strip-meta">' + escapeHtml(q.note || "Live NSE quote temporarily unavailable") + "</span>"
+      );
+    }
+    const pct = q.change_pct;
+    const pctText = pct !== null && pct !== undefined && !isNaN(Number(pct))
+      ? (Number(pct) > 0 ? "+" : "") + Number(pct).toFixed(2) + "% 1D"
+      : _fmtChangeText(q.change_inr, q.change_pct);
+    return (
+      '<span class="market-strip-kicker">NSE LIVE</span>' +
+      '<span class="market-strip-symbol">' + escapeHtml(q.symbol || sym) + "</span>" +
+      '<span class="market-strip-price">' + escapeHtml(_fmtInrPrice(q.price_inr)) + "</span>" +
+      '<span class="market-strip-chg ' + _fmtChangeClass(q.change_inr) + '">' + escapeHtml(pctText) + "</span>" +
+      (q.as_of_ist ? '<span class="market-strip-meta">' + escapeHtml(q.as_of_ist) + "</span>" : "")
+    );
+  }
+
+  function renderLiveConcallQuote(sym, q) {
+    document.querySelectorAll(".live-concall-quote").forEach((el) => {
+      if ((el.dataset.symbol || "") === sym) el.innerHTML = _concallQuoteHtml(sym, q);
+    });
+  }
+
+  async function loadLiveConcallQuote(sym) {
+    state.liveConcallQuoteSymbol = sym;
+    renderLiveConcallQuote(sym, state.marketQuotes[sym] || null);
+    const q = await fetchMarketQuote(sym);
+    if (state.liveConcallQuoteSymbol === sym) renderLiveConcallQuote(sym, q);
+  }
+
+  // Live BSE Updates feed
+  state.liveBseUpdates = state.liveBseUpdates || {};
+  let _liveBseSeq = 0;
+
+  function _bseSymbolForKey(key) {
+    const map = {
+      hdfc_bank_q2_fy27: "HDFCBANK",
+      reliance_q2_fy27: "RELIANCE",
+      icici_bank_q2_fy27: "ICICIBANK",
+      bharti_airtel_q2_fy27: "BHARTIARTL",
+      wipro_q2_fy27: "WIPRO",
+    };
+    const k = String(key || "").trim();
+    return map[k.toLowerCase()] || k.toUpperCase().replace(/\.(NS|BO)$/, "");
+  }
+
+  function renderLiveBseUpdates(sym, data) {
+    const symEl = $("liveBseUpdatesSymbol");
+    const sumEl = $("liveBseUpdatesSummary");
+    const listEl = $("liveBseUpdatesList");
+    if (!listEl) return;
+    if (symEl) symEl.textContent = sym || "";
+    if (!data) {
+      if (sumEl) sumEl.textContent = "Checking latest official exchange filings…";
+      listEl.innerHTML = '<div class="live-bse-empty">Loading latest BSE announcements…</div>';
+      return;
+    }
+    const items = Array.isArray(data.items) ? data.items.slice(0, 5) : [];
+    if (!data.live) {
+      if (sumEl) sumEl.textContent = data.note || "Live BSE announcements temporarily unavailable";
+      listEl.innerHTML = '<div class="live-bse-empty">' + escapeHtml(data.note || "Live BSE announcements temporarily unavailable") + "</div>";
+      return;
+    }
+    if (!items.length) {
+      if (sumEl) sumEl.textContent = "No BSE announcements in the last 3 months";
+      listEl.innerHTML = '<div class="live-bse-empty">No BSE announcements found for ' + escapeHtml(sym) + " in the last 3 months.</div>";
+      return;
+    }
+    const newest = items[0] || {};
+    if (sumEl) {
+      sumEl.textContent = items.length + " latest · " + (newest.headline || "") +
+        (newest.announced_date_ist ? " · " + newest.announced_date_ist : "");
+    }
+    const alias = data.resolved_symbol && data.symbol && data.resolved_symbol !== data.symbol
+      ? " (" + data.symbol + " → " + data.resolved_symbol + ")"
+      : "";
+    listEl.innerHTML =
+      '<div class="live-bse-list-head">' + escapeHtml((data.company || sym) + alias) + " · Source: " + escapeHtml(data.source || "BSE India") + "</div>" +
+      '<ul class="live-bse-items">' +
+      items.map((it) => {
+        const href = _safeHttpUrl(it.pdf_url);
+        return (
+          '<li class="live-bse-item">' +
+          '<span class="live-bse-date">' + escapeHtml(it.announced_date_ist || "") + "</span>" +
+          '<span class="live-bse-cat">' + escapeHtml(it.category || "Update") + "</span>" +
+          '<span class="live-bse-headline">' + escapeHtml(it.headline || "") + "</span>" +
+          (href
+            ? '<a class="live-bse-pdf" href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer">PDF ↗</a>'
+            : '<span class="live-bse-pdf live-bse-pdf-none">—</span>') +
+          "</li>"
+        );
+      }).join("") +
+      "</ul>";
+  }
+
+  async function loadLiveBseUpdates(key) {
+    const sym = _bseSymbolForKey(key);
+    if (!sym || !$("liveBseUpdates")) return;
+    state.liveBseUpdatesKey = sym;
+    const seq = ++_liveBseSeq;
+    if (state.liveBseUpdates[sym]) {
+      renderLiveBseUpdates(sym, state.liveBseUpdates[sym]);
+    } else {
+      renderLiveBseUpdates(sym, null);
+    }
+    try {
+      const res = await fetch("/api/announcements/live/" + encodeURIComponent(sym));
+      let data;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        data = { live: false, items: [], note: typeof err.detail === "string" ? err.detail : "Live BSE announcements temporarily unavailable" };
+      } else {
+        data = await res.json();
+      }
+      if (data && data.live) state.liveBseUpdates[sym] = data;
+      if (seq === _liveBseSeq && state.liveBseUpdatesKey === sym) renderLiveBseUpdates(sym, data);
+    } catch {
+      if (seq === _liveBseSeq) renderLiveBseUpdates(sym, { live: false, items: [], note: "Live BSE announcements temporarily unavailable" });
     }
   }
 
@@ -3199,6 +3405,10 @@
     return /^https?:\/\//i.test(trimmed) ? trimmed : "";
   }
 
+  function _liveConcallQuoteSymbol(data) {
+    return String((data && (data.resolved_symbol || data.symbol)) || "").trim().toUpperCase();
+  }
+
   function renderLiveConcallResult(data) {
     const out = $("concallOutput");
     if (!out) return;
@@ -3208,7 +3418,14 @@
         '<div class="empty-state">' +
         "<h3>Live concall unavailable for " + escapeHtml((data && (data.resolved_symbol || data.symbol)) || "symbol") + "</h3>" +
         "<p>" + escapeHtml((data && (data.note || data.translation_note)) || "No earnings call transcript PDF found in the last 6 months.") + "</p>" +
+        '<div class="live-concall-quote" data-symbol="' + escapeHtml(_liveConcallQuoteSymbol(data)) + '">' +
+        _concallQuoteHtml(_liveConcallQuoteSymbol(data), null) +
+        "</div>" +
         "</div>";
+      if (_liveConcallQuoteSymbol(data)) {
+        loadLiveConcallQuote(_liveConcallQuoteSymbol(data));
+        loadLiveBseUpdates(_liveConcallQuoteSymbol(data));
+      }
       return;
     }
 
@@ -3256,6 +3473,9 @@
       "</div>" +
       '<div class="live-concall-links">' + pdfLinkHtml + resultsLinkHtml + "</div>" +
       "</div>" +
+      '<div class="live-concall-quote" data-symbol="' + escapeHtml(_liveConcallQuoteSymbol(data)) + '">' +
+      _concallQuoteHtml(_liveConcallQuoteSymbol(data), null) +
+      "</div>" +
       (data.headline ? '<div class="live-concall-headline">' + escapeHtml(data.headline) + "</div>" : "") +
       '<div class="card-action-row" style="margin:8px 0 0;">' +
       '<button type="button" class="btn-card-action" id="liveConcallHearBtn" data-default-label="Hear translated takeaway">Hear translated takeaway</button>' +
@@ -3276,6 +3496,9 @@
       noteHtml +
       traceHtml +
       "</div>";
+
+    loadLiveConcallQuote(_liveConcallQuoteSymbol(data));
+    loadLiveBseUpdates(_liveConcallQuoteSymbol(data));
 
     const hearBtn = out.querySelector("#liveConcallHearBtn");
     const hearNote = out.querySelector("#liveConcallHearNote");
@@ -3335,6 +3558,28 @@
       });
     }
 
+    if ($("marketRefreshBtn")) {
+      $("marketRefreshBtn").addEventListener("click", () => refreshLiveMarketPrices({ auto: false }));
+    }
+    document.addEventListener("click", (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest(".market-refresh-btn-inline") : null;
+      if (btn) refreshLiveMarketPrices({ auto: false });
+    });
+    if ($("liveBseUpdatesToggle")) {
+      $("liveBseUpdatesToggle").addEventListener("click", () => {
+        const list = $("liveBseUpdatesList");
+        const toggle = $("liveBseUpdatesToggle");
+        if (!list) return;
+        const open = list.hidden;
+        list.hidden = !open;
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        toggle.classList.toggle("is-open", open);
+      });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && _workspaceIsOpen()) refreshLiveMarketPrices({ auto: true });
+    });
+
     if ($("marketTickerForm")) {
       $("marketTickerForm").addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -3342,8 +3587,10 @@
         const val = (inp && inp.value || "").trim();
         if (!val) return;
         renderMarketStrip(null);
+        state.marketStripKey = val.toUpperCase();
         const q = await fetchMarketQuote(val);
-        renderMarketStrip(q);
+        if (state.marketStripKey === val.toUpperCase()) renderMarketStrip(q);
+        loadLiveBseUpdates(val);
       });
     }
 

@@ -12,6 +12,7 @@ import httpx
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CACHE_TTL_SECONDS = 300.0
+REFRESH_FLOOR_SECONDS = 15.0  # anti-abuse floor: ?refresh=1 never re-hits Yahoo within 15s per symbol
 REQUEST_TIMEOUT_SECONDS = 4.0
 
 FILING_TO_SYMBOL: dict[str, tuple[str, str]] = {
@@ -185,14 +186,24 @@ async def fetch_nse_quote(
     symbol_or_filing_id: str,
     *,
     http_client: httpx.AsyncClient | None = None,
+    refresh: bool = False,
 ) -> dict[str, Any]:
-    """Fetch a live/latest NSE quote from Yahoo Finance v8 chart API with 5-minute TTL cache."""
+    """Fetch a live/latest NSE quote from Yahoo Finance v8 chart API with 5-minute TTL cache.
+
+    refresh=True bypasses the 5-minute TTL, but never re-fetches a symbol whose cached
+    quote is younger than REFRESH_FLOOR_SECONDS (15s anti-abuse floor).
+    """
     symbol, filing_id, known_company = resolve_market_symbol(symbol_or_filing_id)
 
     now = time.monotonic()
     cached = _QUOTE_CACHE.get(symbol)
-    if cached is not None and (now - cached[0]) < CACHE_TTL_SECONDS:
-        return dict(cached[1])
+    if cached is not None:
+        age = now - cached[0]
+        if refresh:
+            if age < REFRESH_FLOOR_SECONDS:
+                return dict(cached[1])
+        elif age < CACHE_TTL_SECONDS:
+            return dict(cached[1])
 
     encoded = quote(symbol, safe=".")
     urls = [

@@ -60,6 +60,7 @@ from backend.concall import (
 )
 from backend.market import fetch_nse_quote, resolve_market_symbol
 from backend.live_concall_feed import (
+    fetch_live_announcements,
     fetch_live_concall,
     normalize_concall_symbol,
     translate_live_concall,
@@ -1735,13 +1736,26 @@ async def concall_translate_endpoint(request: Request) -> dict[str, Any]:
 
 
 @app.get("/api/market/{symbol_or_filing_id:path}")
-async def market_quote_endpoint(symbol_or_filing_id: str) -> dict[str, Any]:
-    """Return live/latest NSE market quote for a pre-indexed filing or sanitized NSE ticker."""
+async def market_quote_endpoint(symbol_or_filing_id: str, refresh: bool = False) -> dict[str, Any]:
+    """Return live/latest NSE market quote for a pre-indexed filing or sanitized NSE ticker.
+
+    ?refresh=1 bypasses the 5-minute cache (with a 15-second per-symbol anti-abuse floor).
+    """
     try:
         resolve_market_symbol(symbol_or_filing_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return await fetch_nse_quote(symbol_or_filing_id)
+    return await fetch_nse_quote(symbol_or_filing_id, refresh=refresh)
+
+
+@app.get("/api/announcements/live/{symbol}")
+async def live_announcements_endpoint(symbol: str, limit: int = 5) -> dict[str, Any]:
+    """Return the latest official BSE corporate announcements for any NSE/BSE stock."""
+    try:
+        normalize_concall_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await fetch_live_announcements(symbol, limit=max(1, min(int(limit), 10)))
 
 
 class LiveConcallTranslateRequest(BaseModel):
