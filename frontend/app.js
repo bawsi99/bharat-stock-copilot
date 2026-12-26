@@ -3193,6 +3193,141 @@
     }
   }
 
+  function _safeHttpUrl(raw) {
+    if (typeof raw !== "string") return "";
+    const trimmed = raw.trim();
+    return /^https?:\/\//i.test(trimmed) ? trimmed : "";
+  }
+
+  function renderLiveConcallResult(data) {
+    const out = $("concallOutput");
+    if (!out) return;
+
+    if (!data || !data.live) {
+      out.innerHTML =
+        '<div class="empty-state">' +
+        "<h3>Live concall unavailable for " + escapeHtml((data && (data.resolved_symbol || data.symbol)) || "symbol") + "</h3>" +
+        "<p>" + escapeHtml((data && (data.note || data.translation_note)) || "No earnings call transcript PDF found in the last 6 months.") + "</p>" +
+        "</div>";
+      return;
+    }
+
+    const sourceLabel = "Live · " + (data.source || "BSE India");
+    const pdfHref = _safeHttpUrl(data.pdf_url);
+    const resultsHref = _safeHttpUrl(data.latest_results_pdf_url);
+    const pdfLinkLabel = data.source === "BSE India" ? "Open original BSE PDF ↗" : "Open original PDF ↗";
+    const pdfLinkHtml = pdfHref
+      ? '<a class="live-concall-pdf-link" href="' + escapeHtml(pdfHref) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(pdfLinkLabel) + "</a>"
+      : "";
+    const resultsLinkHtml = resultsHref
+      ? '<a class="live-concall-pdf-link live-concall-results-link" href="' + escapeHtml(resultsHref) + '" target="_blank" rel="noopener noreferrer">Latest Results PDF ↗</a>'
+      : "";
+
+    const aliasBadge =
+      data.resolved_symbol && data.symbol && data.resolved_symbol !== data.symbol
+        ? " (" + escapeHtml(data.symbol) + " → " + escapeHtml(data.resolved_symbol) + ")"
+        : "";
+
+    const takeaways = Array.isArray(data.takeaways) ? data.takeaways : [];
+    const takeawaysHtml = takeaways.length
+      ? '<div class="concall-takeaways"><div class="concall-col-label">Key Management Takeaways</div><ul>' +
+        takeaways.map((t) => "<li>" + escapeHtml(t) + "</li>").join("") +
+        "</ul></div>"
+      : "";
+
+    const noteHtml = data.translation_note
+      ? '<div class="meta-caption" style="margin-top:8px;">' + escapeHtml(data.translation_note) + "</div>"
+      : "";
+
+    const traceHtml = renderPipelineTrace(data.pipeline_trace || []);
+
+    out.innerHTML =
+      '<div class="msg-card assistant concall-result-card live-concall-card">' +
+      '<div class="msg-meta">' +
+      "<span>" + escapeHtml(data.company || data.resolved_symbol) + aliasBadge + " → " + escapeHtml(data.target_language_name || data.target_language) + "</span>" +
+      '<span class="meta-caption"><span>' + escapeHtml(fmtSecs(data.latency_ms)) + "</span></span>" +
+      "</div>" +
+      '<div class="concall-factcheck-strip">' +
+      '<div class="concall-fc-head">' +
+      '<div class="live-concall-badges">' +
+      '<span class="live-concall-source-pill">' + escapeHtml(sourceLabel) + "</span>" +
+      (data.announced_date ? '<span class="live-concall-date">' + escapeHtml(data.announced_date) + "</span>" : "") +
+      (data.page_count ? '<span class="live-concall-date">' + escapeHtml(String(data.page_count)) + " pp</span>" : "") +
+      "</div>" +
+      '<div class="live-concall-links">' + pdfLinkHtml + resultsLinkHtml + "</div>" +
+      "</div>" +
+      (data.headline ? '<div class="live-concall-headline">' + escapeHtml(data.headline) + "</div>" : "") +
+      '<div class="card-action-row" style="margin:8px 0 0;">' +
+      '<button type="button" class="btn-card-action" id="liveConcallHearBtn" data-default-label="Hear translated takeaway">Hear translated takeaway</button>' +
+      "</div>" +
+      '<div class="card-action-note" id="liveConcallHearNote"></div>' +
+      "</div>" +
+      '<div class="concall-grid">' +
+      '<div class="concall-col">' +
+      '<div class="concall-col-label">Original English Concall Excerpt</div>' +
+      '<div class="concall-col-body">' + escapeHtml(data.original_excerpt || "") + "</div>" +
+      "</div>" +
+      '<div class="concall-col">' +
+      '<div class="concall-col-label">Translated Excerpt (' + escapeHtml(data.target_language_name || data.target_language) + ")</div>" +
+      '<div class="concall-col-body">' + escapeHtml(data.translated_excerpt || "") + "</div>" +
+      "</div>" +
+      "</div>" +
+      takeawaysHtml +
+      noteHtml +
+      traceHtml +
+      "</div>";
+
+    const hearBtn = out.querySelector("#liveConcallHearBtn");
+    const hearNote = out.querySelector("#liveConcallHearNote");
+    if (hearBtn) {
+      hearBtn.addEventListener("click", () => {
+        playSpokenSummary(
+          hearBtn,
+          data.translated_summary || data.translated_excerpt || "",
+          hearNote,
+          { languageCode: data.target_language || "hi-IN", defaultLabel: "Hear translated takeaway" }
+        );
+      });
+    }
+
+    updateTelemetry({
+      actionLabel: "Live Concall · " + (data.resolved_symbol || data.symbol) + " · " + Math.round(data.latency_ms || 0) + " ms",
+    });
+  }
+
+  async function runLiveConcallFetch(rawSymbol) {
+    const out = $("concallOutput");
+    const btn = $("liveConcallFetchBtn");
+    const cleaned = (rawSymbol || "").trim().toUpperCase();
+    if (!out || !cleaned) return;
+    const lang = ($("concallLangSelect") && $("concallLangSelect").value) || "hi-IN";
+    if (btn) btn.disabled = true;
+    out.innerHTML =
+      '<div class="empty-state"><span class="spinner"></span> Fetching latest live concall PDF for ' +
+      escapeHtml(cleaned) +
+      " from BSE India &amp; translating…</div>";
+    try {
+      const res = await fetch("/api/concall/live/" + encodeURIComponent(cleaned) + "/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target_language: lang }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(typeof err.detail === "string" ? err.detail : "HTTP " + res.status);
+      }
+      const data = await res.json();
+      renderLiveConcallResult(data);
+    } catch (err) {
+      out.innerHTML =
+        '<div class="empty-state"><h3>Live concall fetch failed</h3><p>' +
+        escapeHtml(err.message || "Please check the NSE/BSE ticker symbol and try again.") +
+        "</p></div>";
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function initConcallAndMarketUi() {
     if ($("judgeConcallBtn")) {
       $("judgeConcallBtn").addEventListener("click", () => {
@@ -3212,11 +3347,11 @@
       });
     }
 
-    document.querySelectorAll(".concall-sample-btn").forEach((btn) => {
+    document.querySelectorAll(".concall-sample-btn[data-sample-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const sampleId = btn.dataset.sampleId;
         const fid = btn.dataset.fid || state.activeFilingId;
-        document.querySelectorAll(".concall-sample-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".concall-sample-btn[data-sample-id]").forEach((b) => b.classList.toggle("active", b === btn));
         if (fid && fid !== state.activeFilingId) {
           selectActiveFiling(fid);
         }
@@ -3246,6 +3381,30 @@
     if ($("concallMicBtn")) {
       $("concallMicBtn").addEventListener("click", toggleConcallMic);
     }
+
+    if ($("liveConcallForm")) {
+      $("liveConcallForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const inp = $("liveConcallSymbolInput");
+        const val = (inp && inp.value || "").trim();
+        if (!val) return;
+        document.querySelectorAll(".live-concall-chip").forEach((b) => {
+          b.classList.toggle("active", (b.dataset.liveSymbol || "").toUpperCase() === val.toUpperCase());
+        });
+        runLiveConcallFetch(val);
+      });
+    }
+
+    document.querySelectorAll(".live-concall-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const sym = chip.dataset.liveSymbol || "";
+        if (!sym) return;
+        const inp = $("liveConcallSymbolInput");
+        if (inp) inp.value = sym;
+        document.querySelectorAll(".live-concall-chip").forEach((b) => b.classList.toggle("active", b === chip));
+        runLiveConcallFetch(sym);
+      });
+    });
   }
 
 

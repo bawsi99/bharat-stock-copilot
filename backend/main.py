@@ -59,6 +59,11 @@ from backend.concall import (
     validate_concall_audio,
 )
 from backend.market import fetch_nse_quote, resolve_market_symbol
+from backend.live_concall_feed import (
+    fetch_live_concall,
+    normalize_concall_symbol,
+    translate_live_concall,
+)
 from backend.demo_cache import demo_cache
 from backend.rate_limit import client_ip, live_limiter, voice_agent_limiter
 from backend.sarvam_client import DUBBING_LANGUAGE_NAMES, SUPPORTED_LANGUAGES, SarvamClient
@@ -1737,3 +1742,54 @@ async def market_quote_endpoint(symbol_or_filing_id: str) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return await fetch_nse_quote(symbol_or_filing_id)
+
+
+class LiveConcallTranslateRequest(BaseModel):
+    target_language: str = "hi-IN"
+    excerpt: str | None = None
+    pdf_url: str | None = None
+
+
+@app.get("/api/concall/live/{symbol}")
+async def concall_live_fetch_endpoint(symbol: str) -> dict[str, Any]:
+    """Fetch the latest live earnings concall transcript for any NSE/BSE stock via BSE India (or Screener.in fallback)."""
+    try:
+        normalize_concall_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await fetch_live_concall(symbol)
+
+
+@app.post("/api/concall/live/{symbol}/translate")
+async def concall_live_translate_endpoint(
+    symbol: str,
+    req: LiveConcallTranslateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Fetch & translate the latest live NSE/BSE concall transcript into an Indian language with takeaways."""
+    try:
+        normalize_concall_symbol(symbol)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if req.target_language not in SUPPORTED_LANGUAGES:
+        raise HTTPException(status_code=400, detail=f"Unsupported target_language: {req.target_language}")
+    client = _get_sarvam_client()
+    if client.is_configured:
+        _reserve_live_call(request)
+    try:
+        return await translate_live_concall(
+            symbol,
+            target_language=req.target_language,
+            client=client,
+            provided_excerpt=req.excerpt,
+            provided_pdf_url=req.pdf_url,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Live concall translation is temporarily unavailable. Please try again in a moment.",
+        ) from exc

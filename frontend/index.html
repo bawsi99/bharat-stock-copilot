@@ -346,6 +346,33 @@
           </div>
 
           <div class="concall-controls">
+            <div class="live-concall-bar" aria-label="Fetch live latest concall for any NSE or BSE stock">
+              <div class="live-concall-head">
+                <span class="concall-samples-label">Fetch live latest concall (any NSE/BSE stock)</span>
+                <span class="live-concall-meta">BSE India · Screener.in fallback</span>
+              </div>
+              <form id="liveConcallForm" class="live-concall-form">
+                <input
+                  type="text"
+                  id="liveConcallSymbolInput"
+                  class="live-concall-input"
+                  placeholder="Enter NSE/BSE symbol (e.g. TCS, INFY, ZOMATO, BAJFINANCE)"
+                  maxlength="24"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="NSE or BSE stock symbol"
+                />
+                <button type="submit" id="liveConcallFetchBtn" class="btn-action live-concall-btn">Fetch &amp; Translate</button>
+              </form>
+              <div class="live-concall-chips" aria-label="Quick live concall symbols">
+                <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="TCS">TCS</button>
+                <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="INFY">INFY</button>
+                <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="ZOMATO">ZOMATO</button>
+                <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="HDFCBANK">HDFCBANK</button>
+                <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="RELIANCE">RELIANCE</button>
+              </div>
+            </div>
+
             <div class="concall-samples-row" id="concallSamplesRow" aria-label="Sample Q2 FY27 concall excerpts">
               <span class="concall-samples-label">1-Click Q2 FY27 Samples</span>
               <button type="button" class="concall-sample-btn" data-sample-id="hdfc_q2_concall" data-fid="hdfc_bank_q2_fy27">HDFC Bank Q2</button>

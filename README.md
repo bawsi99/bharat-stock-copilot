@@ -22,6 +22,9 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 > **2027 Money Resolution — *"Never buy a stock without checking the actual filing first."*** (*Read the filing before you buy.*) Built for Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns 300-page BSE/NSE releases into a 60-second pre-buy discipline check in your own Indian language, backed by clickable PDF page citations and zero-hallucination guardrails.
 
+### New in v11.1 — Live Any-Stock BSE/Screener Concall Translator
+- **Any NSE/BSE stock, zero API keys:** Enter any NSE/BSE symbol (e.g., `TCS`, `INFY`, `ZOMATO` → `ETERNAL`, `HDFCBANK`, `RELIANCE`, `BAJFINANCE`) in the **Concall** tab to fetch the latest real **Earnings Call Transcript PDF** from BSE India's public announcements API (`AttachLive` with automatic `AttachHis` fallback, plus public Screener.in fallback), extract clean management commentary with PyMuPDF, translate side-by-side into **10 Indian languages** via **Sarvam Translate**, synthesize key management takeaways via **Sarvam 105B**, and play 1-click spoken takeaways via **Bulbul v3** — with a direct link to open the original BSE PDF.
+
 ## 60-Second Judge Quickstart
 
 Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/)
