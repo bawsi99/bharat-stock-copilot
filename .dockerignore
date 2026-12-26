@@ -10,3 +10,4 @@ ui_previews
 data/demo_cache_runtime.json
 *.wav
 *.mp3
+*.mp4

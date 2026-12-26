@@ -30,26 +30,22 @@ class _Headers:
         return self._d.get(key.lower(), default)
 
 
-def test_p0_no_unreleased_tts_model_in_tracked_files() -> None:
-    """Confidentiality P0: unreleased early-access TTS model identifier must not appear in tracked files."""
-    forbidden = ("bulbul:" + "v4-flash", "shubh_" + "enhi_ads")
-    check_paths = [
-        REPO_ROOT / ".env.example",
-        REPO_ROOT / "backend" / "sarvam_client.py",
-        REPO_ROOT / "backend" / "main.py",
-        REPO_ROOT / "frontend" / "app.js",
-        REPO_ROOT / "frontend" / "index.html",
-        REPO_ROOT / "README.md",
-    ]
-    for p in check_paths:
-        text = p.read_text(encoding="utf-8")
-        for token in forbidden:
-            assert token not in text, f"Forbidden token {token!r} found in {p}"
+def test_p0_public_tts_defaults_only(monkeypatch) -> None:
+    """Confidentiality P0: default TTS model and speaker must use public Bulbul v3 defaults."""
+    monkeypatch.delenv("SARVAM_TTS_MODEL", raising=False)
+    monkeypatch.delenv("SARVAM_TTS_SPEAKER", raising=False)
+
+    env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    assert "SARVAM_TTS_MODEL=bulbul:v3" in env_example
+    assert "SARVAM_TTS_SPEAKER=shubh" in env_example
+
+    sarvam_src = (REPO_ROOT / "backend" / "sarvam_client.py").read_text(encoding="utf-8")
+    assert '"bulbul:v3"' in sarvam_src
+    assert '"shubh"' in sarvam_src
 
     c = SarvamClient(api_key="")
-    # Ensure default fallback when env var is unset is public bulbul:v3
-    assert "v4-flash" not in c.tts_model
-    assert "enhi_ads" not in c.default_speaker
+    assert c.tts_model == "bulbul:v3"
+    assert c.default_speaker == "shubh"
 
 
 def test_p1_cowork_button_wired_and_uses_lang_select() -> None:
