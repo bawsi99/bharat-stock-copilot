@@ -2168,7 +2168,7 @@ body.view-workspace {
     font-size: 10px;
     letter-spacing: 0.16em;
     margin-bottom: 12px;
-    white-space: nowrap;
+    white-space: normal;
   }
   .hero-title {
     font-size: clamp(40px, 11.6vw, 48px);
@@ -3952,5 +3952,18 @@ body.view-workspace {
   .btn-tour-pill {
     padding: 5px 8px;
     font-size: 11px;
+  }
+}
+
+/* Mobile hero eyebrow: wrap cleanly instead of clipping past the viewport (<= 640px) */
+@media (max-width: 640px) {
+  .hero-eyebrow {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 }

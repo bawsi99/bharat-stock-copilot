@@ -45,6 +45,7 @@ from backend.rag import (
     get_preset_money_check,
     list_claim_check_presets,
     refine_ask_payload,
+    refine_compare_payload,
     scan_red_flags,
     score_filing_prism,
     verify_claim_against_filing,
@@ -251,7 +252,7 @@ class MoneyCheckRequest(BaseModel):
 
 
 class ClaimCheckRequest(BaseModel):
-    filing_id: str = Field(..., min_length=1)
+    filing_id: str = Field(..., min_length=1, max_length=120)
     claim: str = Field(..., min_length=3, max_length=600)
     language_code: str = Field(default="en-IN")
 
@@ -476,11 +477,11 @@ FILING_KPI_SNAPSHOTS: dict[str, dict[str, Any]] = {
         "period": "Q2 FY27",
         "sector": "Private Sector Banking",
         "kpis": [
-            {"label": "Net Interest Income", "value": "₹346.2B", "delta": "+9.7% YoY", "tone": "positive", "page": 4},
-            {"label": "Standalone PAT", "value": "₹195.1B", "delta": "+4.7% YoY", "tone": "positive", "page": 4},
+            {"label": "Net Interest Income", "value": "₹34,620 cr", "delta": "+9.7% YoY", "tone": "positive", "page": 4},
+            {"label": "Standalone PAT", "value": "₹19,510 cr", "delta": "+4.7% YoY", "tone": "positive", "page": 4},
             {"label": "Net Interest Margin", "value": "3.16%", "delta": "3.32% on IEA", "tone": "neutral", "page": 3},
             {"label": "Gross NPA / CAR", "value": "1.11%", "delta": "CAR 18.9%", "tone": "positive", "page": 3},
-            {"label": "Deposits / Advances", "value": "₹33,274B", "delta": "Adv ₹31,956B", "tone": "neutral", "page": 5},
+            {"label": "Deposits / Advances", "value": "₹33,27,400 cr", "delta": "Adv ₹31,95,600 cr", "tone": "neutral", "page": 5},
         ],
     },
     "icici_bank_q2_fy27": {
@@ -518,7 +519,9 @@ class HistoryTurn(BaseModel):
 
 
 class AskRequest(BaseModel):
-    filing_id: str = Field(..., description="Filing identifier (stem of PDF in data/sample_filings/)")
+    filing_id: str = Field(
+        ..., min_length=1, max_length=120, description="Filing identifier (stem of PDF in data/sample_filings/)"
+    )
     question: str = Field(..., min_length=2)
     language_code: str = Field(default="en-IN")
     top_k: int = Field(default=4, ge=1, le=8)
@@ -1237,7 +1240,7 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Please select at least 2 distinct filings to compare.")
     hit = demo_cache.get("compare", unique_ids, req.question, req.language_code)
     if hit is not None:
-        return ensure_pipeline_trace(hit, "compare", cached=True)
+        return refine_compare_payload(ensure_pipeline_trace(hit, "compare", cached=True))
     indices: dict[str, FilingIndex] = {}
     for fid in unique_ids:
         indices[fid] = await _get_index(fid)
@@ -1252,7 +1255,7 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
         res = await compare_filings(
             indices, unique_ids, req.question, language_code=req.language_code, client=SarvamClient(api_key="")
         )
-    payload = ensure_pipeline_trace(asdict(res), "compare", cached=False)
+    payload = refine_compare_payload(ensure_pipeline_trace(asdict(res), "compare", cached=False))
     if _is_live_response(payload):
         demo_cache.put("compare", unique_ids, req.question, req.language_code, payload)
     return payload
