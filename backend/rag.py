@@ -824,6 +824,137 @@ def _offline_extractive_answer(
     }
 
 
+# --- Citation precision & page-support refinement -------------------------------
+# A highlights page often restates a table figure in rounded form (e.g. "PAT ₹ 195 bn"
+# for the income-statement value 195.1). Answers should quote the precise table value
+# and cite only pages that actually contain the quoted figures.
+_FIGURE_TOKEN_RE = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d+)?(?!\d)(?!\.\d)")
+
+
+def _filing_page_texts(index: "FilingIndex") -> dict[int, str]:
+    texts: dict[int, list[str]] = {}
+    for chunk in index.chunks:
+        texts.setdefault(chunk.page, []).append((chunk.text or "") + "\n" + "\n".join(chunk.tables_md or []))
+    return {page: "\n".join(parts).replace(",", "") for page, parts in texts.items()}
+
+
+def _figure_tokens(text: str) -> list[tuple[str, int, int]]:
+    """Return (normalized figure, start, end) for numbers outside [Page N] tags."""
+    spans = [m.span() for m in PAGE_TAG_RE.finditer(text or "")]
+    out: list[tuple[str, int, int]] = []
+    for m in _FIGURE_TOKEN_RE.finditer(text or ""):
+        if any(a <= m.start() < b for a, b in spans):
+            continue
+        # Fiscal/quarter labels (FY27, Q2, H1, 9M) are periods, not quoted figures.
+        if re.search(r"(?:FY|Q|H|M|CY)\s?'?$", text[max(0, m.start() - 3):m.start()], re.IGNORECASE):
+            continue
+        out.append((m.group(1).replace(",", "") + (m.group(2) or ""), m.start(), m.end()))
+    return out
+
+
+def _page_has_figure(page_text: str, figure: str) -> bool:
+    return re.search(r"(?<![\d.])" + re.escape(figure) + r"(?!\d)(?!\.\d)", page_text) is not None
+
+
+def _is_key_figure(figure: str) -> bool:
+    try:
+        value = float(figure)
+    except ValueError:
+        return False
+    if "." not in figure and 2020 <= value <= 2030:
+        return False
+    return value >= 10 or "." in figure
+
+
+def _precise_replacement(figure: str, page_texts: dict[int, str]) -> str | None:
+    """If an integer figure is the rounded form of exactly one 1-decimal source value, return it."""
+    if "." in figure:
+        return None
+    try:
+        target = int(figure)
+    except ValueError:
+        return None
+    if target < 10 or 2020 <= target <= 2030:
+        return None
+    candidates: set[str] = set()
+    pat = re.compile(r"(?<![\d.])" + re.escape(figure) + r"\.(\d)(?!\d)")
+    for text in page_texts.values():
+        for m in pat.finditer(text):
+            candidates.add(f"{figure}.{m.group(1)}")
+    if len(candidates) != 1:
+        return None
+    precise = next(iter(candidates))
+    # Only a genuine rounding (…​.1–….4 keeps the same integer), never a different value.
+    return precise if int(precise.split(".")[1]) <= 4 else None
+
+
+def _restore_precision(text: str, page_texts: dict[int, str], cache: dict[str, str | None]) -> str:
+    if not text:
+        return text
+    pieces: list[str] = []
+    last = 0
+    for figure, start, end in _figure_tokens(text):
+        if figure not in cache:
+            cache[figure] = _precise_replacement(figure, page_texts)
+        repl = cache[figure]
+        if repl:
+            pieces.append(text[last:start])
+            pieces.append(repl)
+            last = end
+    pieces.append(text[last:])
+    return "".join(pieces)
+
+
+def _drop_page_tags(text: str, dropped: set[int]) -> str:
+    if not text or not dropped:
+        return text
+
+    def _sub(m: re.Match[str]) -> str:
+        pages = [int(p) for p in re.findall(r"\d+", m.group(0))]
+        return "" if pages and all(p in dropped for p in pages) else m.group(0)
+
+    cleaned = PAGE_TAG_RE.sub(_sub, text)
+    return re.sub(r"[ \t]{2,}", " ", cleaned).replace(" .", ".").strip()
+
+
+def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[str, Any]:
+    """Restore 1-decimal table precision and drop cited pages that do not contain the quoted figures."""
+    if not isinstance(payload, dict) or payload.get("abstained"):
+        return payload
+    try:
+        page_texts = _filing_page_texts(index)
+        if not page_texts:
+            return payload
+        out = dict(payload)
+        cache: dict[str, str | None] = {}
+        answer = _restore_precision(str(out.get("answer") or ""), page_texts, cache)
+        spoken = _restore_precision(str(out.get("spoken_summary") or ""), page_texts, cache)
+
+        citations = [dict(c) if isinstance(c, dict) else c for c in (out.get("citations") or [])]
+        cited = {int(c.get("page")) for c in citations if isinstance(c, dict) and str(c.get("page", "")).isdigit()}
+        cited |= {int(p) for p in re.findall(r"\[Page\s+(\d+)\]", answer)}
+        keys = [f for f, _, _ in _figure_tokens(answer) if _is_key_figure(f)]
+        dropped: set[int] = set()
+        if keys and len(cited) > 1:
+            supporting = {
+                p for p in cited
+                if p in page_texts and any(_page_has_figure(page_texts[p], k) for k in keys)
+            }
+            if supporting:
+                dropped = cited - supporting
+        if dropped:
+            answer = _drop_page_tags(answer, dropped)
+            spoken = _drop_page_tags(spoken, dropped)
+            citations = [c for c in citations if not (isinstance(c, dict) and int(c.get("page", -1)) in dropped)]
+        out["answer"] = answer
+        if out.get("spoken_summary"):
+            out["spoken_summary"] = spoken
+        out["citations"] = citations
+        return out
+    except Exception:
+        return payload
+
+
 async def answer_question(
     index: FilingIndex,
     question: str,

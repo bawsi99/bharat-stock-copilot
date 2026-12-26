@@ -672,9 +672,37 @@
     animate();
   }
 
+  // Lazy-load Three.js (~608 KB) only after the window has loaded and the browser
+  // is idle, so it never blocks first paint. If it fails to load, the lightweight
+  // Canvas2D fallback draws the hero instead.
+  function loadThree() {
+    if (window.THREE) {
+      initHero3D();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "/static/vendor/three.min.js";
+    script.async = true;
+    script.onload = function () { initHero3D(); };
+    script.onerror = function () { initHero3D(); };
+    document.head.appendChild(script);
+  }
+
+  function scheduleThree() {
+    if (!document.getElementById("hero3dCanvas")) return;
+    const idle = window.requestIdleCallback
+      ? function (fn) { window.requestIdleCallback(fn, { timeout: 2000 }); }
+      : function (fn) { window.setTimeout(fn, 300); };
+    const afterPaint = function () {
+      window.requestAnimationFrame(function () { idle(loadThree); });
+    };
+    if (document.readyState === "complete") afterPaint();
+    else window.addEventListener("load", afterPaint, { once: true });
+  }
+
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initHero3D);
+    document.addEventListener("DOMContentLoaded", scheduleThree);
   } else {
-    initHero3D();
+    scheduleThree();
   }
 })();

@@ -245,6 +245,11 @@
 
         <div id="tab-ask" class="tab-panel active">
           <div id="samplePrompts" class="prompt-strip"></div>
+          <div class="judge-try-row" id="judgeTryRow" aria-label="Quick tries for judges">
+            <span class="judge-try-label">Try in 1 click</span>
+            <button type="button" class="judge-try-btn" id="judgeVisualBtn" title="Token Factory Gemma 4 reads the cited filing page and explains its charts and tables">Visual Chart Read <span class="judge-try-sub">&middot; Gemma 4</span></button>
+            <button type="button" class="judge-try-btn" id="judgeTalkBtn" title="Jump to the Talk to Bhav live voice analyst (Sarvam Voice Agents)">Talk to Bhav <span class="judge-try-sub">&middot; Live Voice Call</span></button>
+          </div>
           <div id="chatFeed" class="scroll-feed">
             <div class="empty-state">
               <h3>Interrogate the filing</h3>
@@ -392,8 +397,8 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@sarvam/voice-agents-embed@1.0.0" defer></script>
-  <script src="/static/vendor/three.min.js"></script>
-  <script src="/static/hero3d.js"></script>
-  <script src="/static/app.js"></script>
+  <!-- three.min.js (~608 KB) is lazy-loaded by hero3d.js after window load / idle so it never blocks first paint. -->
+  <script src="/static/hero3d.js" defer></script>
+  <script src="/static/app.js" defer></script>
 </body>
 </html>

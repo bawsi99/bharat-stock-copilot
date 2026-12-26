@@ -5,22 +5,30 @@
 <p align="center">
   <a href="https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/"><strong>▶ Try the Live Demo</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://youtube.com/shorts/fSCbPPvD5j0"><strong>🎬 Watch the 60s Demo Video</strong></a>
+  <a href="https://youtu.be/v-Ikyu2-WM8"><strong>🎬 Watch the Launch Video (1080p)</strong></a>
 </p>
 
 <p align="center">
   <a href="https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/"><img alt="Live demo" src="https://img.shields.io/badge/Live%20Demo-Bhav%20on%20AWS%20Mumbai-d8b36a?style=for-the-badge"></a>
-  <a href="https://youtube.com/shorts/fSCbPPvD5j0"><img alt="Demo video" src="https://img.shields.io/badge/Demo%20Video-YouTube%20Short-ff0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
+  <a href="https://youtu.be/v-Ikyu2-WM8"><img alt="Launch video (1080p)" src="https://img.shields.io/badge/Launch%20Video-1080p%20on%20YouTube-ff0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
   <a href="https://github.com/bawsi99/bharat-stock-copilot"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-bawsi99%2Fbharat--stock--copilot-181717?style=for-the-badge&logo=github"></a>
 </p>
 
-**Live demo:** [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/) &nbsp;|&nbsp; **Demo video:** [https://youtube.com/shorts/fSCbPPvD5j0](https://youtube.com/shorts/fSCbPPvD5j0)
+**Live demo:** [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/) &nbsp;|&nbsp; **Launch video (1080p):** [https://youtu.be/v-Ikyu2-WM8](https://youtu.be/v-Ikyu2-WM8)
 
 Bhav is a vernacular research terminal for Indian equities. Ask hard numeric questions about NSE/BSE earnings releases, investor presentations, and annual reports in **10 Indian languages + English (11 total)**, by voice or text, and inspect every cited PDF page, extracted table, red flag, cross-company comparison, and 60-second executive audio brief in one workspace.
 
 Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Manawat.
 
 > **2027 Money Resolution — *"Never buy a stock without checking the actual filing first."*** (*Read the filing before you buy.*) Built for Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns 300-page BSE/NSE releases into a 60-second pre-buy discipline check in your own Indian language, backed by clickable PDF page citations and zero-hallucination guardrails.
+
+## Judge Quickstart (30 seconds)
+
+Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/)
+
+1. **Cited Hinglish Q&A with PDF page jump:** Click **Try HDFC Hinglish Demo**. Bhav answers in Hindi that HDFC Bank's Q2 FY27 standalone NII was ₹346.2 bn and PAT ₹195.1 bn, cited to **[Page 4]**. Click the citation to jump to the exact rendered PDF page in the inspector.
+2. **Sub-second Visual Chart Read:** In the workspace, click **Visual Chart Read · Gemma 4** (above the sample questions). The PDF Page Inspector opens the cited page and **Token Factory Gemma 4** reads its charts and tables in seconds.
+3. **Live Talk to Bhav voice call:** Click **Talk to Bhav · Live Voice Call** to jump to the **Talk to Bhav** voice widget (Sarvam Voice Agents), then tap it to start a live multilingual earnings call grounded in the 5 Q2 FY27 filings.
 
 ## Try Bhav in 60 Seconds
 

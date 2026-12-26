@@ -906,7 +906,7 @@
       const modelLabel = options.isVoice
         ? "Saaras + " + data.model + (data.audio_base64 ? " + Bulbul" : "")
         : data.model;
-      appendChatMessage("assistant", renderRichMarkdown(data.answer, fid), {
+      const answerCard = appendChatMessage("assistant", renderRichMarkdown(data.answer, fid), {
         grounding: data.grounding,
         latencyMs: options.isVoice ? totalMs : data.latency_ms,
         model: modelLabel,
@@ -927,9 +927,72 @@
       if (data.citations && data.citations.length) {
         loadInspectorPage(fid, data.citations[0].page, true);
       }
+      scrollAnswerIntoViewOnMobile(answerCard);
     } catch (err) {
       loading.remove();
       appendChatMessage("assistant", '<span style="color:var(--tone-danger)">Query failed: ' + escapeHtml(err.message) + "</span>");
+    }
+  }
+
+  // Phones: the answer often lands below the fold (under the header, KPIs and voice bar),
+  // so bring the finished answer card into view once a question or demo completes.
+  function scrollAnswerIntoViewOnMobile(card) {
+    if (!card || !isMobileWorkspace() || typeof card.scrollIntoView !== "function") return;
+    if (document.body.classList.contains("pane-inspector")) setMobilePane("research");
+    // The tall Talk to Bhav panel squeezes the chat feed on phones; collapse it to a slim
+    // strip (still tappable) so the answer has room, and restore it from the Talk shortcut.
+    document.body.classList.add("answer-focus");
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+      try {
+        card.scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch {
+        card.scrollIntoView();
+      }
+      const feed = $("chatFeed");
+      if (feed && feed.scrollHeight > feed.clientHeight) {
+        const top = card.getBoundingClientRect().top - feed.getBoundingClientRect().top + feed.scrollTop;
+        feed.scrollTo({ top: Math.max(0, top - 8), behavior: "smooth" });
+      }
+    });
+    });
+  }
+
+  // 1-click judge shortcuts in the Ask tab.
+  const CHART_PAGE_BY_FILING = {
+    hdfc_bank_q2_fy27: 4,
+  };
+
+  async function runJudgeVisualRead() {
+    const fid = state.activeFilingId;
+    switchTab("ask");
+    const cited = state.inspectorFilingId === fid && state.inspectorData ? state.inspectorPage : null;
+    const page = cited && cited !== 1 ? cited : CHART_PAGE_BY_FILING[fid] || cited || 1;
+    if (isMobileWorkspace()) setMobilePane("inspector");
+    await loadInspectorPage(fid, page, true);
+    if (state.inspectorData && !state.visualBusy) await analyzePageVisuals();
+    const panel = $("visualAnalysisPanel");
+    if (panel && panel.scrollIntoView) panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  function focusJudgeTalkToBhav() {
+    const bar = $("voiceAgentBar");
+    if (!bar || bar.hidden) {
+      const hint = $("voiceAgentHint");
+      if (bar) bar.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (hint) hint.textContent = "Voice analyst is unavailable right now";
+      return;
+    }
+    if (isMobileWorkspace()) setMobilePane("research");
+    document.body.classList.remove("answer-focus");
+    bar.scrollIntoView({ behavior: "smooth", block: "center" });
+    bar.classList.remove("judge-highlight");
+    void bar.offsetWidth;
+    bar.classList.add("judge-highlight");
+    window.setTimeout(() => bar.classList.remove("judge-highlight"), 2400);
+    const widget = $("voiceAgentMount") && $("voiceAgentMount").querySelector("sarvam-widget");
+    if (widget && typeof widget.focus === "function") {
+      try { widget.focus({ preventScroll: true }); } catch { widget.focus(); }
     }
   }
 
@@ -1765,6 +1828,9 @@
     $("navOpenTerminalBtn").addEventListener("click", () => switchView("workspace"));
     $("heroEnterTerminalBtn").addEventListener("click", () => switchView("workspace"));
     $("wsBackHomeBtn").addEventListener("click", () => switchView("home"));
+
+    if ($("judgeVisualBtn")) $("judgeVisualBtn").addEventListener("click", runJudgeVisualRead);
+    if ($("judgeTalkBtn")) $("judgeTalkBtn").addEventListener("click", focusJudgeTalkToBhav);
 
     $("heroHdfcDemoBtn").addEventListener("click", () => {
       selectActiveFiling("hdfc_bank_q2_fy27");

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import re
+import struct
+import zlib
 import os
 import shutil
 import subprocess
@@ -18,6 +20,7 @@ from typing import Any
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -30,6 +33,7 @@ from backend.ingest import (
 )
 from backend.rag import (
     generate_cowork_research_memo,
+    refine_ask_payload,
     score_filing_prism,
     FilingIndex,
     answer_question,
@@ -53,6 +57,29 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Compress HTML/CSS/JS/JSON responses (three.min.js is ~608 KB uncompressed).
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
+_STATIC_CACHEABLE_SUFFIXES = (
+    ".js", ".css", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico", ".gif", ".woff", ".woff2",
+)
+
+
+@app.middleware("http")
+async def _cache_control_headers(request: Request, call_next):
+    """Let browsers reuse static assets; always revalidate the HTML shell and favicon."""
+    response = await call_next(request)
+    path = request.url.path
+    if "cache-control" not in response.headers:
+        if path.startswith("/static/") and path.endswith(_STATIC_CACHEABLE_SUFFIXES):
+            # Filenames are not content-hashed, so cache briefly and revalidate via ETag.
+            response.headers["Cache-Control"] = "public, max-age=3600, must-revalidate"
+        elif path.startswith("/static/") or path in {"/", "/favicon.ico"}:
+            response.headers["Cache-Control"] = "no-cache"
+        elif "/page/" in path and path.endswith("/image"):
+            response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
 
 _INDEX_CACHE: dict[str, FilingIndex] = {}
 _SARVAM_CLIENTS: dict[str, SarvamClient] = {}
@@ -636,7 +663,7 @@ async def sarvam_voice_agent_proxy(path: str, request: Request) -> Response:
 
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 async def serve_ui() -> FileResponse:
     if not FRONTEND_INDEX.exists():
         raise HTTPException(status_code=404, detail="Frontend UI not found.")
@@ -648,6 +675,52 @@ _COMPANY_LABELS = {
     "reliance_q2_fy27": "Reliance Industries",
     "wipro_q2_fy27": "Wipro",
 }
+
+
+def _favicon_png() -> bytes:
+    """32x32 PNG favicon: three rising bars on a dark rounded tile (matches the inline SVG icon)."""
+    size = 32
+    bg = (6, 6, 8, 255)
+    bars = [  # (x0, x1, y0, y1, rgba)
+        (6, 9, 6, 26, (236, 231, 220, 255)),
+        (14, 17, 12, 26, (216, 179, 106, 255)),
+        (23, 26, 18, 26, (140, 137, 130, 255)),
+    ]
+    rows = []
+    for y in range(size):
+        row = bytearray([0])
+        for x in range(size):
+            # rounded corners (radius 7)
+            cx = 7 if x < 7 else (size - 8 if x > size - 8 else x)
+            cy = 7 if y < 7 else (size - 8 if y > size - 8 else y)
+            if (x - cx) ** 2 + (y - cy) ** 2 > 49:
+                row += bytes((0, 0, 0, 0))
+                continue
+            color = bg
+            for x0, x1, y0, y1, rgba in bars:
+                if x0 <= x <= x1 and y0 <= y <= y1:
+                    color = rgba
+            row += bytes(color)
+        rows.append(bytes(row))
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    return (
+        bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(b"".join(rows), 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+_FAVICON_PNG = _favicon_png()
+
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+async def favicon() -> Response:
+    return Response(content=_FAVICON_PNG, media_type="image/png")
 
 
 @app.get("/health")
@@ -938,6 +1011,7 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
     if not history:
         hit = demo_cache.get("ask", req.filing_id, req.question, req.language_code)
         if hit is not None:
+            hit = refine_ask_payload(hit, await _get_index(req.filing_id))
             if req.speak and not hit.get("audio_base64"):
                 client = _get_sarvam_client()
                 if client.is_configured:
@@ -977,7 +1051,7 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
             client=SarvamClient(api_key=""),
             **extra_kwargs,
         )
-    payload = asdict(res)
+    payload = refine_ask_payload(asdict(res), idx)
     if not history and _is_live_response(payload):
         demo_cache.put("ask", req.filing_id, req.question, req.language_code, payload)
     if req.speak and client.is_configured:
