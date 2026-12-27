@@ -283,7 +283,7 @@ def test_both_brokers_expired_fall_back_to_yahoo(monkeypatch, kite_status, upsto
         yahoo=_yahoo(861.0),
     )
     q = _run(market.fetch_nse_quote("HDFCBANK", http_client=router))
-    assert q["live"] is True
+    assert q["live"] is False  # Yahoo fallback: not real-time (v11.8 honesty)
     assert q["price_inr"] == 861.0
     assert q["source"] == "Yahoo Finance (NSE)"
     assert q["is_realtime"] is False
@@ -296,7 +296,7 @@ def test_broker_network_error_falls_back_to_yahoo(monkeypatch):
     router = Router(kite=httpx.ConnectTimeout("boom"), upstox=httpx.ConnectTimeout("boom"), yahoo=_yahoo())
     q = _run(market.fetch_nse_quote("HDFCBANK", http_client=router))
     assert q["source"] == "Yahoo Finance (NSE)"
-    assert q["live"] is True
+    assert q["live"] is False  # Yahoo fallback: not real-time (v11.8 honesty)
 
 
 def test_upstox_master_failure_falls_back_to_yahoo(monkeypatch):

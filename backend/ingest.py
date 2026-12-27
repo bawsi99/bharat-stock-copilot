@@ -149,15 +149,25 @@ def _build_filing_from_vision_pages(
     )
 
 
-def parse_pdf_local(pdf_path: str | Path, filing_id: str | None = None) -> ParsedFiling:
-    """Fast deterministic local PDF parser using PyMuPDF (offline/unit-test fallback)."""
+def parse_pdf_local(
+    pdf_path: str | Path,
+    filing_id: str | None = None,
+    *,
+    extract_tables: bool = True,
+) -> ParsedFiling:
+    """Fast deterministic local PDF parser using PyMuPDF (offline/unit-test fallback).
+
+    extract_tables=False skips PyMuPDF's per-page table finder, which dominates parse time
+    (~0.15-0.5s per page on a laptop, several times slower on a 0.25 vCPU host). Chunk ids
+    and page text are identical either way, so tables can be filled in later.
+    """
     path = Path(pdf_path)
     fid = filing_id or path.stem
     doc = pymupdf.open(path)
     chunks: list[DocumentChunk] = []
     for i, page in enumerate(doc, start=1):
         text = page.get_text("text")
-        tables_md = _extract_tables_markdown(page)
+        tables_md = _extract_tables_markdown(page) if extract_tables else []
         chunks.extend(_chunk_page_text(fid, i, text, tables_md, parser="pymupdf"))
     num_pages = len(doc)
     doc.close()

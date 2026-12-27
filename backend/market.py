@@ -397,7 +397,8 @@ def _parse_yahoo_chart_payload(
         "as_of_ist": as_of_ist,
         "source": SOURCE_YAHOO if exchange == "NSE" else "Yahoo Finance (BSE)",
         "exchange": exchange,
-        "live": True,
+        # Yahoo quotes are never real-time (~15m delayed / last close), so live is False.
+        "live": False,
         "is_realtime": False,
         "freshness_label": _yahoo_freshness_label(exchange),
     }
@@ -483,7 +484,9 @@ def _broker_payload(
         "as_of_ist": as_of_ist,
         "source": source,
         "exchange": exchange,
-        "live": True,
+        # "live" mirrors is_realtime: False when the market is closed / weekend so the JSON
+        # agrees with the honest "<EXCH> (Last close · 24 Dec)" badge.
+        "live": bool(is_realtime),
         "is_realtime": is_realtime,
         "freshness_label": label,
     }
@@ -788,6 +791,7 @@ def _unknown_ticker_payload(symbol: str) -> dict[str, Any]:
         note=f"Ticker not found in NSE/BSE master: {bare}. Try an NSE symbol (INFY), BSE scrip code (500209) or company name.",
     )
     payload["status"] = "unknown_ticker"
+    payload["source"] = "NSE/BSE Master"
     payload["freshness_label"] = "Ticker not found"
     payload["market_state"] = "UNKNOWN"
     return payload
@@ -863,7 +867,8 @@ async def fetch_nse_quote(
 
     if parsed is None:
         # Serve the last good cached quote (if any) rather than an error.
-        if cached is not None and cached[1].get("live"):
+        # Serve the last good quote even when it is a last-close (live=False) quote.
+        if cached is not None and cached[1].get("price_inr"):
             return _annotate_instrument(dict(cached[1]), inst, requested_symbol)
         if filing_id is None and inst is None and instruments.catalog_loaded():
             return _unknown_ticker_payload(requested_symbol)

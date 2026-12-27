@@ -3202,23 +3202,21 @@ body.view-workspace {
   gap: 10px;
   flex-shrink: 0;
 }
-/* The widget positions its button with position:fixed. A transform on the host
-   makes the host the containing block, so the real Sarvam call button sits
-   inside this stage instead of floating over the workspace. */
+/* v11.8: the widget's call button is position:fixed inside its open shadow root. With no
+   transform/filter on the host or its ancestors, it is positioned against the viewport and
+   tucked at the bottom-right (bottom/right set by pinVoiceCallFab), clear of the company
+   chip, quote box and sticky composer. The mount keeps the bar layout stable. */
 .voice-agent-mount {
   position: relative;
-  width: 60px;
-  height: 56px;
+  width: 0;
+  height: 0;
   flex-shrink: 0;
 }
 .voice-agent-mount sarvam-widget {
   position: absolute;
-  top: 18px;
-  right: -18px;
-  bottom: -18px;
+  top: 0;
   left: 0;
   display: block;
-  transform: translateZ(0);
 }
 .voice-agent-hint {
   font-family: var(--font-mono);
@@ -3235,7 +3233,7 @@ body.view-workspace {
   }
   .voice-agent-title { font-size: 14px; }
   .voice-agent-sub { display: none; }
-  .voice-agent-mount { width: 56px; height: 52px; }
+  .voice-agent-mount { width: 0; height: 0; }
   .voice-agent-hint { display: none; }
 }
 
@@ -3431,7 +3429,7 @@ body.view-workspace {
   }
   body.answer-focus .voice-agent-title { font-size: 15px; }
   body.answer-focus .voice-agent-copy { padding-right: 64px; }
-  body.answer-focus .voice-agent-mount { width: 48px; height: 48px; }
+  body.answer-focus .voice-agent-mount { width: 0; height: 0; }
   .judge-try-row {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -5278,7 +5276,7 @@ body.view-workspace {
 
   .live-bse-toggle { padding: 4px 10px !important; }
   .voice-agent-bar { padding: 3px 10px !important; }
-  .voice-agent-mount { width: 44px !important; height: 40px !important; }
+  .voice-agent-mount { width: 0 !important; height: 0 !important; }
 
   .mobile-pane-bar { padding: 5px 10px; }
   .mobile-pane-btn { height: 34px; }

@@ -35,6 +35,7 @@ from backend.ingest import (
     SAMPLE_FILINGS_DIR,
     ingest_pdf,
     list_available_filings,
+    parse_pdf_local,
 )
 from backend.rag import (
     FilingIndex,
@@ -464,6 +465,7 @@ PAGE_IMAGES_DIR = ROOT_DIR / "data" / "page_images"
 LIVE_FILINGS_DIR = Path(os.environ.get("BHAV_LIVE_FILINGS_DIR", str(ROOT_DIR / "data" / "live_filings_cache")))
 LIVE_FILINGS_MAX_ITEMS = 20
 _LIVE_FILINGS_META: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_LIVE_ENRICH_TASKS: set[asyncio.Task[Any]] = set()
 
 # Grounded Q2 FY27 headline KPI cards for instant terminal snapshot (every figure verified with exact page)
 FILING_KPI_SNAPSHOTS: dict[str, dict[str, Any]] = {
@@ -1083,17 +1085,15 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
     await asyncio.to_thread(pdf_dest.write_bytes, pdf_bytes)
 
     try:
+        # Fast path (v11.8): page text + BM25 only. PyMuPDF's table finder costs ~0.2-0.5s per
+        # page locally and several times that on a 0.25 vCPU Lightsail micro, which pushed a
+        # 48-page INFY transcript past the ALB's 60s timeout. Tables and dense embeddings are
+        # filled in by a background task after this response is sent.
+        t_parse = time.perf_counter()
         parsed = await asyncio.to_thread(
-            lambda: asyncio.run(
-                ingest_pdf(
-                    pdf_dest,
-                    filing_id=live_filing_id,
-                    use_vision=False,
-                    client=SarvamClient(api_key=""),
-                    force_refresh=True,
-                )
-            )
+            parse_pdf_local, pdf_dest, live_filing_id, extract_tables=False
         )
+        parse_ms = round((time.perf_counter() - t_parse) * 1000, 1)
     except Exception:
         pdf_dest.unlink(missing_ok=True)
         return {
@@ -1149,10 +1149,75 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
             f"Indexed the first {parsed.num_pages} of {total_pages} pages "
             f"(live filings are capped at {MAX_UPLOAD_PDF_PAGES} pages)."
         )
+    meta["parse_ms"] = parse_ms
+    meta["enrichment"] = "background"
     _LIVE_FILINGS_META[live_filing_id] = meta
     _LIVE_FILINGS_META.move_to_end(live_filing_id)
     _evict_live_filings_lru()
+    _schedule_live_filing_enrichment(live_filing_id, pdf_dest, parsed.title)
     return meta
+
+
+def _schedule_live_filing_enrichment(filing_id: str, pdf_path: Path, title: str) -> None:
+    """Fire-and-forget: add PDF tables and warm dense embeddings AFTER the 200 response."""
+    if os.getenv("BHAV_DISABLE_LIVE_ENRICHMENT", "").strip() == "1":
+        return
+    try:
+        task = asyncio.get_running_loop().create_task(
+            _enrich_live_filing(filing_id, pdf_path, title)
+        )
+    except RuntimeError:
+        return
+    _LIVE_ENRICH_TASKS.add(task)
+    task.add_done_callback(_LIVE_ENRICH_TASKS.discard)
+
+
+async def _enrich_live_filing(filing_id: str, pdf_path: Path, title: str) -> None:
+    """Background upgrade of a freshly indexed live filing. Never raises.
+
+    1. Re-parse with PyMuPDF tables (same chunk ids / pages) and swap the index in place.
+    2. Warm Token Factory embeddings for every chunk so the first semantic /api/ask is fast.
+    Requests served before this finishes use the fast BM25 index (and embed lazily as before).
+    """
+    try:
+        fast_idx = _INDEX_CACHE.get(filing_id)
+        if fast_idx is None or not pdf_path.exists():
+            return
+        full = await asyncio.to_thread(parse_pdf_local, pdf_path, filing_id)
+        full.title = title
+        current = _INDEX_CACHE.get(filing_id)
+        if current is not fast_idx or filing_id not in _LIVE_FILINGS_META:
+            return  # evicted or re-indexed meanwhile
+        idx = FilingIndex(full)
+        idx._chunk_embeddings = fast_idx._chunk_embeddings
+        _INDEX_CACHE[filing_id] = idx
+        meta = _LIVE_FILINGS_META.get(filing_id)
+        if meta is not None:
+            meta["num_chunks"] = len(full.chunks)
+            meta["enrichment"] = "tables_ready"
+
+        sarvam = _get_sarvam_client()
+        if not sarvam.is_configured or not hasattr(sarvam, "embed_documents"):
+            return
+        if idx._chunk_embeddings is None:
+            idx._chunk_embeddings = {}
+        missing = [c for c in idx.chunks if c.chunk_id not in idx._chunk_embeddings]
+        for start in range(0, len(missing), 32):
+            batch = missing[start : start + 32]
+            texts = [
+                (c.text + ("\n" + "\n".join(c.tables_md) if c.tables_md else ""))[:2400]
+                for c in batch
+            ]
+            res = await sarvam.embed_documents(texts)
+            if len(res.embeddings) != len(batch):
+                return
+            for c, vec in zip(batch, res.embeddings):
+                idx._chunk_embeddings[c.chunk_id] = vec
+        meta = _LIVE_FILINGS_META.get(filing_id)
+        if meta is not None and _INDEX_CACHE.get(filing_id) is idx:
+            meta["enrichment"] = "embeddings_ready"
+    except Exception:
+        return
 
 
 

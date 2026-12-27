@@ -216,7 +216,7 @@ def test_zomato_alias_quotes_eternal_on_nse(loaded, monkeypatch):
     assert q["symbol"] == "ETERNAL.NS"
     assert q["alias_of"] == "ZOMATO"
     assert q["exchange"] == "NSE"
-    assert q["live"] is True
+    assert q["live"] is False  # Sunday: market closed, last close (v11.8 honesty)
 
 
 def test_tatamotors_alias_quotes_tmpv(loaded):

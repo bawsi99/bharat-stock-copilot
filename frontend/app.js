@@ -1992,7 +1992,7 @@
     const pg = Number(watch.page) || 1;
     const q = marketQuote || (state.marketQuotes && state.marketQuotes[fid]) || null;
     let sharePhrase = "";
-    if (q && q.live && Number(q.price_inr) > 0) {
+    if (q && _quoteHasPrice(q)) {
       const price = Number(q.price_inr);
       const shares = Math.max(0, Math.round(Number(amountNum) / price));
       const priceFmt = "₹" + price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -3010,6 +3010,50 @@
     }
   }
 
+  // v11.8: keep the floating Sarvam voice-call button tucked at the bottom-right of the
+  // viewport, just above the sticky composer, so it never covers the company chip or quote.
+  function pinVoiceCallFab(widget) {
+    if (!widget) return;
+    const apply = () => {
+      const root = widget.shadowRoot;
+      if (!root) return false;
+      const composer = document.querySelector(".composer-bar");
+      // Distance from the viewport bottom to just above the sticky composer (0 if hidden).
+      const cr = composer && composer.offsetParent !== null ? composer.getBoundingClientRect() : null;
+      const composerClear = cr && cr.height > 0 ? Math.max(0, window.innerHeight - cr.top) : 0;
+      const bottom = Math.round(Math.max(14, composerClear + 14));
+      let pinned = false;
+      root.querySelectorAll("div").forEach((el) => {
+        if (el.style && el.style.position === "fixed" && el.style.bottom && el.querySelector("button")) {
+          if (el.style.bottom !== bottom + "px") el.style.bottom = bottom + "px";
+          if (el.style.right !== "14px") el.style.right = "14px";
+          pinned = true;
+        }
+      });
+      return pinned;
+    };
+    let tries = 0;
+    const tick = () => {
+      tries += 1;
+      apply();
+      if (tries < 60) setTimeout(tick, 250); // keep re-pinning briefly as views/composer settle
+    };
+    tick();
+    // React re-renders (call start/end) reset inline styles; re-pin on DOM changes.
+    const watch = () => {
+      const root = widget.shadowRoot;
+      if (!root) { setTimeout(watch, 250); return; }
+      let queued = false;
+      new MutationObserver(() => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => { queued = false; apply(); });
+      }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
+    };
+    watch();
+    window.addEventListener("resize", apply);
+  }
+
   async function initVoiceAgent() {
     const bar = $("voiceAgentBar");
     const mount = $("voiceAgentMount");
@@ -3049,6 +3093,7 @@
     widget.setAttribute("position", "bottom-right");
     mount.replaceChildren(widget);
     bar.hidden = false;
+    pinVoiceCallFab(widget);
   }
 
   async function init() {
@@ -3261,12 +3306,20 @@
     );
   }
 
+  // v11.8: quote JSON "live" now mirrors is_realtime (false on weekends / after close), so a
+  // usable quote is one that carries a price and is not an unknown/unavailable ticker.
+  function _quoteHasPrice(q) {
+    if (!q || !(Number(q.price_inr) > 0)) return false;
+    if (q.status === "unknown_ticker" || q.market_state === "UNAVAILABLE") return false;
+    return true;
+  }
+
   function buildScorecardMarketHtml(q, fid) {
     fid = fid || (q && q.filing_id) || state.activeFilingId || "";
     if (!q) {
       return '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span><span class="market-strip-loading">Fetching live NSE quote…</span></span>' + _marketRefreshBtnHtml(fid);
     }
-    if (!q.live || !q.price_inr) {
+    if (!_quoteHasPrice(q)) {
       return (
         '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span>' +
         '<span class="market-strip-meta">' + escapeHtml(q.note || "Live NSE quote temporarily unavailable") + "</span></span>" +
@@ -3306,7 +3359,7 @@
       main.innerHTML = '<span class="market-strip-kicker">NSE SNAPSHOT</span><span class="market-strip-loading">Loading latest NSE quote…</span>';
       return;
     }
-    if (!q.live || !q.price_inr) {
+    if (!_quoteHasPrice(q)) {
       main.innerHTML =
         '<span class="market-strip-kicker">NSE SNAPSHOT</span>' +
         '<span class="market-strip-symbol">' + escapeHtml(q.symbol || "") + "</span>" +
@@ -3419,7 +3472,7 @@
     if (!q) {
       return '<span class="market-strip-kicker">NSE</span><span class="market-strip-loading">Fetching live NSE price…</span>';
     }
-    if (!q.live || !q.price_inr) {
+    if (!_quoteHasPrice(q)) {
       return (
         '<span class="market-strip-kicker">NSE</span>' +
         '<span class="market-strip-symbol">' + escapeHtml(q.symbol || sym) + "</span>" +
@@ -3896,6 +3949,31 @@
     });
   }
 
+  // v11.8: typing a stock in the Concall tab also switches the workspace (header, quote strip,
+  // KPIs, PDF inspector) to that company, without leaving the Concall tab.
+  function _syncWorkspaceToConcallSymbol(rawSymbol) {
+    const val = String(rawSymbol || "").trim();
+    if (!val) return;
+    const upper = val.toUpperCase().replace(/\.(NS|BO)$/, "");
+    const curatedFid = _matchCuratedFiling(val);
+    if (curatedFid) {
+      if (state.activeFilingId !== curatedFid || state.activeLiveStock) selectActiveFiling(curatedFid);
+      return;
+    }
+    const live = state.activeLiveStock;
+    if (live && [live.rawSymbol, live.symbol, live.resolvedSymbol, live.nseSymbol, live.bseCode]
+      .some((x) => x && String(x).toUpperCase() === upper)) {
+      return; // already the active workspace stock
+    }
+    const activeTab = document.querySelector(".ws-tab.active");
+    const tabName = activeTab ? activeTab.dataset.tab : null;
+    Promise.resolve(selectLiveStock(val)).finally(() => {
+      const inp = $("liveConcallSymbolInput");
+      if (inp && !inp.value) inp.value = val;
+      if (tabName && tabName !== "ask") switchTab(tabName);
+    });
+  }
+
   async function runLiveConcallFetch(rawSymbol) {
     const out = $("concallOutput");
     const btn = $("liveConcallFetchBtn");
@@ -4025,6 +4103,7 @@
         document.querySelectorAll(".live-concall-chip").forEach((b) => {
           b.classList.toggle("active", (b.dataset.liveSymbol || "").toUpperCase() === val.toUpperCase());
         });
+        _syncWorkspaceToConcallSymbol(val);
         runLiveConcallFetch(val);
       });
     }
@@ -4132,6 +4211,7 @@
         const inp = $("liveConcallSymbolInput");
         if (inp) inp.value = sym;
         document.querySelectorAll(".live-concall-chip").forEach((b) => b.classList.toggle("active", b === chip));
+        _syncWorkspaceToConcallSymbol(sym);
         runLiveConcallFetch(sym);
       });
     });

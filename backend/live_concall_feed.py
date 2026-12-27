@@ -28,6 +28,7 @@ from backend.sarvam_client import SUPPORTED_LANGUAGES, SarvamClient
 CACHE_TTL_SECONDS = 900.0  # 15 minutes
 BSE_WINDOW_DAYS = 180  # 6-month rolling window (BSE rejects longer windows with 400)
 MAX_PDF_BYTES = 25 * 1024 * 1024  # 25 MB safety cap
+BSE_PDF_TIMEOUT_SECONDS = 12.0  # tight per-request cap so slow BSE PDF probes cannot stall live indexing
 EXCERPT_MIN_CHARS = 2500
 EXCERPT_MAX_CHARS = 3800
 
@@ -371,7 +372,7 @@ def _download_bse_pdf(attachment_name: str) -> tuple[bytes, str] | None:
     for base in (BSE_ATTACH_LIVE, BSE_ATTACH_HIS):
         url = f"{base}{clean_att}"
         try:
-            resp = _http_get_pdf(url, headers=BSE_HEADERS, timeout=22.0)
+            resp = _http_get_pdf(url, headers=BSE_HEADERS, timeout=BSE_PDF_TIMEOUT_SECONDS)
             if resp.status_code == 200:
                 body = _read_pdf_body_capped(resp)
                 if body is not None:
@@ -402,7 +403,7 @@ def _download_direct_pdf(url: str) -> tuple[bytes, str] | None:
         resp = _http_get_pdf(
             url,
             headers=BSE_HEADERS if "bseindia.com" in parsed.netloc.lower() else SCREENER_HEADERS,
-            timeout=22.0,
+            timeout=BSE_PDF_TIMEOUT_SECONDS,
         )
         if resp.status_code == 200:
             body = _read_pdf_body_capped(resp)
@@ -881,7 +882,7 @@ def _bse_announcement_rows(scrip_code: str) -> list[dict[str, Any]]:
         "strType": "C",
         "subcategory": "-1",
     }
-    resp = _http_get(BSE_ANN_URL, params=params, headers=BSE_HEADERS, impersonate="chrome", timeout=16.0)
+    resp = _http_get(BSE_ANN_URL, params=params, headers=BSE_HEADERS, impersonate="chrome", timeout=BSE_PDF_TIMEOUT_SECONDS)
     if resp.status_code != 200:
         return []
     payload = resp.json()

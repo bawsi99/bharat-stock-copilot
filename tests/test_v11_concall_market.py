@@ -186,7 +186,7 @@ def test_market_endpoint_mocked_live_and_cache(client):
         resp = client.get("/api/market/hdfc_bank_q2_fy27")
         assert resp.status_code == 200
         d = resp.json()
-        assert d["live"] is True
+        assert d["live"] is False  # Yahoo quote: not real-time (v11.8 honesty)
         assert d["symbol"] == "HDFCBANK.NS"
         assert d["filing_id"] == "hdfc_bank_q2_fy27"
         assert d["company"] == "HDFC Bank"
