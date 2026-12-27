@@ -163,8 +163,108 @@ PAGE_TAG_RE = re.compile(
 INLINE_PAGE_NUM_RE = re.compile(rf"\[(?:[^\]]*,\s*)?{_LOCALIZED_PAGE_WORD}\s*(\d+)\]", re.IGNORECASE)
 
 
+_BRACKET_PAGE_BLOCK_RE = re.compile(
+    rf"\[(?:[^\]]*,\s*)?(?:{_LOCALIZED_PAGE_WORD}|p\.|pg\.?)\s*:?\s*(\d+(?:\s*(?:,|&|and|-|\u2013)\s*(?:(?:{_LOCALIZED_PAGE_WORD}|p\.|pg\.?)\s*:?\s*)?\d+)*)\]",
+    re.IGNORECASE,
+)
+_UNBRACKETED_PAGE_CITE_RE = re.compile(
+    rf"(?:(?<![A-Za-z])(?:{_LOCALIZED_PAGE_WORD})\s*:?\s*(\d+)|(?<![A-Za-z])(?:p\.|pg\.?)\s*(\d+))",
+    re.IGNORECASE,
+)
+
+
+def _parse_int_page(val: Any) -> int | None:
+    """Parse an integer page number from int or ASCII/Indic digit string."""
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return val if val >= 1 else None
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        n = int(s)
+    except ValueError:
+        return None
+    return n if n >= 1 else None
+
+
 def _extract_inline_pages(text: str) -> list[int]:
     return [int(m.group(1)) for m in INLINE_PAGE_NUM_RE.finditer(text or "")]
+
+
+def _extract_cited_pages(text: str, *, max_page: int | None = None) -> list[int]:
+    """Extract cited page numbers from bracketed or unbracketed English/Indic citations."""
+    if not text:
+        return []
+    limit = max_page if (max_page is not None and max_page > 0) else 500
+    seen: set[int] = set()
+    pages: list[int] = []
+
+    def _add(raw_num: str) -> None:
+        n = _parse_int_page(raw_num)
+        if n is not None and 1 <= n <= limit and n not in seen:
+            seen.add(n)
+            pages.append(n)
+
+    for m in _BRACKET_PAGE_BLOCK_RE.finditer(text):
+        for num in re.findall(r"\d+", m.group(1)):
+            _add(num)
+    for m in _UNBRACKETED_PAGE_CITE_RE.finditer(text):
+        raw_num = m.group(1) or m.group(2)
+        if raw_num:
+            _add(raw_num)
+    return pages
+
+
+def repair_money_check_pages(
+    payload: dict[str, Any] | None,
+    *,
+    valid_pages: set[int] | None = None,
+    max_page: int | None = None,
+) -> dict[str, Any] | None:
+    """Ensure every Before You Buy scorecard item integer page matches its cited page."""
+    if not isinstance(payload, dict):
+        return payload
+    raw_items = payload.get("items")
+    if not isinstance(raw_items, list):
+        return payload
+
+    repaired_items: list[Any] = []
+    for it in raw_items:
+        if not isinstance(it, dict):
+            repaired_items.append(it)
+            continue
+        item = dict(it)
+        detail = str(item.get("detail") or "")
+        cur_pg = _parse_int_page(item.get("page"))
+        cited = _extract_cited_pages(detail, max_page=max_page)
+        if cited:
+            preferred = [p for p in cited if p in valid_pages] if valid_pages else []
+            candidates = preferred or cited
+            if cur_pg is None or cur_pg not in candidates:
+                item["page"] = candidates[0]
+            else:
+                item["page"] = cur_pg
+        else:
+            if cur_pg is not None and (max_page is None or cur_pg <= max_page):
+                item["page"] = cur_pg
+            else:
+                item["page"] = min(valid_pages) if valid_pages else 1
+        repaired_items.append(item)
+
+    out = dict(payload)
+    out["items"] = repaired_items
+    repaired_cited = sorted(
+        {
+            int(it["page"])
+            for it in repaired_items
+            if isinstance(it, dict) and _parse_int_page(it.get("page")) is not None
+        }
+    )
+    if repaired_cited:
+        out["cited_pages"] = repaired_cited
+    return out
 
 
 def _dedupe_citations(citations: list[Any]) -> list[Any]:
@@ -2523,8 +2623,8 @@ async def _translate_preserving_pages(
     raw = str(text or "").strip()
     if not raw or target_lang == "en-IN" or not sarvam.is_configured:
         return raw
-    page_tags = re.findall(r"\[Page\s+\d+\]", raw, flags=re.IGNORECASE)
-    stripped = re.sub(r"\s*\[Page\s+\d+\]", "", raw, flags=re.IGNORECASE).strip()
+    page_tags = [m.group(0) for m in _BRACKET_PAGE_BLOCK_RE.finditer(raw)]
+    stripped = _BRACKET_PAGE_BLOCK_RE.sub("", raw).strip()
     if not stripped:
         return raw
     try:
@@ -2678,14 +2778,15 @@ async def generate_money_check_scorecard(
             "Use ONLY facts and numbers explicitly printed in the filing excerpts below. NEVER invent figures.\n"
             f"{native_rule}"
             "In Hindi (hi-IN), write natural Indian financial Hindi — NEVER write 'मार्जिनल' when you mean 'मार्जिन' (margin).\n"
+            'CRITICAL PAGE RULE: Set each item\'s integer "page" field to the EXACT page number N cited in its "detail" (e.g. if detail cites [Page 23], set "page": 23 — NEVER hardcode 1 for every item).\n'
             "Return ONLY valid JSON matching this exact schema:\n"
             "{\n"
             f'  "overall_verdict": "1-sentence plain-language pre-buy takeaway in {lang_label} (not investment advice)",\n'
             '  "items": [\n'
             f'    {{"key": "growth", "title": "{lang_titles["growth"]}", "badge": "green|amber|red", "metric": "exact headline figure in {lang_label}", "detail": "concise grounded sentence in {lang_label} with [Page N]", "page": 1}},\n'
-            f'    {{"key": "margins", "title": "{lang_titles["margins"]}", "badge": "green|amber|red", "metric": "exact margin figure in {lang_label}", "detail": "concise grounded sentence in {lang_label} with [Page N]", "page": 1}},\n'
-            f'    {{"key": "balance_sheet", "title": "{lang_titles["balance_sheet"]}", "badge": "green|amber|red", "metric": "exact balance-sheet figure in {lang_label}", "detail": "concise grounded sentence in {lang_label} with [Page N]", "page": 1}},\n'
-            f'    {{"key": "watch_out", "title": "{lang_titles["watch_out"]}", "badge": "amber|red", "metric": "exact watch-out figure in {lang_label}", "detail": "concise grounded watch-out in {lang_label} with [Page N]", "page": 1}}\n'
+            f'    {{"key": "margins", "title": "{lang_titles["margins"]}", "badge": "green|amber|red", "metric": "exact margin figure in {lang_label}", "detail": "concise grounded sentence in {lang_label} with [Page N]", "page": 2}},\n'
+            f'    {{"key": "balance_sheet", "title": "{lang_titles["balance_sheet"]}", "badge": "green|amber|red", "metric": "exact balance-sheet figure in {lang_label}", "detail": "concise grounded sentence in {lang_label} with [Page N]", "page": 3}},\n'
+            f'    {{"key": "watch_out", "title": "{lang_titles["watch_out"]}", "badge": "amber|red", "metric": "exact watch-out figure in {lang_label}", "detail": "concise grounded watch-out in {lang_label} with [Page N]", "page": 4}}\n'
             "  ]\n"
             "}"
         )
@@ -2717,12 +2818,19 @@ async def generate_money_check_scorecard(
                 loc_title = lang_titles.get(key, default_title)
                 src = by_key.get(key) or (raw_items[idx_pos] if idx_pos < len(raw_items) and isinstance(raw_items[idx_pos], dict) else {})
                 detail = str(src.get("detail") or "").strip()
-                pg_raw = src.get("page")
-                pg = int(pg_raw) if str(pg_raw).isdigit() and int(pg_raw) in valid_pages else None
-                if pg is None:
-                    inline_pgs = [p for p in _extract_inline_pages(detail) if p in valid_pages]
-                    pg = inline_pgs[0] if inline_pgs else fallback_page
-                if f"[Page {pg}]" not in detail and not _extract_inline_pages(detail):
+                pg_parsed = _parse_int_page(src.get("page"))
+                pg_from_field = pg_parsed if (pg_parsed is not None and pg_parsed in valid_pages) else None
+                cited_all = _extract_cited_pages(detail, max_page=index.filing.num_pages)
+                inline_pgs = [p for p in cited_all if p in valid_pages]
+                if inline_pgs:
+                    pg = pg_from_field if (pg_from_field in inline_pgs) else inline_pgs[0]
+                elif pg_from_field is not None:
+                    pg = pg_from_field
+                elif cited_all:
+                    pg = cited_all[0]
+                else:
+                    pg = fallback_page
+                if f"[Page {pg}]" not in detail and not cited_all:
                     detail = f"{detail} [Page {pg}]".strip()
                 raw_title = str(src.get("title") or loc_title).strip() or loc_title
                 if lang != "en-IN" and needs_native_script_localization(raw_title, lang):
@@ -2786,7 +2894,18 @@ async def generate_money_check_scorecard(
                     elif i_idx >= 0 and tr_val:
                         items[i_idx][field] = tr_val
 
-    cited_pages = sorted({int(it["page"]) for it in items if str(it.get("page", "")).isdigit()})
+    overall_verdict = sanitize_hindi_wording(overall_verdict, lang)
+    for it in items:
+        it["title"] = sanitize_hindi_wording(it.get("title", ""), lang)
+        it["metric"] = sanitize_hindi_wording(it.get("metric", ""), lang)
+        it["detail"] = sanitize_hindi_wording(it.get("detail", ""), lang)
+    repaired_mc = repair_money_check_pages(
+        {"items": items},
+        max_page=index.filing.num_pages,
+    )
+    if isinstance(repaired_mc, dict) and isinstance(repaired_mc.get("items"), list):
+        items = repaired_mc["items"]
+    cited_pages = sorted({int(it["page"]) for it in items if _parse_int_page(it.get("page")) is not None})
     citations = _dedupe_citations([
         asdict(
             Citation(
@@ -2801,11 +2920,6 @@ async def generate_money_check_scorecard(
         for ch, score in retrieved
         if ch.page in set(cited_pages)
     ])
-    overall_verdict = sanitize_hindi_wording(overall_verdict, lang)
-    for it in items:
-        it["title"] = sanitize_hindi_wording(it.get("title", ""), lang)
-        it["metric"] = sanitize_hindi_wording(it.get("metric", ""), lang)
-        it["detail"] = sanitize_hindi_wording(it.get("detail", ""), lang)
     combined_prose = overall_verdict + "\n" + "\n".join(f"{it['metric']} {it['detail']}" for it in items)
     grounding = verify_numeric_grounding(combined_prose, context_text)
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)

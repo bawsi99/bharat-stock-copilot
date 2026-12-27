@@ -46,6 +46,7 @@ from backend.rag import (
     generate_cowork_research_memo,
     generate_money_check_scorecard,
     is_money_check_localized,
+    repair_money_check_pages,
     get_preset_claim_check,
     get_preset_money_check,
     list_claim_check_presets,
@@ -292,6 +293,7 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
     lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
     hit = demo_cache.get("money-check", req.filing_id, "", lang)
     if hit is not None and is_money_check_localized(hit, lang):
+        hit = repair_money_check_pages(hit)
         return ensure_pipeline_trace(hit, "money-check", cached=True)
     preset = get_preset_money_check(req.filing_id, lang)
     if preset is not None:
