@@ -98,12 +98,12 @@ def test_v10_screenshots_exist_and_embedded_in_readme():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "## Product Walkthrough (Desktop & Mobile)" in readme
     expected = [
-        "hero-desktop.png",
-        "hero-mobile.png",
-        "scorecard-desktop.png",
+        "v122-landing-11-languages-desktop.png",
+        "v122-hindi-scorecard-pdf-desktop.png",
+        "v122-search-unified-desktop.png",
+        "v122-mobile-hindi-workspace.png",
         "tip-check-false.png",
         "compare-hdfc-icici.png",
-        "scorecard-mobile.png",
     ]
     for name in expected:
         p = ROOT / "docs" / "screenshots" / name

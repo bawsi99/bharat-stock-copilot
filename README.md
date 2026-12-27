@@ -22,7 +22,15 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 > **2027 Money Resolution — *"Never buy a stock without checking the actual filing first."*** (*Read the filing before you buy.*) Built for Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns 300-page BSE/NSE releases into a 60-second pre-buy discipline check in your own Indian language, backed by clickable PDF page citations and zero-hallucination guardrails.
 
-### New in v11.1 — Live Any-Stock BSE/Screener Concall Translator
+### New in v12.2 — 11-language-first research workspace
+- **11-language-first Stranger Test rebuild:** the landing page opens with a native-script picker for all 11 languages (English + 10 Indian languages, including Odia `od-IN`). The whole UI — landing, workspace, Before You Buy scorecard, citations, and mobile labels — switches instantly on the client, and a question typed in an Indic script is answered in that script.
+- **Zero-English-flip Indic audio:** 60-second Hindi and other Indic audio briefs stay in the native script end to end, with Latin/Hinglish finance phrases rewritten before **Bulbul TTS** speaks them.
+- **Deterministic numerical-direction verification on Red Flags:** when a red flag says a figure moved "to X from Y" (or "from Y to X"), Bhav checks the direction against the cited page, corrects a reversed verb, and drops the verified stamp if the direction cannot be confirmed.
+- **Unified 5,738 NSE + BSE search:** one header search covers company names, NSE symbols, and 6-digit BSE codes, with instant Nifty 50 filings on focus and fuzzy matches while typing. Live stocks show the canonical company name, and quarterly results PDFs are preferred over transcripts.
+- **Live Upstox NSE/BSE quotes:** the price strip labels `Live NSE (Upstox)` / `Live BSE (Upstox)` during market hours and shows the dated last close otherwise.
+- **Mobile and iPad polish:** Escape closes the voice panel and restores focus, tap targets are at least 44px, Compare shows a localized swipe hint with a sticky first column, Malayalam and Tamil fit a 390px screen, and Back to Research restores the previous scroll position.
+
+### Also in v11.1 — Live Any-Stock BSE/Screener Concall Translator
 - **Any NSE/BSE stock, zero API keys:** Enter any NSE/BSE symbol (e.g., `TCS`, `INFY`, `ZOMATO` → `ETERNAL`, `HDFCBANK`, `RELIANCE`, `BAJFINANCE`) in the **Concall** tab to fetch the latest real **Earnings Call Transcript PDF** from BSE India's public announcements API (`AttachLive` with automatic `AttachHis` fallback, plus public Screener.in fallback), extract clean management commentary with PyMuPDF, translate side-by-side into **10 Indian languages** via **Sarvam Translate**, synthesize key management takeaways via **Sarvam 105B**, and play 1-click spoken takeaways via **Bulbul v3** — with a direct link to open the original BSE PDF.
 
 ## 60-Second Judge Quickstart
@@ -32,7 +40,7 @@ Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.ama
 1. **Search any NSE/BSE stock:** type a company name, NSE symbol, or 6-digit BSE code (e.g. `INFY`, `500209`, `ZOMATO`) in the workspace search box. The whole workspace switches to that company: quote, latest BSE filing PDF, cited Q&A, and concall.
 2. **Before You Buy — click `Before you buy`**: opens HDFC Bank Q2 FY27 and auto-loads the 4-point scorecard (Growth, Margins, Balance Sheet, Biggest Watch-Out) with **Sarvam Prism** checks, clickable `[Page N]` citations, an interactive **"I plan to invest ₹___"** box, **Hear summary** (Bulbul TTS), **Save card (PNG)**, and the expandable **"How we checked this"** trace.
 3. **Check a Tip — click `Check a tip`** (or the **Check a tip** tab): tap any preset WhatsApp forward (e.g. *"HDFC Bank PAT jumped 20% YoY"* → stamped **FALSE**, actual +4.7% YoY / ₹19,510 cr on **Page 4**), listen with **Hear summary**, or export a crisp 1080×1350 WhatsApp verdict card via **Save card (PNG)**.
-4. **Full Brief, Benchmarks & Live Voice**: open **Red Flags → Full Brief** (**Sarvam Cowork**), open **Benchmarks & Known Limits** in the homepage footer for measured evals and known limits, or tap **Talk to Bhav** (**Sarvam Voice Agents**) for a live multilingual call.
+4. **Full Brief, Benchmarks & Live Voice**: open **Red Flags → Full Brief** (**Sarvam Cowork**), open **Benchmarks & Known Limits** in the homepage footer for measured benchmark results and known limits, or tap **Talk to Bhav** (**Sarvam Voice Agents**) for a live multilingual call.
 
 ## Try Bhav in 60 Seconds
 
@@ -43,25 +51,21 @@ Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.ama
 
 ## Product Walkthrough (Desktop & Mobile)
 
-| Clean Editorial Hero (Desktop 1440×900) | Before You Buy Scorecard + ₹1,00,000 Watch-Out |
+| 11-language-first landing (Desktop 1440×900) | Hindi Before You Buy scorecard + page-cited PDF inspector (Desktop 1440×900) |
 | :---: | :---: |
-| ![Bhav desktop hero](docs/screenshots/hero-desktop.png) | ![Before you buy scorecard with ₹1,00,000 watch-out and How we checked this trace](docs/screenshots/scorecard-desktop.png) |
+| ![Bhav v12.2 landing page with the native-script picker for all 11 languages](docs/screenshots/v122-landing-11-languages-desktop.png) | ![Hindi Before You Buy scorecard beside the cited HDFC Bank PDF page 3](docs/screenshots/v122-hindi-scorecard-pdf-desktop.png) |
+
+| Unified 5,738 NSE/BSE search — instant Nifty 50 filings (Desktop) | Hindi mobile workspace (390×844) |
+| :---: | :---: |
+| ![Unified stock search showing instant Nifty 50 filings and the 5,738 NSE/BSE company hint](docs/screenshots/v122-search-unified-desktop.png) | <img alt="Bhav Hindi workspace on a 390px phone" src="docs/screenshots/v122-mobile-hindi-workspace.png" width="280"> |
 
 | Check a Tip (`FALSE` Stamp + Page 4 Proof + Save PNG) | HDFC Bank vs. ICICI Bank Compare (Aligned `₹ crore`) |
 | :---: | :---: |
 | ![Check a tip FALSE stamp with HDFC Bank Page 4 citation](docs/screenshots/tip-check-false.png) | ![Aligned HDFC Bank vs ICICI Bank Q2 FY27 comparison in ₹ crore](docs/screenshots/compare-hdfc-icici.png) |
 
-| Mobile Hero (390×844) | Mobile Workspace (390×844) |
-| :---: | :---: |
-| <img alt="Bhav mobile hero at 390px" src="docs/screenshots/hero-mobile.png" width="280"> | <img alt="Bhav mobile workspace at 390px" src="docs/screenshots/scorecard-mobile.png" width="280"> |
-
 | Live Concall Translator — TCS latest BSE earnings-call transcript translated to Hindi (Desktop) | Live NSE Price Strip — `Live NSE (Upstox)` badge (Desktop) |
 | :---: | :---: |
 | ![Live concall translator fetching the latest TCS earnings call transcript from BSE India and translating it to Hindi, with the Live NSE (Upstox) TCS price](docs/screenshots/concall-translator-desktop.png) | ![Live NSE price strip for HDFC Bank with the Live NSE (Upstox) freshness badge](docs/screenshots/price-strip-desktop.png) |
-
-| Live Concall Translator (Mobile 390px) | Live NSE Price Strip (Mobile 390px) |
-| :---: | :---: |
-| <img alt="Live concall translator on mobile showing the TCS BSE transcript translated to Hindi" src="docs/screenshots/concall-translator-mobile.png" width="280"> | <img alt="Live NSE price strip on mobile with the Live NSE (Upstox) badge" src="docs/screenshots/price-strip-mobile.png" width="280"> |
 
 ## What Bhav does
 
@@ -81,17 +85,17 @@ Each product does a job a retail investor actually has. None of them is a hidden
 
 | # | Sarvam Product | What the investor gets | Exact Code Location |
 | :---: | --- | --- | --- |
-| 1 | **Sarvam Vision (Document AI)** | Multi-column PDF tables & page-indexed Markdown | [`backend/ingest.py`](backend/ingest.py) (`ingest_pdf`) & [`backend/sarvam_client.py`](backend/sarvam_client.py) (`parse_document_vision`) |
-| 2 | **Sarvam 105B** | Grounded Ask, Claim Check, Money Check Scorecard, Compare, Red Flags, Audio Brief | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`chat_completion`) & [`backend/rag.py`](backend/rag.py) (`answer_question`, `verify_claim_against_filing`, `generate_money_check_scorecard`, `compare_filings`) |
-| 3 | **Saaras** | Ask by speaking in Hinglish or 10 Indian languages | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`speech_to_text`) & [`backend/main.py`](backend/main.py) (`/api/transcribe`, `/api/voice-ask`) |
+| 1 | **Document Intelligence** (Sarvam Vision) | Multi-column PDF tables & page-indexed Markdown | [`backend/ingest.py`](backend/ingest.py) (`ingest_pdf`) & [`backend/sarvam_client.py`](backend/sarvam_client.py) (`parse_document_vision`) |
+| 2 | **Sarvam-M (105B)** | Grounded Ask, Claim Check, Money Check Scorecard, Compare, Red Flags, Audio Brief | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`chat_completion`) & [`backend/rag.py`](backend/rag.py) (`answer_question`, `verify_claim_against_filing`, `generate_money_check_scorecard`, `compare_filings`) |
+| 3 | **Saaras STT** | Ask by speaking in Hinglish or 10 Indian languages | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`speech_to_text`) & [`backend/main.py`](backend/main.py) (`/api/transcribe`, `/api/voice-ask`) |
 | 4 | **Dictate** | Formatted financial dictation (FY27, EBITDA, GNPA) you review before Ask | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`dictate_audio`) & [`backend/main.py`](backend/main.py) (`/api/transcribe?mode=dictate`) |
-| 5 | **Bulbul** | Spoken answers & 60-second briefs in 10 Indian languages + English | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`text_to_speech`) & [`backend/main.py`](backend/main.py) (`/api/audio-brief`, `/api/ask`) |
-| 6 | **Mayura / Sarvam Translate** | 1-click translation of any answer or brief while preserving page citations | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`translate_text`) & [`backend/main.py`](backend/main.py) (`/api/translate`) |
-| 7 | **Token Factory** (`gemma4` + `embeddinggemma-2`) | Multimodal visual chart/table reading on rendered PDF pages + hybrid semantic retrieval | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`analyze_page_visual`, `embed_documents`) & [`backend/main.py`](backend/main.py) (`/api/page-visual`) |
-| 8 | **Sarvam Prism** | Reliability, earnings tone, and risk-level verification badge on every Money Check & Claim Check | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`prism_classify`) & [`backend/rag.py`](backend/rag.py) (`score_filing_prism`) |
+| 5 | **Bulbul TTS** | Spoken answers & 60-second briefs in 10 Indian languages + English | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`text_to_speech`) & [`backend/main.py`](backend/main.py) (`/api/audio-brief`, `/api/ask`) |
+| 6 | **Mayura Translate** | 1-click translation of any answer or brief while preserving page citations | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`translate_text`) & [`backend/main.py`](backend/main.py) (`/api/translate`) |
+| 7 | **Token Factory (Gemma 4 Vision)** (`gemma4` + `embeddinggemma-2`) | Multimodal visual chart/table reading on rendered PDF pages + hybrid semantic retrieval | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`analyze_page_visual`, `embed_documents`) & [`backend/main.py`](backend/main.py) (`/api/page-visual`) |
+| 8 | **Prism** (Sarvam Prism) | Reliability, earnings tone, and risk-level verification badge on every Money Check & Claim Check | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`prism_classify`) & [`backend/rag.py`](backend/rag.py) (`score_filing_prism`) |
 | 9 | **Content Studio** | Dubs the 60-second spoken brief into another Indian language with subtitles | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`dub_audio`) & [`backend/main.py`](backend/main.py) (`POST /api/dub`, status via `GET /api/dub/{job_id}`) |
-| 10 | **Sarvam Cowork (Managed Agents)** | Structured **Deep Research Memo** (thesis, highlights, bull/bear risks, watchpoints) | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`run_cowork_research_memo`) & [`backend/main.py`](backend/main.py) (`/api/cowork-memo`) |
-| 11 | **Sarvam Voice Agents (Samvaad)** | Live spoken **Talk to Bhav** earnings call grounded in the 5 Q2 FY27 filings | [`backend/main.py`](backend/main.py) (`/api/voice-agent/config`, `/api/sarvam/`) & [`frontend/app.js`](frontend/app.js) (`initVoiceAgent`) |
+| 10 | **Cowork** (Sarvam Cowork Managed Agents) | Structured **Deep Research Memo** (thesis, highlights, bull/bear risks, watchpoints) | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`run_cowork_research_memo`) & [`backend/main.py`](backend/main.py) (`/api/cowork-memo`) |
+| 11 | **Samvaad Voice Agents** | Live spoken **Talk to Bhav** earnings call grounded in the 5 Q2 FY27 filings | [`backend/main.py`](backend/main.py) (`/api/voice-agent/config`, `/api/sarvam/`) & [`frontend/app.js`](frontend/app.js) (`initVoiceAgent`) |
 
 ## 10 Indian Languages (+ English — 11 Total)
 
@@ -184,7 +188,7 @@ All 5 official Q2 FY27 (quarter ended September 30, 2026) corporate filings are 
 
 ## Known Limits & Measured Benchmarks
 
-### Measured Evaluation Results (41 Live Sarvam AI Cases)
+### Measured Benchmark Results (41 Live Sarvam AI Cases)
 
 Evaluated across 108 pages of official Q2 FY27 Nifty 50 filings (**HDFC Bank**, **ICICI Bank**, **Bharti Airtel**, **Reliance Industries**, and **Wipro**), plus an offline automated regression suite:
 
@@ -195,7 +199,7 @@ Evaluated across 108 pages of official Q2 FY27 Nifty 50 filings (**HDFC Bank**, 
 | Adversarial / unanswerable refusal | 10 | 10/10 clean abstention |
 | Cross-company comparison | 5 | 5/5 numeric match and citation recall |
 | Live voice round-trip (Saaras + 105B + Bulbul) | 1 | 3.53 s end-to-end (STT 1.13 s + LLM 0.75 s + TTS 1.65 s) |
-| **Total Live Evals** | **41** | **0 ungrounded figures detected across the 41 measured cases** |
+| **Total live benchmark cases** | **41** | **0 ungrounded figures detected across the 41 measured cases** |
 
 - **Median text latency:** 851 ms across live cached/uncached runs.
 - **Deterministic rule shown in every result:** *"Every number must appear on the cited page, or Bhav refuses."* (including exact Indian `₹ crore ↔ ₹ billion` unit equivalence where `1 billion = 100 crore`).
@@ -204,10 +208,10 @@ Evaluated across 108 pages of official Q2 FY27 Nifty 50 filings (**HDFC Bank**, 
 
 | Measure | Result |
 | --- | --- |
-| Automated offline pytest suite | 220 tests, 100% passing (`pytest -q`) |
+| Automated offline pytest suite | 382+ passing pytest tests, 0 failures (`pytest -q`) |
 | Unified NSE + BSE instrument master | 5,738 companies (3,266 NSE · 5,017 BSE · 2,472 BSE-only) |
 | Typeahead search latency | ~11–13 ms per query |
-| Grounding on the curated live eval set | 0 ungrounded figures across 41 measured cases |
+| Grounding on the curated live benchmark set | 0 ungrounded figures across 41 measured cases |
 | Languages | 10 Indian languages + English |
 | Sarvam products wired into real user actions | 11 |
 
@@ -255,7 +259,7 @@ docker run --rm -p 7860:7860 -e SARVAM_API_KEY="$SARVAM_API_KEY" bhav
 # Open http://localhost:7860
 ```
 
-### Tests and evals
+### Tests and benchmarks
 
 ```bash
 pytest -v
@@ -270,6 +274,6 @@ backend/        FastAPI routes, ingestion, retrieval, Sarvam client, demo cache,
 frontend/       Bhav UI (HTML, CSS, JavaScript, 3D homepage)
 data/           Sample Nifty 50 filings, cached Vision indexes, demo response cache
 docs/screenshots/  UI screenshots used in this README
-evals/          Evaluation datasets and latest benchmark reports
+evals/          Benchmark datasets and latest benchmark reports
 tests/          Offline pytest suite
 ```
