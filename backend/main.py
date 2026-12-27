@@ -59,6 +59,7 @@ from backend.concall import (
     validate_concall_audio,
 )
 from backend.market import fetch_nse_quote, resolve_market_symbol
+from backend import instruments
 from backend.live_concall_feed import (
     fetch_live_announcements,
     fetch_live_concall,
@@ -1749,6 +1750,29 @@ async def market_quote_endpoint(symbol_or_filing_id: str, refresh: bool = False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return await fetch_nse_quote(symbol_or_filing_id, refresh=refresh)
+
+
+@app.get("/api/instruments/search")
+async def instruments_search_endpoint(q: str = "", limit: int = 10) -> dict[str, Any]:
+    """Instant typeahead search across every NSE + BSE listed company (~6,000).
+
+    Matches company name, NSE symbol, BSE trading symbol, BSE scrip code, ISIN and
+    renamed tickers (e.g. ZOMATO -> ETERNAL). Served from the in-memory unified master.
+    """
+    query = (q or "").strip()[:60]
+    limit = max(1, min(int(limit or 10), 25))
+    if not instruments.catalog_loaded():
+        await instruments.ensure_catalog()
+    started = time.perf_counter()
+    results = instruments.search_instruments(query, limit, load=False) if query else []
+    took_ms = round((time.perf_counter() - started) * 1000.0, 2)
+    return {
+        "query": query,
+        "count": len(results),
+        "results": results,
+        "took_ms": took_ms,
+        "universe": instruments.catalog_stats(),
+    }
 
 
 @app.get("/api/announcements/live/{symbol}")

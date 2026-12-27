@@ -27,6 +27,8 @@ from urllib.parse import quote
 
 import httpx
 
+from backend import instruments
+
 logger = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -65,6 +67,8 @@ SYMBOL_TO_FILING: dict[str, tuple[str, str]] = {
 }
 
 TICKER_RE = re.compile(r"^[A-Z0-9&-]{1,20}(\.NS|\.BO)?$")
+# Company-name lookups ("Infosys", "HDFC Bank", "Tata Motors") are allowed too.
+NAME_RE = re.compile(r"^[A-Z0-9&.,'()\- ]{2,60}$")
 
 _QUOTE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 # broker name -> monotonic time until which the broker is skipped
@@ -84,6 +88,7 @@ def clear_market_cache() -> None:
     _UPSTOX_ISIN_MAP.clear()
     _UPSTOX_ISIN_MAP_LOADED_AT = None
     _UPSTOX_ISIN_MAP_FAILED_AT = None
+    instruments.clear_instrument_cache()
 
 
 def resolve_market_symbol(symbol_or_filing_id: str) -> tuple[str, str | None, str | None]:
@@ -101,14 +106,17 @@ def resolve_market_symbol(symbol_or_filing_id: str) -> tuple[str, str | None, st
         sym, company = FILING_TO_SYMBOL[low]
         return sym, low, company
 
-    upper = raw.upper()
+    upper = re.sub(r"\s+", " ", raw.upper())
     if not TICKER_RE.match(upper):
+        if " " in upper and NAME_RE.match(upper):
+            return upper, None, None  # company name; resolved against the NSE+BSE master
         raise ValueError(
-            "Invalid NSE ticker format. Use letters, digits, '&', or '-' (e.g., HDFCBANK, RELIANCE.NS, M&M)."
+            "Invalid NSE/BSE ticker format. Use letters, digits, '&', or '-' (e.g., HDFCBANK, RELIANCE.NS, 500180, M&M)."
         )
 
     if not upper.endswith((".NS", ".BO")):
-        upper = f"{upper}.NS"
+        # A bare 6-digit number is a BSE scrip code (e.g. 500180 = HDFC Bank on BSE).
+        upper = f"{upper}.BO" if (upper.isdigit() and len(upper) == 6) else f"{upper}.NS"
 
     if upper in SYMBOL_TO_FILING:
         fid, company = SYMBOL_TO_FILING[upper]
@@ -180,8 +188,20 @@ def is_nse_session_open(now_ist: datetime | None = None) -> bool:
     return (9 * 60 + 15) <= minutes <= (15 * 60 + 30)
 
 
-def _yahoo_freshness_label() -> str:
-    return LABEL_YAHOO_DELAYED if is_nse_session_open() else LABEL_YAHOO_CLOSE
+_YAHOO_LAST_TRADE: dict[str, Any] = {"dt": None}
+
+
+def _yahoo_freshness_label(exchange: str = "NSE") -> str:
+    if is_nse_session_open():
+        label = LABEL_YAHOO_DELAYED
+    elif _YAHOO_LAST_TRADE.get("dt") is not None:
+        d = _YAHOO_LAST_TRADE["dt"]
+        now = _now_ist()
+        day = f"{d.day} {d.strftime('%b')}" + (f" {d.year}" if d.year != now.year else "")
+        label = f"NSE (Last close · {day})"
+    else:
+        label = LABEL_YAHOO_CLOSE
+    return label if exchange == "NSE" else label.replace("NSE", exchange, 1)
 
 
 def _split_symbol(symbol: str) -> tuple[str, str]:
@@ -193,6 +213,95 @@ def _split_symbol(symbol: str) -> tuple[str, str]:
     return symbol, "NSE"
 
 
+def _bare_display(symbol: str) -> str:
+    return symbol[:-3] if symbol.endswith((".NS", ".BO")) else symbol
+
+
+# ---------------------------------------------------------------------------
+# Unified NSE + BSE instrument resolution (v11.5)
+# ---------------------------------------------------------------------------
+
+
+def _resolve_instrument(symbol: str) -> dict[str, Any] | None:
+    """Look up the normalized symbol in the unified NSE+BSE master (no network if not loaded)."""
+    try:
+        return instruments.lookup_instrument(symbol, load=False)
+    except Exception:
+        return None
+
+
+def _quote_exchange(symbol: str, inst: dict[str, Any] | None) -> str:
+    """Exchange whose quote should be served: explicit .BO / BSE code / BSE-only -> BSE."""
+    bare, suffix_exchange = _split_symbol(symbol)
+    if inst is None:
+        return suffix_exchange
+    if inst.get("requested_exchange") == "BSE":
+        return "BSE" if inst.get("bse_instrument_key") else "NSE"
+    if suffix_exchange == "BSE" and symbol.endswith(".BO"):
+        return "BSE" if inst.get("bse_instrument_key") else "NSE"
+    if not inst.get("nse_instrument_key") and inst.get("bse_instrument_key"):
+        return "BSE"
+    return "NSE"
+
+
+def _canonical_quote_symbol(symbol: str, inst: dict[str, Any] | None, exchange: str) -> str:
+    """Resolved display symbol with exchange suffix, e.g. ZOMATO -> ETERNAL.NS, 500180 -> HDFCBANK.BO."""
+    if inst is None:
+        return symbol
+    if exchange == "BSE":
+        base = inst.get("nse_symbol") or inst.get("bse_symbol") or inst.get("bse_code")
+        return f"{base}.BO"
+    base = inst.get("nse_symbol") or inst.get("bse_symbol") or inst.get("bse_code")
+    return f"{base}.NS"
+
+
+# ---------------------------------------------------------------------------
+# Honest freshness: "Live" only during the session with a trade from today
+# ---------------------------------------------------------------------------
+
+
+def _parse_broker_datetime(value: Any) -> datetime | None:
+    """Parse Kite / Upstox trade timestamps into an IST datetime."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)) or str(value).strip().isdigit():
+        v = float(value)
+        if v > 1e11:
+            v /= 1000.0
+        try:
+            return datetime.fromtimestamp(v, tz=IST)
+        except Exception:
+            return None
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=IST)
+    return dt.astimezone(IST)
+
+
+def broker_freshness(
+    exchange: str, broker: str, trade_dt: datetime | None, now_ist: datetime | None = None
+) -> tuple[bool, str]:
+    """Return (is_realtime, freshness_label) for a broker quote.
+
+    "Live" only when the NSE/BSE cash session is open (Mon-Fri 09:15-15:30 IST) AND the
+    quote's own trade timestamp (when present) is from today's session. Otherwise the
+    badge says "<EXCH> (Last close · 24 Dec)" using the trade date, or "<EXCH> (Market closed)".
+    """
+    now_ist = (now_ist or _now_ist()).astimezone(IST)
+    session_open = is_nse_session_open(now_ist)
+    traded_today = trade_dt is None or trade_dt.astimezone(IST).date() == now_ist.date()
+    if session_open and traded_today:
+        return True, f"Live {exchange} ({broker})"
+    if trade_dt is not None:
+        d = trade_dt.astimezone(IST)
+        day = f"{d.day} {d.strftime('%b')}" + (f" {d.year}" if d.year != now_ist.year else "")
+        return False, f"{exchange} (Last close · {day})"
+    return False, f"{exchange} (Market closed)"
+
+
 def _unavailable_payload(
     symbol: str,
     filing_id: str | None,
@@ -202,7 +311,7 @@ def _unavailable_payload(
     return {
         "symbol": symbol,
         "filing_id": filing_id,
-        "company": company or symbol.replace(".NS", "").replace(".BO", ""),
+        "company": company or _bare_display(symbol),
         "price_inr": None,
         "prev_close_inr": None,
         "change_inr": None,
@@ -253,14 +362,23 @@ def _parse_yahoo_chart_payload(
     w52_low = _safe_round(meta.get("fiftyTwoWeekLow"))
 
     as_of_ist = _format_ist_timestamp(meta.get("regularMarketTime"))
+    try:
+        _YAHOO_LAST_TRADE["dt"] = (
+            datetime.fromtimestamp(float(meta.get("regularMarketTime")), tz=IST)
+            if meta.get("regularMarketTime")
+            else None
+        )
+    except Exception:
+        _YAHOO_LAST_TRADE["dt"] = None
     in_nse_hours = is_nse_session_open()
     market_state = str(meta.get("marketState") or ("REGULAR" if in_nse_hours else "CLOSED")).upper()
+    exchange = _split_symbol(symbol)[1]
 
     company = (
         known_company
         or str(meta.get("shortName") or "").strip()
         or str(meta.get("longName") or "").strip()
-        or symbol.replace(".NS", "").replace(".BO", "")
+        or _bare_display(symbol)
     )
 
     return {
@@ -277,10 +395,11 @@ def _parse_yahoo_chart_payload(
         "week52_low_inr": w52_low,
         "market_state": market_state,
         "as_of_ist": as_of_ist,
-        "source": SOURCE_YAHOO,
+        "source": SOURCE_YAHOO if exchange == "NSE" else "Yahoo Finance (BSE)",
+        "exchange": exchange,
         "live": True,
         "is_realtime": False,
-        "freshness_label": _yahoo_freshness_label(),
+        "freshness_label": _yahoo_freshness_label(exchange),
     }
 
 
@@ -340,6 +459,8 @@ def _broker_payload(
     as_of_ist: str | None,
     source: str,
     label: str,
+    exchange: str = "NSE",
+    is_realtime: bool = True,
 ) -> dict[str, Any]:
     if change_inr is None and prev_close is not None:
         change_inr = round(price - prev_close, 2)
@@ -361,8 +482,9 @@ def _broker_payload(
         "market_state": "REGULAR" if is_nse_session_open() else "CLOSED",
         "as_of_ist": as_of_ist,
         "source": source,
+        "exchange": exchange,
         "live": True,
-        "is_realtime": True,
+        "is_realtime": is_realtime,
         "freshness_label": label,
     }
 
@@ -420,6 +542,8 @@ async def _fetch_kite_quote(
         prev_close = _safe_round(ohlc.get("close"))
         if prev_close is not None and prev_close <= 0:
             prev_close = None
+        trade_dt = _parse_broker_datetime(row.get("timestamp") or row.get("last_trade_time"))
+        is_rt, label = broker_freshness(exchange, "Kite", trade_dt)
         return _broker_payload(
             symbol=symbol,
             filing_id=filing_id,
@@ -429,9 +553,11 @@ async def _fetch_kite_quote(
             change_inr=None,
             day_high=_safe_round(ohlc.get("high")),
             day_low=_safe_round(ohlc.get("low")),
-            as_of_ist=_parse_broker_timestamp(row.get("timestamp") or row.get("last_trade_time")),
-            source=SOURCE_KITE,
-            label=LABEL_KITE,
+            as_of_ist=_format_ist_datetime(trade_dt) if trade_dt else None,
+            source=SOURCE_KITE if exchange == "NSE" else "Zerodha Kite (BSE)",
+            label=label,
+            exchange=exchange,
+            is_realtime=is_rt,
         )
     except Exception as exc:  # network errors, timeouts
         _broker_cooldown("kite", BROKER_ERROR_COOLDOWN_SECONDS, type(exc).__name__)
@@ -468,34 +594,20 @@ def _upstox_master_fresh(now: float) -> bool:
     )
 
 
+async def ensure_instrument_master(client: httpx.AsyncClient | None = None) -> bool:
+    """Load/refresh the unified NSE + BSE instrument master (Upstox public BOD files)."""
+    try:
+        return await instruments.ensure_catalog(client)
+    except Exception as exc:  # defensive
+        logger.info("Market quote: instrument master unavailable (%s)", type(exc).__name__)
+        return instruments.catalog_loaded()
+
+
 async def _upstox_isin_for(client: httpx.AsyncClient, bare_symbol: str) -> str | None:
-    global _UPSTOX_ISIN_MAP_LOADED_AT, _UPSTOX_ISIN_MAP_FAILED_AT, _UPSTOX_ISIN_LOCK
-    if not _upstox_master_fresh(time.monotonic()):
-        recently_failed = (
-            _UPSTOX_ISIN_MAP_FAILED_AT is not None
-            and time.monotonic() - _UPSTOX_ISIN_MAP_FAILED_AT < UPSTOX_MASTER_RETRY_SECONDS
-        )
-        if not (recently_failed and _UPSTOX_ISIN_MAP):
-            if _UPSTOX_ISIN_LOCK is None:
-                _UPSTOX_ISIN_LOCK = asyncio.Lock()
-            async with _UPSTOX_ISIN_LOCK:
-                if not _upstox_master_fresh(time.monotonic()):
-                    try:
-                        resp = await client.get(UPSTOX_NSE_MASTER_URL, timeout=10.0)
-                        mapping = _parse_upstox_master(resp.content) if resp.status_code == 200 else {}
-                        if mapping:
-                            _UPSTOX_ISIN_MAP.clear()
-                            _UPSTOX_ISIN_MAP.update(mapping)
-                            _UPSTOX_ISIN_MAP_LOADED_AT = time.monotonic()
-                            _UPSTOX_ISIN_MAP_FAILED_AT = None
-                        else:
-                            _UPSTOX_ISIN_MAP_FAILED_AT = time.monotonic()
-                    except Exception as exc:
-                        _UPSTOX_ISIN_MAP_FAILED_AT = time.monotonic()
-                        logger.info(
-                            "Market quote: Upstox instrument master unavailable (%s)", type(exc).__name__
-                        )
-    return _UPSTOX_ISIN_MAP.get(bare_symbol.upper())
+    """Backward-compatible NSE symbol -> ISIN lookup via the unified master."""
+    await ensure_instrument_master(client)
+    inst = _resolve_instrument(bare_symbol)
+    return inst.get("isin") if inst else None
 
 
 async def _fetch_upstox_quote(
@@ -508,13 +620,18 @@ async def _fetch_upstox_quote(
     token = _upstox_token()
     if not token or not _broker_available("upstox"):
         return None
-    bare, exchange = _split_symbol(symbol)
-    if exchange != "NSE":
+    bare, _suffix_exchange = _split_symbol(symbol)
+    await ensure_instrument_master(client)
+    inst = _resolve_instrument(symbol)
+    exchange = _quote_exchange(symbol, inst)
+    if inst is not None:
+        instrument_key = inst.get("bse_instrument_key") if exchange == "BSE" else inst.get("nse_instrument_key")
+        if not instrument_key:
+            return None
+    elif exchange == "NSE":
         return None
-    isin = await _upstox_isin_for(client, bare)
-    if not isin:
+    else:
         return None
-    instrument_key = f"NSE_EQ|{isin}"
     headers = {
         "Accept": "application/json",
         "Authorization": f"Bearer {token}",
@@ -542,16 +659,26 @@ async def _fetch_upstox_quote(
         data = body.get("data") or {}
         if not isinstance(data, dict) or not data:
             return None
-        row = data.get(f"NSE_EQ:{bare}")
+        row = data.get(f"{exchange}_EQ:{bare}")
         if not isinstance(row, dict):
-            # Response keys are 'NSE_EQ:SYMBOL'; fall back to matching instrument_token / symbol.
+            # Response keys are 'NSE_EQ:SYMBOL' / 'BSE_EQ:SYMBOL'; fall back to instrument_token.
             for candidate in data.values():
-                if isinstance(candidate, dict) and (
-                    candidate.get("instrument_token") == instrument_key
-                    or str(candidate.get("symbol") or "").upper() == bare.upper()
-                ):
+                if isinstance(candidate, dict) and candidate.get("instrument_token") == instrument_key:
                     row = candidate
                     break
+        if not isinstance(row, dict):
+            wanted = {
+                str(bare).upper(),
+                str((inst or {}).get("nse_symbol") or "").upper(),
+                str((inst or {}).get("bse_symbol") or "").upper(),
+            } - {""}
+            for candidate in data.values():
+                if isinstance(candidate, dict) and str(candidate.get("symbol") or "").upper() in wanted:
+                    row = candidate
+                    break
+        if not isinstance(row, dict) and len(data) == 1:
+            only = next(iter(data.values()))
+            row = only if isinstance(only, dict) else None
         if not isinstance(row, dict):
             return None
         price = _safe_round(row.get("last_price"))
@@ -567,19 +694,30 @@ async def _fetch_upstox_quote(
         if prev_close is not None and prev_close <= 0:
             prev_close = None
             net_change = None
-        return _broker_payload(
+        trade_dt = _parse_broker_datetime(
+            row.get("last_trade_time") or row.get("timestamp")
+        )
+        is_rt, label = broker_freshness(exchange, "Upstox", trade_dt)
+        payload = _broker_payload(
             symbol=symbol,
             filing_id=filing_id,
-            known_company=known_company,
+            known_company=known_company or ((inst or {}).get("name") or None),
             price=price,
             prev_close=prev_close,
             change_inr=net_change,
             day_high=_safe_round(ohlc.get("high")),
             day_low=_safe_round(ohlc.get("low")),
-            as_of_ist=_parse_broker_timestamp(row.get("timestamp") or row.get("last_trade_time")),
-            source=SOURCE_UPSTOX,
-            label=LABEL_UPSTOX,
+            as_of_ist=_format_ist_datetime(trade_dt) if trade_dt else None,
+            source=SOURCE_UPSTOX if exchange == "NSE" else "Upstox (BSE)",
+            label=label,
+            exchange=exchange,
+            is_realtime=is_rt,
         )
+        if inst is not None:
+            payload["isin"] = inst.get("isin")
+            payload["bse_code"] = inst.get("bse_code")
+            payload["instrument_key"] = instrument_key
+        return payload
     except Exception as exc:
         _broker_cooldown("upstox", BROKER_ERROR_COOLDOWN_SECONDS, type(exc).__name__)
         return None
@@ -641,6 +779,33 @@ async def _fetch_with_client(
     return await _fetch_yahoo_quote(client, symbol=symbol, filing_id=filing_id, known_company=known_company)
 
 
+def _unknown_ticker_payload(symbol: str) -> dict[str, Any]:
+    bare = _bare_display(symbol)
+    payload = _unavailable_payload(
+        symbol,
+        None,
+        None,
+        note=f"Ticker not found in NSE/BSE master: {bare}. Try an NSE symbol (INFY), BSE scrip code (500209) or company name.",
+    )
+    payload["status"] = "unknown_ticker"
+    payload["freshness_label"] = "Ticker not found"
+    payload["market_state"] = "UNKNOWN"
+    return payload
+
+
+def _annotate_instrument(payload: dict[str, Any], inst: dict[str, Any] | None, requested: str) -> dict[str, Any]:
+    if inst is None:
+        return payload
+    payload.setdefault("isin", inst.get("isin"))
+    payload.setdefault("bse_code", inst.get("bse_code"))
+    payload["exchanges"] = list(inst.get("exchanges") or [])
+    if inst.get("alias_of"):
+        payload["alias_of"] = inst["alias_of"]
+        payload["alias_note"] = f"{inst['alias_of']} is now {inst.get('symbol')}"
+    payload["requested"] = requested
+    return payload
+
+
 async def fetch_nse_quote(
     symbol_or_filing_id: str,
     *,
@@ -654,6 +819,27 @@ async def fetch_nse_quote(
     younger than REFRESH_FLOOR_SECONDS (15s anti-abuse floor).
     """
     symbol, filing_id, known_company = resolve_market_symbol(symbol_or_filing_id)
+    requested_symbol = symbol
+    inst: dict[str, Any] | None = None
+    if filing_id is None:
+        if http_client is not None:
+            await ensure_instrument_master(http_client)
+        elif not instruments.catalog_loaded():
+            async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, follow_redirects=True) as c:
+                await ensure_instrument_master(c)
+        else:
+            await ensure_instrument_master(None)
+        if instruments.catalog_loaded():
+            inst = _resolve_instrument(symbol)
+            if inst is not None:
+                exchange = _quote_exchange(symbol, inst)
+                symbol = _canonical_quote_symbol(symbol, inst, exchange)
+                known_company = known_company or inst.get("name") or None
+            elif symbol.endswith(".BO"):
+                # Not in the master (or master unavailable): still try the BSE quote path.
+                pass
+    else:
+        inst = None
 
     now = time.monotonic()
     cached = _QUOTE_CACHE.get(symbol)
@@ -661,9 +847,9 @@ async def fetch_nse_quote(
         age = now - cached[0]
         if refresh:
             if age < REFRESH_FLOOR_SECONDS:
-                return dict(cached[1])
+                return _annotate_instrument(dict(cached[1]), inst, requested_symbol)
         elif age < _cache_ttl_for(cached[1]):
-            return dict(cached[1])
+            return _annotate_instrument(dict(cached[1]), inst, requested_symbol)
 
     kwargs: dict[str, Any] = dict(symbol=symbol, filing_id=filing_id, known_company=known_company)
     try:
@@ -678,8 +864,12 @@ async def fetch_nse_quote(
     if parsed is None:
         # Serve the last good cached quote (if any) rather than an error.
         if cached is not None and cached[1].get("live"):
-            return dict(cached[1])
-        return _unavailable_payload(symbol, filing_id, known_company)
+            return _annotate_instrument(dict(cached[1]), inst, requested_symbol)
+        if filing_id is None and inst is None and instruments.catalog_loaded():
+            return _unknown_ticker_payload(requested_symbol)
+        return _annotate_instrument(
+            _unavailable_payload(symbol, filing_id, known_company), inst, requested_symbol
+        )
 
     _QUOTE_CACHE[symbol] = (time.monotonic(), parsed)
-    return dict(parsed)
+    return _annotate_instrument(dict(parsed), inst, requested_symbol)

@@ -244,7 +244,7 @@
       </div>
       <button type="button" id="marketRefreshBtn" class="market-refresh-btn" title="Refresh live NSE price" aria-label="Refresh live NSE price">↻ Refresh</button>
       <form id="marketTickerForm" class="market-ticker-form" autocomplete="off">
-        <input type="text" id="marketTickerInput" class="market-ticker-input" placeholder="Check NSE ticker (e.g. TCS)" maxlength="24" aria-label="Check any NSE ticker" />
+        <input type="text" id="marketTickerInput" class="market-ticker-input" placeholder="Company, NSE/BSE symbol or code" maxlength="60" aria-label="Check any NSE or BSE stock" />
         <button type="submit" class="market-ticker-btn">Quote</button>
       </form>
     </section>
@@ -373,7 +373,7 @@
                   type="text"
                   id="liveConcallSymbolInput"
                   class="live-concall-input"
-                  placeholder="Enter NSE/BSE symbol (e.g. TCS, INFY, ZOMATO, BAJFINANCE)"
+                  placeholder="Company or NSE/BSE symbol (e.g. Infosys, TCS, ETERNAL, 500180)"
                   maxlength="24"
                   autocomplete="off"
                   spellcheck="false"
@@ -384,7 +384,7 @@
               <div class="live-concall-chips" aria-label="Quick live concall symbols">
                 <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="TCS">TCS</button>
                 <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="INFY">INFY</button>
-                <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="ZOMATO">ZOMATO</button>
+                <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="ETERNAL">ETERNAL</button>
                 <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="HDFCBANK">HDFCBANK</button>
                 <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="RELIANCE">RELIANCE</button>
               </div>

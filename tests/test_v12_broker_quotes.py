@@ -37,6 +37,10 @@ def _clean_env(monkeypatch):
     for name in BROKER_ENV:
         monkeypatch.delenv(name, raising=False)
     market.clear_market_cache()
+    # v11.5: broker quotes are "Live" only during market hours with a trade from today.
+    # Pin the clock to Monday 28 Dec 2026 12:00 IST so the mocked 28 Dec broker
+    # timestamps are evaluated as an open session regardless of when tests run.
+    monkeypatch.setattr(market, "_now_ist", lambda: datetime(2026, 12, 28, 12, 0, tzinfo=market.IST))
     yield
     market.clear_market_cache()
 
@@ -206,8 +210,9 @@ def test_kite_zerodha_env_aliases_and_bse_key(monkeypatch):
         kite=_resp(200, {"status": "success", "data": {"BSE:TCS": {"last_price": 3900.25, "ohlc": {"close": 3880.0}}}})
     )
     q = _run(market.fetch_nse_quote("TCS.BO", http_client=router))
-    assert q["source"] == "Zerodha Kite (NSE)"
-    assert router.calls[0][1]["params"] == {"i": "BSE:TCS"}
+    assert q["source"] == "Zerodha Kite (BSE)"  # v11.5: .BO quotes are labelled BSE, not NSE
+    kite_calls = [kw for u, kw in router.calls if u.startswith(market.KITE_QUOTE_URL)]
+    assert kite_calls[0]["params"] == {"i": "BSE:TCS"}
 
 
 def test_upstox_live_quote_success_with_isin_mapping(monkeypatch):
@@ -328,7 +333,7 @@ def test_yahoo_freshness_labels_market_hours_vs_closed(monkeypatch):
     market.clear_market_cache()
     monkeypatch.setattr(market, "_now_ist", lambda: sunday_noon)
     q = _run(market.fetch_nse_quote("HDFCBANK", http_client=Router(yahoo=_yahoo())))
-    assert q["freshness_label"] == "NSE (Last close)"
+    assert q["freshness_label"].startswith("NSE (Last close")  # v11.5: includes last trade date when known
 
 
 def test_realtime_cache_15s_and_refresh_floor(monkeypatch):

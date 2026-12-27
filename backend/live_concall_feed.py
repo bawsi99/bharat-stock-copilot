@@ -127,6 +127,16 @@ def clear_live_concall_cache() -> None:
     _LIVE_CONCALL_CACHE.clear()
 
 
+def _master_lookup(query: str) -> dict | None:
+    """Unified NSE+BSE master lookup (never raises; None when master unavailable)."""
+    try:
+        from backend import instruments
+
+        return instruments.lookup_instrument(query)
+    except Exception:
+        return None
+
+
 def normalize_concall_symbol(raw_symbol: str) -> tuple[str, str]:
     """Validate and normalize an NSE/BSE ticker symbol.
 
@@ -140,6 +150,10 @@ def normalize_concall_symbol(raw_symbol: str) -> tuple[str, str]:
         )
     base = re.sub(r"\.(NS|BO)$", "", cleaned)
     resolved = SYMBOL_ALIASES.get(base, base)
+    if resolved == "TATAMOTORS":
+        resolved = "TMPV"  # Tata Motors demerger: PV company kept BSE scrip 500570
+    elif resolved == "LTIM":
+        resolved = "LTM"  # LTIMindtree renamed to LTM
     return base, resolved
 
 
@@ -215,7 +229,14 @@ def _parse_bse_search_html(html_text: str, target_symbol: str) -> tuple[str, str
 
 
 def _resolve_bse_scrip(resolved_symbol: str) -> tuple[str, str] | None:
-    """Resolve an NSE/BSE symbol to (bse_scrip_code, company_name)."""
+    """Resolve an NSE/BSE symbol to (bse_scrip_code, company_name).
+
+    Uses the unified NSE+BSE instrument master first (ISIN / BSE code / alias / name),
+    then the curated scrip table, then BSE's public search.
+    """
+    inst = _master_lookup(resolved_symbol)
+    if inst and inst.get("bse_code"):
+        return str(inst["bse_code"]), str(inst.get("name") or resolved_symbol)
     if resolved_symbol in KNOWN_BSE_SCRIP_CODES:
         return KNOWN_BSE_SCRIP_CODES[resolved_symbol]
     if resolved_symbol.isdigit() and len(resolved_symbol) == 6:

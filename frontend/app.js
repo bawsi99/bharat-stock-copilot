@@ -3736,6 +3736,102 @@
       });
     }
 
+    // Bhav v11.5: instant NSE + BSE typeahead (/api/instruments/search) on ticker inputs.
+    function attachInstrumentTypeahead(input, onPick) {
+      if (!input || input.dataset.typeaheadBound) return;
+      input.dataset.typeaheadBound = "1";
+      input.setAttribute("autocomplete", "off");
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-autocomplete", "list");
+      const wrap = document.createElement("div");
+      wrap.className = "instrument-typeahead-wrap";
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      const list = document.createElement("div");
+      list.className = "instrument-typeahead";
+      list.setAttribute("role", "listbox");
+      list.hidden = true;
+      wrap.appendChild(list);
+      let items = [];
+      let active = -1;
+      let timer = null;
+      let seq = 0;
+
+      function close() {
+        list.hidden = true;
+        list.innerHTML = "";
+        items = [];
+        active = -1;
+      }
+      function exchangesText(r) {
+        const ex = r.exchanges || [];
+        if (ex.length > 1) return "NSE / BSE";
+        return ex.length ? ex[0] + " only" : "";
+      }
+      function render() {
+        if (!items.length) { close(); return; }
+        list.innerHTML = items.map((r, i) => {
+          const sym = r.symbol || r.nse_symbol || r.bse_symbol || r.bse_code || "";
+          const alias = r.matched_alias ? '<span class="instrument-typeahead-alias">' + escapeHtml(r.matched_alias) + " →</span> " : "";
+          const code = r.bse_code ? '<span class="instrument-typeahead-code">BSE ' + escapeHtml(r.bse_code) + "</span>" : "";
+          return '<button type="button" class="instrument-typeahead-item' + (i === active ? " is-active" : "") + '" role="option" data-idx="' + i + '">' +
+            '<span class="instrument-typeahead-sym">' + alias + escapeHtml(sym) + "</span>" +
+            '<span class="instrument-typeahead-name">' + escapeHtml(r.name || "") + "</span>" +
+            '<span class="instrument-typeahead-ex">' + escapeHtml(exchangesText(r)) + code + "</span>" +
+            "</button>";
+        }).join("");
+        list.hidden = false;
+      }
+      function pick(i) {
+        const r = items[i];
+        if (!r) return;
+        const sym = r.symbol || r.nse_symbol || r.bse_symbol || r.bse_code || "";
+        input.value = sym;
+        close();
+        if (onPick) onPick(sym, r);
+      }
+      async function query() {
+        const q = (input.value || "").trim();
+        if (q.length < 2) { close(); return; }
+        const my = ++seq;
+        try {
+          const res = await fetch("/api/instruments/search?limit=8&q=" + encodeURIComponent(q));
+          if (!res.ok) return;
+          const data = await res.json();
+          if (my !== seq) return;
+          items = Array.isArray(data.results) ? data.results : [];
+          active = -1;
+          render();
+        } catch { /* typeahead is best-effort */ }
+      }
+      input.addEventListener("input", () => {
+        clearTimeout(timer);
+        timer = setTimeout(query, 120);
+      });
+      input.addEventListener("keydown", (e) => {
+        if (list.hidden || !items.length) return;
+        if (e.key === "ArrowDown") { e.preventDefault(); active = (active + 1) % items.length; render(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); active = (active - 1 + items.length) % items.length; render(); }
+        else if (e.key === "Enter" && active >= 0) { e.preventDefault(); pick(active); }
+        else if (e.key === "Escape") { close(); }
+      });
+      list.addEventListener("mousedown", (e) => {
+        const btn = e.target.closest(".instrument-typeahead-item");
+        if (!btn) return;
+        e.preventDefault();
+        pick(Number(btn.dataset.idx));
+      });
+      input.addEventListener("blur", () => setTimeout(close, 150));
+      const form = input.closest("form");
+      if (form) form.addEventListener("submit", () => close());
+    }
+
+    attachInstrumentTypeahead($("marketTickerInput"), (sym) => {
+      const form = $("marketTickerForm");
+      if (form) form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event("submit", { cancelable: true }));
+    });
+    attachInstrumentTypeahead($("liveConcallSymbolInput"), null);
+
     document.querySelectorAll(".live-concall-chip").forEach((chip) => {
       chip.addEventListener("click", () => {
         const sym = chip.dataset.liveSymbol || "";
