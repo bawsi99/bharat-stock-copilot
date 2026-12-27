@@ -11,3 +11,5 @@ data/demo_cache_runtime.json
 *.wav
 *.mp3
 *.mp4
+tests/
+data/live_filings_cache/

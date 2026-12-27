@@ -164,6 +164,7 @@ def _http_get(
     headers: dict[str, str] | None = None,
     impersonate: str | None = "chrome",
     timeout: float = 18.0,
+    stream: bool = False,
 ) -> Any:
     """Wrapper around curl_cffi.requests.get (easy to mock in unit tests)."""
     kwargs: dict[str, Any] = {
@@ -171,6 +172,8 @@ def _http_get(
         "headers": headers,
         "timeout": timeout,
     }
+    if stream:
+        kwargs["stream"] = True
     if impersonate:
         kwargs["impersonate"] = impersonate
     return cffi_requests.get(url, **kwargs)
@@ -289,16 +292,92 @@ def _is_financial_results_announcement(row: dict[str, Any]) -> bool:
     return False
 
 
+def _http_get_pdf(url: str, *, headers: dict[str, str] | None = None, timeout: float = 22.0) -> Any:
+    """GET a PDF in streaming mode (body not buffered up front) via the mockable _http_get."""
+    try:
+        return _http_get(url, headers=headers, impersonate="chrome", timeout=timeout, stream=True)
+    except TypeError:
+        # Test doubles / older wrappers that don't accept `stream`.
+        return _http_get(url, headers=headers, impersonate="chrome", timeout=timeout)
+
+
+def _close_quietly(resp: Any) -> None:
+    close = getattr(resp, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            pass
+
+
+def _declared_content_length(resp: Any) -> int | None:
+    headers = getattr(resp, "headers", None)
+    if headers is None:
+        return None
+    try:
+        raw = headers.get("Content-Length")
+        if raw is None:
+            raw = headers.get("content-length")
+    except Exception:
+        return None
+    try:
+        return int(str(raw).strip()) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _read_pdf_body_capped(resp: Any, max_bytes: int | None = None) -> bytes | None:
+    """Read a PDF response body without ever buffering more than `max_bytes`.
+
+    Rejects up front when the Content-Length header exceeds the cap, and for streamed
+    responses aborts (closing the connection) as soon as the received chunks exceed it.
+    Returns None when oversized, unreadable, or not a PDF.
+    """
+    if max_bytes is None:
+        max_bytes = MAX_PDF_BYTES
+    declared = _declared_content_length(resp)
+    if declared is not None and declared > max_bytes:
+        _close_quietly(resp)
+        return None
+
+    body: bytes | None
+    if getattr(resp, "_stream", None) is not None and callable(getattr(resp, "iter_content", None)):
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            for chunk in resp.iter_content():
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    _close_quietly(resp)
+                    return None
+                chunks.append(chunk)
+        except Exception:
+            _close_quietly(resp)
+            return None
+        body = b"".join(chunks)
+    else:
+        body = getattr(resp, "content", b"") or b""
+        _close_quietly(resp)
+    if not body or len(body) > max_bytes or body[:4] != b"%PDF":
+        return None
+    return body
+
+
 def _download_bse_pdf(attachment_name: str) -> tuple[bytes, str] | None:
     """Download a BSE corpfiling PDF from AttachLive, falling back to AttachHis on 404."""
     clean_att = attachment_name.strip().lstrip("/")
     for base in (BSE_ATTACH_LIVE, BSE_ATTACH_HIS):
         url = f"{base}{clean_att}"
         try:
-            resp = _http_get(url, headers=BSE_HEADERS, impersonate="chrome", timeout=22.0)
-            if resp.status_code == 200 and resp.content and resp.content[:4] == b"%PDF":
-                if len(resp.content) <= MAX_PDF_BYTES:
-                    return resp.content, url
+            resp = _http_get_pdf(url, headers=BSE_HEADERS, timeout=22.0)
+            if resp.status_code == 200:
+                body = _read_pdf_body_capped(resp)
+                if body is not None:
+                    return body, url
+            else:
+                _close_quietly(resp)
         except Exception:
             continue
     return None
@@ -320,15 +399,17 @@ def _download_direct_pdf(url: str) -> tuple[bytes, str] | None:
         if pname:
             return _download_bse_pdf(pname)
     try:
-        resp = _http_get(
+        resp = _http_get_pdf(
             url,
             headers=BSE_HEADERS if "bseindia.com" in parsed.netloc.lower() else SCREENER_HEADERS,
-            impersonate="chrome",
             timeout=22.0,
         )
-        if resp.status_code == 200 and resp.content and resp.content[:4] == b"%PDF":
-            if len(resp.content) <= MAX_PDF_BYTES:
-                return resp.content, url
+        if resp.status_code == 200:
+            body = _read_pdf_body_capped(resp)
+            if body is not None:
+                return body, url
+        else:
+            _close_quietly(resp)
     except Exception:
         return None
     return None

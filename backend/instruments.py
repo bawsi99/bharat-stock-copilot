@@ -396,12 +396,23 @@ def _apply_download(nse_content: bytes | None, bse_content: bytes | None) -> boo
     return True
 
 
+# Short backoff after a failed download when there is NO cached catalog at all, so a
+# down/unreachable Upstox CDN is not re-hit (up to ~40s of timeouts) on every request.
+EMPTY_CATALOG_FAILURE_BACKOFF_SECONDS = 60.0
+
+
+def _recently_failed_empty() -> bool:
+    failed = _STATE["failed_at"]
+    return failed is not None and time.monotonic() - failed < EMPTY_CATALOG_FAILURE_BACKOFF_SECONDS
+
+
 def _needs_refresh() -> bool:
     if _fresh():
         return False
-    if _recently_failed() and _STATE["records"]:
-        return False
-    return True
+    if _STATE["records"]:
+        return not _recently_failed()
+    # No catalog at all: retry, but only after the short empty-catalog failure backoff.
+    return not _recently_failed_empty()
 
 
 def ensure_catalog_sync() -> bool:

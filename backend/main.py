@@ -60,7 +60,7 @@ from backend.concall import (
     validate_concall_audio,
 )
 from backend.market import FILING_TO_SYMBOL, SYMBOL_TO_FILING, fetch_nse_quote, resolve_market_symbol
-from backend import instruments
+from backend import instruments, live_concall_feed
 from backend.live_concall_feed import (
     _resolve_live_filing_identity,
     fetch_latest_bse_filing_pdf_async,
@@ -950,6 +950,26 @@ def _curated_filing_for_symbol(resolved_symbol: str | None) -> str | None:
     return entry[0] if entry else None
 
 
+def _cap_live_pdf_pages(pdf_bytes: bytes, max_pages: int = MAX_UPLOAD_PDF_PAGES) -> tuple[bytes, int, int]:
+    """Trim a live BSE PDF to its first `max_pages` pages (same cap as user uploads).
+
+    Returns (pdf_bytes_to_index, total_pages, indexed_pages). Short PDFs are returned unchanged.
+    Keeps a giant (e.g. 300-page annual report) from exhausting a 1 GB micro container.
+    """
+    import pymupdf
+
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        total = int(doc.page_count)
+        if total <= max_pages:
+            return pdf_bytes, total, total
+        doc.select(list(range(max_pages)))
+        trimmed = doc.tobytes(garbage=1, deflate=True)
+    finally:
+        doc.close()
+    return trimmed, total, max_pages
+
+
 @app.post("/api/filings/index-live/{symbol:path}")
 async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str, Any]:
     """Resolve any NSE/BSE company and index its latest substantive BSE filing PDF on demand.
@@ -960,8 +980,13 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
     raw = (symbol or "").strip()
     if not raw:
         raise HTTPException(status_code=400, detail="Symbol is required.")
+    # Load the NSE+BSE master asynchronously first, then resolve the identity off the event
+    # loop, so lookup_instrument() never runs the blocking ensure_catalog_sync() download
+    # (up to ~40s) on the loop and stall /health and every other request.
+    if not instruments.catalog_loaded():
+        await instruments.ensure_catalog()
     try:
-        ident = _resolve_live_filing_identity(raw)
+        ident = await asyncio.to_thread(_resolve_live_filing_identity, raw)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1024,6 +1049,36 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
         }
 
     pdf_bytes = bse_res["pdf_bytes"]
+    if len(pdf_bytes) > live_concall_feed.MAX_PDF_BYTES:
+        pdf_bytes = b""  # defence in depth: never index an oversized download
+    total_pages = 0
+    indexed_pages = 0
+    try:
+        if pdf_bytes:
+            pdf_bytes, total_pages, indexed_pages = await asyncio.to_thread(
+                _cap_live_pdf_pages, pdf_bytes, MAX_UPLOAD_PDF_PAGES
+            )
+    except Exception:
+        pdf_bytes = b""
+    if not pdf_bytes:
+        return {
+            "status": "no_filing_found",
+            "indexed": False,
+            "is_curated": False,
+            "cached": False,
+            "filing_id": None,
+            "symbol": bse_res.get("input_symbol") or ident["input_symbol"],
+            "resolved_symbol": bse_res.get("resolved_symbol") or resolved_sym,
+            "nse_symbol": bse_res.get("nse_symbol"),
+            "bse_code": bse_res.get("bse_code"),
+            "exchange": bse_res.get("exchange") or ident.get("exchange"),
+            "alias_from": bse_res.get("alias_from"),
+            "company": bse_res.get("company") or ident["company"],
+            "message": (
+                f"Downloaded BSE PDF for {bse_res.get('company') or ident['company']} could not be parsed "
+                "— you can still upload a PDF below or check live BSE announcements."
+            ),
+        }
     LIVE_FILINGS_DIR.mkdir(parents=True, exist_ok=True)
     await asyncio.to_thread(pdf_dest.write_bytes, pdf_bytes)
 
@@ -1085,7 +1140,15 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
         "num_pages": parsed.num_pages,
         "num_chunks": len(parsed.chunks),
         "parser": parsed.parser,
+        "total_pages": total_pages or parsed.num_pages,
+        "indexed_pages": parsed.num_pages,
+        "pages_capped": bool(total_pages and total_pages > parsed.num_pages),
     }
+    if meta["pages_capped"]:
+        meta["page_cap_note"] = (
+            f"Indexed the first {parsed.num_pages} of {total_pages} pages "
+            f"(live filings are capped at {MAX_UPLOAD_PDF_PAGES} pages)."
+        )
     _LIVE_FILINGS_META[live_filing_id] = meta
     _LIVE_FILINGS_META.move_to_end(live_filing_id)
     _evict_live_filings_lru()
