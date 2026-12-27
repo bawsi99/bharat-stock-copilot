@@ -5632,3 +5632,209 @@ body.view-workspace {
     display: flex;
   }
 }
+
+/* ==========================================================================
+   Bhav v11.11 — ONE unified stock search bar in the top header
+   (replaces the 5-stock filing dropdown + the duplicate price-strip search)
+   ========================================================================== */
+#filingSelect.unified-hidden-select,
+#filingSelect[hidden] {
+  display: none !important;
+}
+
+.ws-header .unified-stock-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: 0 1 460px;
+  width: 460px;
+  max-width: 100%;
+  min-width: 0;
+}
+.ws-header .unified-stock-search .instrument-typeahead-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ws-header .unified-stock-search .market-ticker-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px 0 34px;
+  font-size: 12.5px;
+  border-radius: var(--r-input, 13px);
+  background-color: var(--bg-obsidian);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a8a29e' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 12px center;
+  text-overflow: ellipsis;
+}
+.ws-header .unified-stock-search .market-ticker-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-pill, 9999px);
+  flex-shrink: 0;
+}
+/* Header search sits toward the right on desktop: open the menu from its left edge, wide enough for names. */
+.ws-header .unified-stock-search .instrument-typeahead {
+  left: 0;
+  right: auto;
+  z-index: 70;
+  min-width: max(100%, 420px);
+  max-width: min(520px, calc(100vw - 24px));
+  max-height: min(420px, calc(100vh - 90px));
+  border-radius: 12px;
+  padding: 6px;
+}
+
+.instant-filing-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.instant-filing-heading {
+  padding: 6px 9px 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold-bright, #d8b36a);
+}
+.instant-filing-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-alabaster, #eee);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.instant-filing-item:hover,
+.instant-filing-item.is-active {
+  background: rgba(255, 255, 255, 0.06);
+}
+.instant-filing-item.is-current {
+  background: rgba(216, 179, 106, 0.08);
+}
+.instant-filing-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.instant-filing-sym {
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+.instant-filing-tag {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-hairline, #333);
+  color: var(--text-stone, #a8a29e);
+  white-space: nowrap;
+}
+.instant-filing-item.is-current .instant-filing-tag {
+  border-color: var(--gold-border, rgba(216, 179, 106, 0.35));
+  color: var(--gold-bright, #d8b36a);
+}
+.instant-filing-hint {
+  margin-top: 4px;
+  padding: 8px 9px 6px;
+  border-top: 1px solid var(--border-hairline, #333);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-stone, #a8a29e);
+}
+
+/* Clean price strip: quote + refresh only */
+.market-strip {
+  justify-content: flex-start;
+}
+.market-strip .market-strip-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.market-strip .market-refresh-btn {
+  margin-left: auto;
+}
+
+/* Tablet / small desktop (901–1240px): let the search shrink before anything clips */
+@media (min-width: 901px) and (max-width: 1240px) {
+  .ws-header .unified-stock-search {
+    flex: 0 1 380px;
+    width: 380px;
+  }
+}
+
+/* Phones & small tablets (<= 900px): search takes the old filing-dropdown slot */
+@media (max-width: 900px) {
+  .ws-controls {
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  }
+  .ws-header .unified-stock-search {
+    width: 100%;
+    margin-left: 0;
+    flex: 1 1 auto;
+  }
+  .ws-header .unified-stock-search .market-ticker-input {
+    height: 40px;
+    font-size: 16px; /* prevents iOS zoom on focus */
+    padding-left: 32px;
+    background-position: 11px center;
+  }
+  .ws-header .unified-stock-search .market-ticker-btn {
+    height: 40px;
+    padding: 0 12px;
+  }
+  .ws-header .unified-stock-search .instrument-typeahead {
+    left: 0;
+    right: auto;
+    min-width: 0;
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+  }
+}
+@media (max-width: 420px) {
+  .ws-header .unified-stock-search .market-ticker-btn {
+    padding: 0 10px;
+    font-size: 11px;
+  }
+}
+
+/* v11.11: tablet/iPad landscape (e.g. 1024x768) — keep status + Upload PDF on one line */
+@media (min-width: 901px) and (max-width: 1120px) {
+  .ws-header .ws-status,
+  .ws-header .ws-status + .ws-divider {
+    display: none;
+  }
+  #openUploadBtn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .ws-header .unified-stock-search {
+    flex: 0 1 400px;
+    width: 400px;
+  }
+}
+
+/* v11.11: keep Refresh on the same row as the quote (long company meta wraps inside the quote instead) */
+@media (min-width: 901px) {
+  .market-strip {
+    flex-wrap: nowrap;
+  }
+  .market-strip .market-refresh-btn {
+    flex-shrink: 0;
+  }
+}

@@ -200,7 +200,11 @@
       </div>
 
       <div class="ws-controls">
-        <select id="filingSelect" class="ws-select" aria-label="Select Filing"></select>
+        <select id="filingSelect" class="ws-select unified-hidden-select" aria-label="Select Filing" aria-hidden="true" tabindex="-1" hidden></select>
+        <form id="marketTickerForm" class="market-ticker-form unified-stock-search" role="search" autocomplete="off">
+          <input type="text" id="marketTickerInput" class="market-ticker-input" placeholder="Search any of 5,738 NSE / BSE stocks (e.g. INFY, Zomato, 500180)" maxlength="60" aria-label="Search any of 5,738 NSE or BSE stocks" aria-controls="unifiedStockMenu" />
+          <button type="submit" class="market-ticker-btn">Search</button>
+        </form>
         <select id="langSelect" class="ws-select" aria-label="Select Language">
           <option value="en-IN">English (en-IN)</option>
           <option value="hi-IN">Hindi / Hinglish (hi-IN)</option>
@@ -239,10 +243,6 @@
         <span class="market-strip-loading">Loading latest NSE quote…</span>
       </div>
       <button type="button" id="marketRefreshBtn" class="market-refresh-btn" title="Refresh live NSE price" aria-label="Refresh live NSE price">↻ Refresh</button>
-      <form id="marketTickerForm" class="market-ticker-form" autocomplete="off">
-        <input type="text" id="marketTickerInput" class="market-ticker-input" placeholder="Search any of 5,738 NSE / BSE stocks (e.g. INFY, Zomato, 500180)" maxlength="60" aria-label="Search any of 5,738 NSE or BSE stocks" />
-        <button type="submit" class="market-ticker-btn">Search</button>
-      </form>
     </section>
 
     <!-- Bhav v11.2: Live BSE corporate announcements feed (collapsed by default). -->

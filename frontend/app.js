@@ -530,6 +530,44 @@
     wipro_q2_fy27: "WIPRO",
   };
 
+  // v11.11: display order for the "Instant Nifty 50 Filings" section of the unified header search.
+  const INSTANT_FILING_ORDER = [
+    "bharti_airtel_q2_fy27",
+    "hdfc_bank_q2_fy27",
+    "icici_bank_q2_fy27",
+    "reliance_q2_fy27",
+    "wipro_q2_fy27",
+  ];
+
+  function _symbolForFilingId(filingId) {
+    if (!filingId) return "";
+    if (FILING_TO_CONCALL_SYMBOL[filingId]) return FILING_TO_CONCALL_SYMBOL[filingId];
+    const f = (state.filings || []).find((x) => x.filing_id === filingId);
+    if (!f) return "";
+    if (f.ticker) return String(f.ticker).replace(/^(NSE|BSE):\s*/i, "").trim();
+    return String(f.company || f.title || "").trim();
+  }
+
+  // The ticker the unified header search should display for the company currently open.
+  function _activeTickerSymbol() {
+    const live = state.activeLiveStock;
+    if (live) {
+      const sym = live.resolvedSymbol || live.nseSymbol || live.symbol || live.rawSymbol || "";
+      return String(sym).toUpperCase().replace(/\.(NS|BO)$/, "");
+    }
+    return _symbolForFilingId(state.activeFilingId);
+  }
+
+  // v11.11: keep the single header search bar showing the active company ticker.
+  function _syncUnifiedSearchToActive(force) {
+    const inp = $("marketTickerInput");
+    if (!inp) return;
+    if (!force && document.activeElement === inp && inp.dataset.userTyping === "1") return;
+    const sym = _activeTickerSymbol();
+    if (sym) inp.value = sym;
+    inp.dataset.userTyping = "";
+  }
+
   let liveStockSeq = 0;
 
   function _matchCuratedFiling(rawSymbol) {
@@ -879,8 +917,7 @@
     state.activeFilingId = filingId;
     const sel = $("filingSelect");
     if (sel) sel.value = filingId;
-    const tickerInp = $("marketTickerInput");
-    if (tickerInp) tickerInp.value = "";
+    _syncUnifiedSearchToActive(true);
     const concallSym = FILING_TO_CONCALL_SYMBOL[filingId];
     if (concallSym) _syncConcallSymbolInput(concallSym);
     if (changed) {
@@ -925,6 +962,7 @@
     };
 
     _setDynamicFilingOption("__live__", upper + " (Indexing live BSE PDF…)", upper + " (Live)");
+    _syncTickerInputToSymbol(upper);
     renderKpiLedger();
     resetFilingPanels("__live__");
     renderSamplePrompts();
@@ -970,6 +1008,7 @@
         selectActiveFiling(data.filing_id);
         return;
       }
+      if (data.resolved_symbol) _syncTickerInputToSymbol(data.resolved_symbol);
 
       const comp = data.company || (state.activeLiveStock && state.activeLiveStock.company) || upper;
       const resSym = data.resolved_symbol || upper;
@@ -1056,6 +1095,7 @@
       );
     }
     await quotePromise;
+    if (seq === liveStockSeq) _syncUnifiedSearchToActive(true);
   }
 
   async function refreshFilings(preferredId) {
@@ -2818,6 +2858,7 @@
       state.activeFilingId = filingIdOverride;
       const sel = $("filingSelect");
       if (sel) sel.value = filingIdOverride;
+      _syncUnifiedSearchToActive(true);
       renderKpiLedger();
       renderSamplePrompts();
     }
@@ -2941,6 +2982,7 @@
       run: async () => {
         state.activeFilingId = "hdfc_bank_q2_fy27";
         if ($("filingSelect")) $("filingSelect").value = "hdfc_bank_q2_fy27";
+        _syncUnifiedSearchToActive(true);
         if ($("langSelect")) $("langSelect").value = "en-IN";
         renderKpiLedger();
         switchTab("ask");
@@ -3406,7 +3448,12 @@
     document.querySelectorAll(".ws-tab").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
-    $("filingSelect").addEventListener("change", (e) => selectActiveFiling(e.target.value));
+    $("filingSelect").addEventListener("change", (e) => {
+      const v = e.target.value;
+      if (v === "__live__") return;
+      if (state.activeLiveStock && state.activeLiveStock.filingId === v) return;
+      selectActiveFiling(v);
+    });
 
     document.querySelectorAll(".seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4332,7 +4379,9 @@
     box.className = "ticker-notice";
     box.setAttribute("role", "status");
     box.innerHTML = html;
-    form.insertAdjacentElement("afterend", box);
+    const strip = $("marketStrip");
+    if (strip) strip.insertAdjacentElement("afterend", box);
+    else form.insertAdjacentElement("afterend", box);
     return box;
   }
 
@@ -4405,7 +4454,7 @@
         const sym = chip.dataset.sym;
         clearTickerNotice();
         const inp = $("marketTickerInput");
-        if (inp) inp.value = sym;
+        if (inp) { inp.value = sym; inp.dataset.userTyping = ""; }
         selectLiveStock(sym);
       });
     });
@@ -4481,6 +4530,7 @@
         e.preventDefault();
         const inp = $("marketTickerInput");
         const val = (inp && inp.value || "").trim();
+        if (inp) inp.dataset.userTyping = "";
         if (!val) return;
         if (await handleTickerSubmitGuards(val)) return;
         selectLiveStock(val);
@@ -4551,6 +4601,8 @@
       list.className = "instrument-typeahead";
       list.setAttribute("role", "listbox");
       list.hidden = true;
+      const isUnified = input.id === "marketTickerInput";
+      if (isUnified) list.id = "unifiedStockMenu";
       wrap.appendChild(list);
       let items = [];
       let active = -1;
@@ -4560,8 +4612,61 @@
       function close() {
         list.hidden = true;
         list.innerHTML = "";
+        list.dataset.mode = "";
         items = [];
         active = -1;
+        input.setAttribute("aria-expanded", "false");
+      }
+      // v11.11: unified header search — on focus/click show the 5 instant Nifty 50 filings.
+      function showInstantMenu() {
+        if (!isUnified) return;
+        seq++; // drop any in-flight live search response
+        const curated = INSTANT_FILING_ORDER
+          .map((fid) => (state.filings || []).find((f) => f.filing_id === fid))
+          .filter(Boolean);
+        const activeFid = state.activeLiveStock ? state.activeLiveStock.filingId : state.activeFilingId;
+        const rows = curated.map((f) => {
+          const sym = FILING_TO_CONCALL_SYMBOL[f.filing_id] || _symbolForFilingId(f.filing_id);
+          const current = f.filing_id === activeFid;
+          return '<button type="button" class="instant-filing-item' + (current ? " is-current" : "") + '" role="option" aria-selected="' + (current ? "true" : "false") + '" data-fid="' +
+            escapeHtml(f.filing_id) + '" data-sym="' + escapeHtml(sym) + '">' +
+            '<span class="instant-filing-name">' + escapeHtml(f.company || f.title) + "</span>" +
+            '<span class="instant-filing-sym">' + escapeHtml(sym) + "</span>" +
+            '<span class="instant-filing-tag">' + (current ? "Current" : "Instant") + "</span>" +
+            "</button>";
+        }).join("");
+        list.innerHTML =
+          '<div class="instant-filing-menu">' +
+          '<div class="instant-filing-heading">Instant Nifty 50 Filings (Q2 FY27)</div>' +
+          rows +
+          '<div class="instant-filing-hint">Or type any of 5,738 NSE / BSE stocks, company names, or BSE codes (e.g. Zomato, INFY, 500180)</div>' +
+          "</div>";
+        items = [];
+        active = -1;
+        list.dataset.mode = "instant";
+        list.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+      }
+      function unifiedShowsCurrentOrEmpty() {
+        const q = (input.value || "").trim().toUpperCase().replace(/\.(NS|BO)$/, "");
+        if (!q) return true;
+        const cur = _activeTickerSymbol().toUpperCase();
+        return Boolean(cur) && q === cur;
+      }
+      function openUnifiedDefault() {
+        if (!isUnified) return;
+        if (unifiedShowsCurrentOrEmpty()) showInstantMenu();
+        else if ((input.value || "").trim().length >= 1) query();
+      }
+      function pickInstant(btn) {
+        const fid = btn.dataset.fid;
+        if (!fid) return;
+        input.dataset.userTyping = "";
+        input.value = btn.dataset.sym || "";
+        close();
+        if (!(state.activeFilingId === fid && !state.activeLiveStock)) selectActiveFiling(fid);
+        _syncUnifiedSearchToActive(true);
+        input.blur();
       }
       function exchangesText(r) {
         const ex = r.exchanges || [];
@@ -4581,18 +4686,26 @@
             "</button>";
         }).join("");
         list.hidden = false;
+        list.dataset.mode = "results";
+        input.setAttribute("aria-expanded", "true");
       }
       function pick(i) {
         const r = items[i];
         if (!r) return;
         const sym = r.symbol || r.nse_symbol || r.bse_symbol || r.bse_code || "";
         input.value = sym;
+        if (isUnified) input.dataset.userTyping = "";
         close();
         if (onPick) onPick(sym, r);
       }
       async function query() {
         const q = (input.value || "").trim();
-        if (q.length < 2) { close(); return; }
+        if (q.length < 2) {
+          if (isUnified && (!q || unifiedShowsCurrentOrEmpty())) { showInstantMenu(); return; }
+          close();
+          return;
+        }
+        if (isUnified && unifiedShowsCurrentOrEmpty() && input.dataset.userTyping !== "1") { showInstantMenu(); return; }
         const my = ++seq;
         try {
           const res = await fetch("/api/instruments/search?limit=8&q=" + encodeURIComponent(q));
@@ -4605,10 +4718,47 @@
         } catch { /* typeahead is best-effort */ }
       }
       input.addEventListener("input", () => {
+        if (isUnified) input.dataset.userTyping = "1";
         clearTimeout(timer);
         timer = setTimeout(query, 120);
       });
+      if (isUnified) {
+        input.setAttribute("aria-expanded", "false");
+        input.addEventListener("focus", () => {
+          try { input.select(); } catch { /* ignore */ }
+          openUnifiedDefault();
+        });
+        input.addEventListener("click", () => {
+          if (list.hidden) openUnifiedDefault();
+        });
+        // Restore the active ticker if the user typed something but never searched.
+        input.addEventListener("blur", () => setTimeout(() => {
+          if (document.activeElement === input) return;
+          if (input.dataset.userTyping === "1") {
+            input.dataset.userTyping = "";
+            _syncUnifiedSearchToActive(true);
+          }
+        }, 200));
+      }
       input.addEventListener("keydown", (e) => {
+        if (isUnified && !list.hidden && list.dataset.mode === "instant") {
+          const opts = Array.from(list.querySelectorAll(".instant-filing-item"));
+          if (e.key === "Escape") { e.preventDefault(); close(); return; }
+          if (!opts.length) return;
+          let idx = opts.findIndex((o) => o.classList.contains("is-active"));
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            idx = e.key === "ArrowDown" ? (idx + 1) % opts.length : (idx - 1 + opts.length) % opts.length;
+            opts.forEach((o, i) => o.classList.toggle("is-active", i === idx));
+            opts[idx].scrollIntoView({ block: "nearest" });
+          } else if (e.key === "Enter" && idx >= 0) {
+            e.preventDefault();
+            pickInstant(opts[idx]);
+          }
+          return;
+        }
+        if (isUnified && e.key === "Escape" && !list.hidden) { e.preventDefault(); close(); return; }
+        if (isUnified && e.key === "ArrowDown" && list.hidden) { e.preventDefault(); openUnifiedDefault(); return; }
         if (list.hidden || !items.length) return;
         if (e.key === "ArrowDown") { e.preventDefault(); active = (active + 1) % items.length; render(); }
         else if (e.key === "ArrowUp") { e.preventDefault(); active = (active - 1 + items.length) % items.length; render(); }
@@ -4616,11 +4766,23 @@
         else if (e.key === "Escape") { close(); }
       });
       list.addEventListener("mousedown", (e) => {
+        const instant = e.target.closest(".instant-filing-item");
+        if (instant) {
+          e.preventDefault();
+          pickInstant(instant);
+          return;
+        }
         const btn = e.target.closest(".instrument-typeahead-item");
         if (!btn) return;
         e.preventDefault();
         pick(Number(btn.dataset.idx));
       });
+      // Keep the instant menu open when clicking its heading/hint text.
+      if (isUnified) {
+        list.addEventListener("mousedown", (e) => {
+          if (!e.target.closest("button")) e.preventDefault();
+        });
+      }
       input.addEventListener("blur", () => setTimeout(close, 150));
       const form = input.closest("form");
       if (form) form.addEventListener("submit", () => close());
