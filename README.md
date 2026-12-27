@@ -55,6 +55,14 @@ Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.ama
 | :---: | :---: |
 | <img alt="Bhav mobile hero at 390px" src="docs/screenshots/hero-mobile.png" width="280"> | <img alt="Bhav mobile workspace at 390px" src="docs/screenshots/scorecard-mobile.png" width="280"> |
 
+| Live Concall Translator — TCS latest BSE earnings-call transcript translated to Hindi (Desktop) | Live NSE Price Strip — `Live NSE (Upstox)` badge (Desktop) |
+| :---: | :---: |
+| ![Live concall translator fetching the latest TCS earnings call transcript from BSE India and translating it to Hindi, with the Live NSE (Upstox) TCS price](docs/screenshots/concall-translator-desktop.png) | ![Live NSE price strip for HDFC Bank with the Live NSE (Upstox) freshness badge](docs/screenshots/price-strip-desktop.png) |
+
+| Live Concall Translator (Mobile 390px) | Live NSE Price Strip (Mobile 390px) |
+| :---: | :---: |
+| <img alt="Live concall translator on mobile showing the TCS BSE transcript translated to Hindi" src="docs/screenshots/concall-translator-mobile.png" width="280"> | <img alt="Live NSE price strip on mobile with the Live NSE (Upstox) badge" src="docs/screenshots/price-strip-mobile.png" width="280"> |
+
 ## What Bhav does
 
 - **Cited Q&A with a live PDF page inspector.** Every answer carries inline `[Page N]` citations; clicking one opens the exact rendered filing page next to Sarvam Vision's extracted Markdown.
