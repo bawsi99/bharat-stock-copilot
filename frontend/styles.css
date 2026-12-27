@@ -5327,3 +5327,130 @@ body.view-workspace {
   .market-strip .market-ticker-form { grid-column: 1 / -1; grid-row: 2; }
   .market-strip .market-ticker-input, .market-strip .market-ticker-form button { min-height: 32px; }
 }
+
+
+/* ==========================================================================
+   Bhav v11.9 — UX audit fixes: readable mobile answers, voice FAB clearance,
+   honest abstention badge, translated concall takeaways
+   ========================================================================== */
+.verify-badge-neutral {
+  border-color: rgba(200, 200, 210, 0.28);
+  background: rgba(200, 200, 210, 0.06);
+  color: var(--text-stone, #b8b4aa);
+}
+.concall-takeaways-en { margin-top: 8px; }
+.concall-takeaways-en > summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-stone);
+}
+.concall-takeaways-en > ul { margin-top: 6px; opacity: 0.85; }
+
+/* Voice FAB clearance: keep scrollable feeds, tips and the PDF pane clear of the
+   bottom-right floating call button. */
+#chatFeed.scroll-feed,
+#claimOutput.panel-output,
+#concallOutput,
+#tab-claim .claim-form,
+#tab-claim .claim-presets {
+  padding-bottom: 76px;
+}
+#chatFeed .msg-card,
+#claimOutput .msg-card,
+#concallOutput .msg-card {
+  padding-right: 64px;
+}
+.inspector-body,
+.ws-right .inspector-stage,
+#pdfCanvasContainer {
+  scroll-padding-bottom: 84px;
+}
+
+@media (max-width: 900px) {
+  /* Let the workspace scroll naturally so answers are not squeezed into a ~135px peephole. */
+  body.view-workspace {
+    height: auto;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  body.view-workspace #workspaceView {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  body.view-workspace .ws-main,
+  body.view-workspace .ws-left,
+  body.view-workspace .tab-panel.active {
+    overflow: visible;
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+  body.view-workspace .ws-left {
+    display: flex;
+    flex-direction: column;
+  }
+  body.view-workspace #chatFeed.scroll-feed {
+    min-height: 420px;
+    overflow: visible;
+    flex: 0 0 auto;
+    padding-bottom: 84px;
+  }
+  body.view-workspace #chatFeed .msg-card {
+    scroll-margin-top: 10px;
+    padding-right: 58px;
+  }
+  /* Compact the tall live-stock KPI block on phones so the answer starts higher. */
+  body.view-workspace.answer-focus .kpi-ledger.is-live-stock .kpi-live-status .kpi-live-meta,
+  body.view-workspace.answer-focus #liveBseUpdates {
+    display: none;
+  }
+  body.view-workspace .composer-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+  }
+
+  /* Tips tab: input + Check against filing fully visible, clear of the voice FAB. */
+  body.view-workspace #tab-claim.tab-panel.active {
+    padding: 12px 12px 96px;
+    overflow: visible;
+  }
+  #tab-claim .claim-form-actions {
+    flex-wrap: wrap;
+    padding-right: 56px;
+  }
+  #tab-claim .claim-textarea {
+    min-height: 64px;
+  }
+  #tab-claim #claimOutput.panel-output {
+    overflow: visible;
+    min-height: 120px;
+  }
+}
+
+@media (max-width: 900px) {
+  /* Tips tab: keep the tip input and "Check against filing" fully on a 390x844 screen. */
+  body.view-workspace #tab-claim .claim-panel-sub { display: none; }
+  body.view-workspace #tab-claim .claim-panel-head { margin-bottom: 8px; }
+  body.view-workspace #tab-claim .claim-panel-title { font-size: 19px; }
+  body.view-workspace #tab-claim .claim-presets {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-bottom: 8px;
+    padding-bottom: 2px;
+    padding-right: 12px;
+  }
+  body.view-workspace #tab-claim .claim-preset-chip { flex: 0 0 auto; white-space: nowrap; }
+  body.view-workspace #tab-claim .claim-textarea {
+    min-height: 56px;
+    padding-right: 60px;
+  }
+  body.view-workspace #tab-claim .claim-form { margin-bottom: 10px; }
+  body.view-workspace #tab-claim.tab-panel.active { padding-bottom: 88px; }
+}

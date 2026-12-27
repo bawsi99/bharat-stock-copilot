@@ -646,6 +646,7 @@
       "beforeend",
       '<button type="button" class="prompt-chip dictate-chip" id="dictateChip" title="Dictate a question with Sarvam Dictate: formatted numbers and financial terms, placed in the box so you can review it before asking">Dictate a question</button>'
     );
+    renderClaimPresets();
     container.querySelectorAll(".prompt-chip:not(.dictate-chip)").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("questionInput").value = btn.dataset.q;
@@ -654,6 +655,60 @@
     });
     const dChip = $("dictateChip");
     if (dChip) dChip.addEventListener("click", () => startDictation());
+  }
+
+  // v11.9: Tips sample chips follow the active company instead of always listing HDFC/Airtel/ICICI/Reliance.
+  const CURATED_CLAIM_PRESETS = {
+    hdfc_bank_q2_fy27: [
+      ["WhatsApp tip: HDFC PAT +20%?", "WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27"],
+      ["HDFC NII grew YoY?", "Tip: HDFC Bank net interest income grew year-on-year in Q2 FY27"],
+      ["HDFC Gross NPA under 1.5%?", "Claim: HDFC Bank Gross NPA is below 1.5%"],
+    ],
+    bharti_airtel_q2_fy27: [
+      ["Tip: Airtel debt got worse?", "Tip: Bharti Airtel net debt-to-EBITDA got worse this quarter"],
+      ["Airtel revenue grew YoY?", "Headline: Bharti Airtel revenue grew year-on-year in Q2 FY27"],
+      ["Airtel profitable this quarter?", "Claim: Bharti Airtel reported a net profit in Q2 FY27"],
+    ],
+    icici_bank_q2_fy27: [
+      ["Claim: ICICI Gross NPA > 2%?", "Claim: ICICI Bank Gross NPA is above 2%"],
+      ["ICICI PAT grew YoY?", "Tip: ICICI Bank standalone PAT grew year-on-year in Q2 FY27"],
+      ["ICICI NII increased?", "Headline: ICICI Bank net interest income increased in Q2 FY27"],
+    ],
+    reliance_q2_fy27: [
+      ["Headline: Reliance PAT > ₹29k cr?", "Headline: Reliance Industries quarterly PAT crossed ₹29,000 crore in Q2 FY27"],
+      ["Reliance revenue grew YoY?", "Tip: Reliance Industries revenue grew year-on-year in Q2 FY27"],
+      ["Reliance debt reduced?", "Claim: Reliance Industries reduced its net debt this quarter"],
+    ],
+    wipro_q2_fy27: [
+      ["Wipro revenue grew QoQ?", "Tip: Wipro IT services revenue grew sequentially in Q2 FY27"],
+      ["Wipro margin improved?", "Claim: Wipro IT services operating margin improved in Q2 FY27"],
+      ["Wipro profitable this quarter?", "Headline: Wipro reported a net profit in Q2 FY27"],
+    ],
+  };
+
+  function renderClaimPresets() {
+    const box = $("claimPresets");
+    if (!box) return;
+    const fid = state.activeFilingId;
+    const live = state.activeLiveStock;
+    let chips = null;
+    if (live) {
+      const name = String(live.company || live.resolvedSymbol || live.symbol || "this company").replace(/\s+(Ltd\.?|Limited)$/i, "");
+      chips = [
+        ["Is " + name + " profitable?", "Tip: " + name + " is profitable this quarter"],
+        [name + " revenue grew YoY?", "Headline: " + name + " revenue grew year-on-year this quarter"],
+        [name + " margins improved?", "Claim: " + name + " operating margin improved this quarter"],
+      ];
+    } else if (fid && CURATED_CLAIM_PRESETS[fid]) {
+      chips = CURATED_CLAIM_PRESETS[fid];
+    }
+    if (!chips) return;
+    box.innerHTML = chips
+      .map(([label, claim]) => '<button type="button" class="claim-preset-chip" data-claim="' + escapeHtml(claim) + '">' + escapeHtml(label) + "</button>")
+      .join("");
+    box.querySelectorAll(".claim-preset-chip").forEach((chip) => {
+      chip.addEventListener("click", () => runClaimCheck(chip.dataset.claim));
+    });
   }
 
   const MAX_COMPARE_FILINGS = 3;
@@ -1208,9 +1263,17 @@
   }
 
   // Quiet verification badge instead of a raw model-pipeline trace.
-  function renderPipelineTrace(trace) {
+  function renderPipelineTrace(trace, opts) {
     if (!Array.isArray(trace) || !trace.length) return "";
-    const label = "Grounded in BSE filing";
+    // v11.9: an abstained answer must not claim it is grounded in the filing.
+    if (opts && opts.abstained) {
+      return (
+        '<div class="verify-badge-row">' +
+        '<span class="verify-badge verify-badge-neutral" title="Bhav could not find this information on the retrieved filing pages and did not guess.">Not disclosed in retrieved pages</span>' +
+        "</div>"
+      );
+    }
+    const label = (opts && opts.label) || "Grounded in BSE filing";
     return (
       '<div class="verify-badge-row">' +
       '<span class="verify-badge" title="Every number must appear on the cited page, or Bhav refuses.">✓ ' + escapeHtml(label) + "</span>" +
@@ -1248,7 +1311,7 @@
         '<div class="msg-meta"><span>Answer</span>' + caption + "</div>" +
         '<div class="msg-body">' + contentHtml + "</div>" +
         sourcesRow(missing) +
-        renderPipelineTrace(meta.pipelineTrace) +
+        renderPipelineTrace(meta.pipelineTrace, { abstained: Boolean(meta.abstained) }) +
         (meta.citations || meta.grounding ? translateActionsHtml(contentHtml, meta.lang || $("langSelect").value) : "");
 
       if (meta.audioBase64) {
@@ -1361,9 +1424,16 @@
         card.scrollIntoView();
       }
       const feed = $("chatFeed");
-      if (feed && feed.scrollHeight > feed.clientHeight) {
+      if (feed && feed.scrollHeight > feed.clientHeight + 2) {
         const top = card.getBoundingClientRect().top - feed.getBoundingClientRect().top + feed.scrollTop;
         feed.scrollTo({ top: Math.max(0, top - 8), behavior: "smooth" });
+      }
+      // v11.9: on phones the workspace itself scrolls; align the TOP of the answer card
+      // just under the sticky-free top so the opening sentence is never clipped.
+      const rect = card.getBoundingClientRect();
+      if (rect.top < 0 || rect.top > window.innerHeight * 0.45) {
+        const y = window.scrollY + rect.top - 8;
+        window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
       }
     });
     });
@@ -3010,23 +3080,40 @@
     }
   }
 
-  // v11.8: keep the floating Sarvam voice-call button tucked at the bottom-right of the
-  // viewport, just above the sticky composer, so it never covers the company chip or quote.
+  // v11.9: keep the floating Sarvam voice-call button tucked at the bottom-right, above the
+  // sticky composer when the composer is on screen, compact (44px) on phones, and never
+  // covering answer text, chips or submit buttons (feeds reserve right/bottom clearance).
   function pinVoiceCallFab(widget) {
     if (!widget) return;
     const apply = () => {
       const root = widget.shadowRoot;
       if (!root) return false;
-      const composer = document.querySelector(".composer-bar");
-      // Distance from the viewport bottom to just above the sticky composer (0 if hidden).
-      const cr = composer && composer.offsetParent !== null ? composer.getBoundingClientRect() : null;
-      const composerClear = cr && cr.height > 0 ? Math.max(0, window.innerHeight - cr.top) : 0;
-      const bottom = Math.round(Math.max(14, composerClear + 14));
+      const mobile = window.matchMedia("(max-width: 900px)").matches;
+      const size = mobile ? 44 : 52;
+      // The composer of the visible tab, only when it is actually on screen.
+      const composers = Array.from(document.querySelectorAll(".composer-bar"));
+      let composerClear = 0;
+      composers.forEach((composer) => {
+        if (composer.offsetParent === null) return;
+        const cr = composer.getBoundingClientRect();
+        if (cr.height > 0 && cr.top < window.innerHeight && cr.bottom > 0) {
+          composerClear = Math.max(composerClear, window.innerHeight - cr.top);
+        }
+      });
+      const bottom = Math.round(Math.max(12, composerClear + 12));
       let pinned = false;
       root.querySelectorAll("div").forEach((el) => {
         if (el.style && el.style.position === "fixed" && el.style.bottom && el.querySelector("button")) {
           if (el.style.bottom !== bottom + "px") el.style.bottom = bottom + "px";
-          if (el.style.right !== "14px") el.style.right = "14px";
+          if (el.style.right !== "12px") el.style.right = "12px";
+          el.querySelectorAll("button").forEach((btn) => {
+            const r = btn.getBoundingClientRect();
+            // Only shrink the round launcher, never an open call panel.
+            if (r.width > 0 && r.width <= 72 && r.height <= 72) {
+              if (btn.style.width !== size + "px") btn.style.width = size + "px";
+              if (btn.style.height !== size + "px") btn.style.height = size + "px";
+            }
+          });
           pinned = true;
         }
       });
@@ -3036,10 +3123,9 @@
     const tick = () => {
       tries += 1;
       apply();
-      if (tries < 60) setTimeout(tick, 250); // keep re-pinning briefly as views/composer settle
+      if (tries < 60) setTimeout(tick, 250);
     };
     tick();
-    // React re-renders (call start/end) reset inline styles; re-pin on DOM changes.
     const watch = () => {
       const root = widget.shadowRoot;
       if (!root) { setTimeout(watch, 250); return; }
@@ -3052,6 +3138,8 @@
     };
     watch();
     window.addEventListener("resize", apply);
+    window.addEventListener("scroll", apply, { passive: true, capture: true });
+    document.addEventListener("scroll", apply, { passive: true, capture: true });
   }
 
   async function initVoiceAgent() {
@@ -3379,8 +3467,15 @@
       '<span class="market-strip-meta">' + escapeHtml(metaParts.join(" · ")) + "</span>";
   }
 
+  // v11.9: on-demand BSE filing ids ("live_eternal") are not tickers; query the ticker itself.
+  function marketQuoteKey(symbolOrFilingId) {
+    const k = String(symbolOrFilingId || "").trim();
+    return /^live_.+/i.test(k) ? k.slice(5).toUpperCase() : k;
+  }
+
   async function fetchMarketQuote(symbolOrFilingId, opts) {
-    const key = String(symbolOrFilingId || "").trim();
+    const origKey = String(symbolOrFilingId || "").trim();
+    const key = marketQuoteKey(origKey);
     if (!key) return null;
     const refresh = !!(opts && opts.refresh);
     try {
@@ -3391,6 +3486,7 @@
       }
       const data = await res.json();
       state.marketQuotes[key] = data;
+      if (origKey) state.marketQuotes[origKey] = data;
       if (data.filing_id) state.marketQuotes[data.filing_id] = data;
       return data;
     } catch {
@@ -3865,11 +3961,26 @@
         : "";
 
     const takeaways = Array.isArray(data.takeaways) ? data.takeaways : [];
+    const targetLang = data.target_language || "hi-IN";
+    const langName = data.target_language_name || targetLang;
+    const takeawaysTranslated = Boolean(data.takeaways_translated) && targetLang !== "en-IN";
+    // v11.9: the first thing shown is the takeaways in the chosen language.
+    const takeawaysLabel =
+      "Key Management Takeaways" +
+      (targetLang !== "en-IN" ? " · " + langName : "") +
+      " · Sarvam 105B";
+    const englishTakeaways = Array.isArray(data.takeaways_en) ? data.takeaways_en : [];
+    const englishDetailsHtml =
+      takeawaysTranslated && englishTakeaways.length
+        ? '<details class="concall-takeaways-en"><summary>Show English takeaways</summary><ul>' +
+          englishTakeaways.map((t) => "<li>" + escapeHtml(t) + "</li>").join("") +
+          "</ul></details>"
+        : "";
     const takeawaysHtml = takeaways.length
-      ? '<div class="concall-takeaways"><div class="concall-col-label">Key Management Takeaways · Sarvam 105B</div><ul>' +
+      ? '<div class="concall-takeaways"><div class="concall-col-label">' + escapeHtml(takeawaysLabel) + "</div><ul>" +
         takeaways.map((t) => "<li>" + escapeHtml(t) + "</li>").join("") +
-        "</ul></div>"
-      : '<div class="concall-takeaways"><div class="concall-col-label">Key Management Takeaways · Sarvam 105B</div><p>' +
+        "</ul>" + englishDetailsHtml + "</div>"
+      : '<div class="concall-takeaways"><div class="concall-col-label">' + escapeHtml(takeawaysLabel) + "</div><p>" +
         escapeHtml(data.translated_summary || "") +
         "</p></div>";
 
@@ -3877,9 +3988,15 @@
       ? '<div class="meta-caption" style="margin-top:8px;">' + escapeHtml(data.translation_note) + "</div>"
       : "";
 
-    const traceHtml = renderPipelineTrace(data.pipeline_trace || []);
+    // v11.9: honest source badge — Screener / company-website fallbacks are company transcripts, not BSE filings.
+    const srcText = String(data.source || "");
+    const isCompanyTranscript = !/bse/i.test(srcText) || /screener|company/i.test(srcText);
+    const traceHtml = renderPipelineTrace(data.pipeline_trace || [], {
+      label: isCompanyTranscript ? "Company transcript" : "Grounded in BSE filing",
+    });
     const excerptLabel =
       data.content_kind === "quarterly_results" ? "quarterly results excerpt" : "translated management excerpt";
+    const openExcerpt = targetLang !== "en-IN" && Boolean(data.translated_excerpt);
 
     out.innerHTML =
       '<div class="msg-card assistant concall-result-card live-concall-card">' +
@@ -3909,8 +4026,8 @@
       "</div>" +
       (data.headline ? '<div class="live-concall-headline">' + escapeHtml(data.headline) + "</div>" : "") +
       "</div>" +
-      '<details class="concall-excerpt-details">' +
-      "<summary>Show original &amp; " + escapeHtml(excerptLabel) + "</summary>" +
+      '<details class="concall-excerpt-details"' + (openExcerpt ? " open" : "") + ">" +
+      "<summary>" + (openExcerpt ? "Original &amp; " : "Show original &amp; ") + escapeHtml(excerptLabel) + "</summary>" +
       '<div class="concall-grid">' +
       '<div class="concall-col">' +
       '<div class="concall-col-label">Original English Excerpt</div>' +
@@ -3951,18 +4068,34 @@
 
   // v11.8: typing a stock in the Concall tab also switches the workspace (header, quote strip,
   // KPIs, PDF inspector) to that company, without leaving the Concall tab.
+  function _closeInstrumentTypeaheads() {
+    document.querySelectorAll(".instrument-typeahead").forEach((list) => {
+      list.hidden = true;
+      list.innerHTML = "";
+    });
+  }
+
+  function _syncTickerInputToSymbol(sym) {
+    const inp = $("marketTickerInput");
+    if (inp && sym) inp.value = String(sym).toUpperCase().replace(/\.(NS|BO)$/, "");
+    _closeInstrumentTypeaheads();
+  }
+
   function _syncWorkspaceToConcallSymbol(rawSymbol) {
     const val = String(rawSymbol || "").trim();
     if (!val) return;
+    _syncTickerInputToSymbol(val);
     const upper = val.toUpperCase().replace(/\.(NS|BO)$/, "");
     const curatedFid = _matchCuratedFiling(val);
     if (curatedFid) {
       if (state.activeFilingId !== curatedFid || state.activeLiveStock) selectActiveFiling(curatedFid);
+      _syncTickerInputToSymbol(FILING_TO_CONCALL_SYMBOL[curatedFid] || upper);
       return;
     }
     const live = state.activeLiveStock;
     if (live && [live.rawSymbol, live.symbol, live.resolvedSymbol, live.nseSymbol, live.bseCode]
       .some((x) => x && String(x).toUpperCase() === upper)) {
+      _syncTickerInputToSymbol(live.resolvedSymbol || upper);
       return; // already the active workspace stock
     }
     const activeTab = document.querySelector(".ws-tab.active");
@@ -3970,6 +4103,8 @@
     Promise.resolve(selectLiveStock(val)).finally(() => {
       const inp = $("liveConcallSymbolInput");
       if (inp && !inp.value) inp.value = val;
+      const ls = state.activeLiveStock;
+      _syncTickerInputToSymbol((ls && (ls.resolvedSymbol || ls.symbol)) || val);
       if (tabName && tabName !== "ask") switchTab(tabName);
     });
   }

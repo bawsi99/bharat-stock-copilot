@@ -1257,6 +1257,60 @@ def _extract_fallback_takeaways(excerpt: str, company: str) -> list[str]:
     return [s[:240] + ("…" if len(s) > 240 else "") for s in chosen]
 
 
+
+# v11.9: translated takeaways cache — (lang, english bullet) -> translated bullet.
+_TAKEAWAY_TRANSLATION_CACHE: dict[tuple[str, str], str] = {}
+
+
+async def translate_takeaways(
+    takeaways: list[str],
+    lang: str,
+    client: SarvamClient | None,
+) -> tuple[list[str], bool]:
+    """Translate key management takeaways into the target language (cached).
+
+    Returns (takeaways_in_target_language, translated_ok). English or failures return the
+    original bullets with translated_ok=False.
+    """
+    bullets = [str(t).strip() for t in (takeaways or []) if str(t).strip()]
+    if not bullets or lang == "en-IN" or client is None or not client.is_configured:
+        return bullets, False
+    missing = [b for b in bullets if (lang, b) not in _TAKEAWAY_TRANSLATION_CACHE]
+    if missing:
+        joined = "\n".join(f"- {b}" for b in missing)
+        try:
+            res = await client.translate_text(
+                joined[:950],
+                source_language_code="en-IN",
+                target_language_code=lang,
+                mode="formal",
+            )
+            out_lines = [
+                ln.strip().lstrip("-•* ").strip()
+                for ln in (res.translated_text or "").splitlines()
+                if ln.strip().lstrip("-•* ").strip()
+            ]
+            if len(out_lines) == len(missing):
+                for src, dst in zip(missing, out_lines):
+                    _TAKEAWAY_TRANSLATION_CACHE[(lang, src)] = dst
+            else:
+                # Line structure changed: translate each bullet separately.
+                for src in missing:
+                    one = await client.translate_text(
+                        src[:950],
+                        source_language_code="en-IN",
+                        target_language_code=lang,
+                        mode="formal",
+                    )
+                    if one.translated_text and one.translated_text.strip():
+                        _TAKEAWAY_TRANSLATION_CACHE[(lang, src)] = one.translated_text.strip().lstrip("-•* ").strip()
+        except Exception:
+            return bullets, False
+    translated = [_TAKEAWAY_TRANSLATION_CACHE.get((lang, b), b) for b in bullets]
+    ok = all((lang, b) in _TAKEAWAY_TRANSLATION_CACHE for b in bullets)
+    return translated, ok
+
+
 async def translate_live_concall(
     raw_symbol: str,
     *,
@@ -1418,6 +1472,10 @@ async def translate_live_concall(
         english_summary = f"{company} latest concall: " + " ".join(takeaways[:2])
         english_summary = english_summary[:450]
 
+    # v11.9: show the KEY MANAGEMENT TAKEAWAYS in the chosen language first.
+    takeaways_en = list(takeaways)
+    takeaways_translated = False
+
     t_tr = time.perf_counter()
     translated_excerpt = excerpt
     translated_summary = english_summary
@@ -1485,6 +1543,25 @@ async def translate_live_concall(
             }
         )
 
+    if lang != "en-IN" and not translation_note:
+        t_tk = time.perf_counter()
+        translated_bullets, takeaways_translated = await translate_takeaways(takeaways_en, lang, client)
+        if takeaways_translated:
+            takeaways = translated_bullets
+        pipeline_trace.append(
+            {
+                "step": "takeaways_translate",
+                "product": "Sarvam Translate",
+                "detail": (
+                    f"Translated {len(takeaways)} key management takeaways into {lang_name}"
+                    if takeaways_translated
+                    else f"Takeaway translation into {lang_name} unavailable; showing English takeaways"
+                ),
+                "latency_ms": round((time.perf_counter() - t_tk) * 1000, 1),
+                "status": "live" if takeaways_translated else "fallback",
+            }
+        )
+
     pipeline_trace.append(
         {
             "step": "tts",
@@ -1520,6 +1597,9 @@ async def translate_live_concall(
         "translated_excerpt": translated_excerpt,
         "translated_summary": translated_summary,
         "takeaways": takeaways,
+        "takeaways_en": takeaways_en,
+        "takeaways_language": lang if takeaways_translated else "en-IN",
+        "takeaways_translated": takeaways_translated,
         "translation_note": translation_note,
         "pipeline_trace": pipeline_trace,
         "latency_ms": round((time.perf_counter() - t_total) * 1000, 1),

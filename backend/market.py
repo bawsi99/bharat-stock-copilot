@@ -101,6 +101,12 @@ def resolve_market_symbol(symbol_or_filing_id: str) -> tuple[str, str | None, st
     if not raw or len(raw) > 80:
         raise ValueError("Invalid ticker or filing ID.")
 
+    # v11.9: on-demand BSE filing ids look like "live_eternal"; resolve them to the ticker.
+    if raw.lower().startswith("live_") and len(raw) > 5:
+        raw = raw[5:].strip()
+        if not raw:
+            raise ValueError("Invalid ticker or filing ID.")
+
     low = raw.lower()
     if low in FILING_TO_SYMBOL:
         sym, company = FILING_TO_SYMBOL[low]

@@ -516,6 +516,104 @@ class RedFlagsResponse:
     model: str = "sarvam-105b"
 
 
+# ---------------------------------------------------------------------------
+# Bhav v11.9: financial-headline retrieval boost.
+# Short headline questions ("What was Infosys revenue this quarter?", "Is Zomato
+# profitable right now?") used to rank narrative pages (growth-rate commentary on
+# early pages) above the pages that state the absolute headline figures
+# (e.g. INFY "Q2 revenues were $5,145 mn", Eternal "Revenue from operations 24,138").
+# ---------------------------------------------------------------------------
+_HEADLINE_QUERY_RE = re.compile(
+    r"(revenues?|sales|turnover|income|profit|profitable|profitability|\bpat\b|margins?|ebitda|\beps\b|earnings|"
+    r"मुनाफ|मुनाफ़|लाभ|आय|रेवेन्यू|राजस्व|कमाई|आमदनी|बिक्री)",
+    re.IGNORECASE,
+)
+_HEADLINE_FIGURE_RE = re.compile(
+    r"(?:[$₹]|\bRs\.?|\bINR\b|\bUSD\b)\s*\d[\d,]*(?:\.\d+)?"
+    r"|\b\d[\d,]*(?:\.\d+)?\s*(?:crores?|cr\b|mn\b|million|billion|bn\b|lakhs?|lakh crore)",
+    re.IGNORECASE,
+)
+_HEADLINE_LABEL_RE = re.compile(
+    r"(revenue from operations|total income|profit after tax|profit for the (?:period|quarter|year)|"
+    r"net profit|q[1-4] revenues?|revenues? (?:were|was|stood|grew|of)|profit before tax|"
+    r"statement of (?:consolidated |standalone )?(?:unaudited |audited )?financial results)",
+    re.IGNORECASE,
+)
+_STATEMENT_ROW_RE = re.compile(
+    r"^\s*(?:[IVX]+\s+|\d+\s+)?(?:revenue from operations|total income|profit (?:after tax|for the (?:period|quarter|year))"
+    r"|net profit)\b[^\n]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def is_financial_headline_query(query: str) -> bool:
+    """True when the question asks for a headline financial metric (revenue, profit, margin...)."""
+    return bool(_HEADLINE_QUERY_RE.search(query or ""))
+
+
+_NUM_TOKEN_RE = re.compile(r"\(?-?\d[\d,.]*(?:\s\d+)?\)?")
+
+
+def _statement_row_numbers(text: str, label_re: re.Pattern[str]) -> bool:
+    """Headline label followed (same line or the next few lines, as PDF text often wraps) by >=2 numbers."""
+    lines = [ln.strip() for ln in (text or "").splitlines()]
+    for i, ln in enumerate(lines):
+        if not label_re.search(ln) or len(ln) > 90:
+            continue
+        window = " ".join(lines[i : i + 4])
+        nums = [n for n in re.findall(r"\(?\d[\d,.]*\)?", window) if any(ch.isdigit() for ch in n)]
+        if len(nums) >= 2:
+            return True
+    return False
+
+
+_REVENUE_ROW_RE = re.compile(r"^(?:[IVX]+\s+|\d+\s+)?(?:revenue from operations|total income|total revenue)", re.I)
+_PROFIT_ROW_RE = re.compile(
+    r"^(?:[IVX]+\s+|\d+\s+)?(?:profit (?:after tax|for the (?:period|quarter|year))|net profit|profit before tax)", re.I
+)
+_STATEMENT_TITLE_RE = re.compile(
+    r"statement of (?:consolidated |standalone )?(?:unaudited |audited )?financial results", re.I
+)
+
+
+def financial_headline_density(text: str) -> float:
+    """Deterministic 0..1 score: how strongly a chunk states explicit headline figures."""
+    t = text or ""
+    if not t:
+        return 0.0
+    figures = len(_HEADLINE_FIGURE_RE.findall(t))
+    labels = len(_HEADLINE_LABEL_RE.findall(t))
+    score = 0.0
+    if figures:
+        score += min(0.45, 0.15 * figures)
+    if labels:
+        score += min(0.40, 0.20 * labels)
+    # Financial-statement rows (label + numeric columns), robust to line-wrapped PDF text.
+    if _statement_row_numbers(t, _REVENUE_ROW_RE):
+        score += 0.45
+    if _statement_row_numbers(t, _PROFIT_ROW_RE):
+        score += 0.30
+    if _STATEMENT_TITLE_RE.search(t):
+        score += 0.20
+    if figures and labels:
+        score += 0.10
+    return min(1.0, score)
+
+
+def apply_financial_headline_boost(
+    query: str, ranked: list[tuple[DocumentChunk, float]]
+) -> list[tuple[DocumentChunk, float]]:
+    """Re-rank retrieved chunks for headline financial questions (stable for other queries)."""
+    if not ranked or not is_financial_headline_query(query):
+        return ranked
+    boosted: list[tuple[DocumentChunk, float]] = []
+    for chunk, score in ranked:
+        text = chunk.text + ("\n" + "\n".join(chunk.tables_md) if chunk.tables_md else "")
+        boosted.append((chunk, round(float(score) + 0.95 * financial_headline_density(text), 4)))
+    boosted.sort(key=lambda item: item[1], reverse=True)
+    return boosted
+
+
 class FilingIndex:
     """In-memory hybrid BM25 + financial-term/position retriever over a ParsedFiling."""
 
@@ -576,6 +674,7 @@ class FilingIndex:
             scored.append((chunk, round(score, 4)))
 
         scored.sort(key=lambda item: item[1], reverse=True)
+        scored = apply_financial_headline_boost(query, scored)
         return scored[:top_k]
 
 
@@ -627,6 +726,12 @@ class FilingIndex:
                 score = 0.65 * bm_norm + 0.35 * cos_norm
                 blended.append((chunk, round(score, 4)))
             blended.sort(key=lambda item: item[1], reverse=True)
+            if is_financial_headline_query(query):
+                # Re-rank the full lexical pool so headline-figure pages outside the dense
+                # candidate window (e.g. a results statement deep in the PDF) can surface.
+                pool_ids = {c.chunk_id for c in cand_chunks}
+                pool = list(blended) + [(c, s * 0.5) for c, s in bm25_ranked if c.chunk_id not in pool_ids]
+                return apply_financial_headline_boost(query, pool)[:top_k]
             return blended[:top_k]
         except Exception:
             return bm25_ranked[:top_k]
@@ -1137,6 +1242,14 @@ async def answer_question(
     clean_history = _normalize_history(history)
     retrieval_query = _build_retrieval_query(question, clean_history)
     sarvam = client or SarvamClient()
+    if (
+        is_financial_headline_query(question)
+        and str(index.filing.filing_id or "").startswith("live_")
+        and top_k < 8
+    ):
+        # Live BSE filings mix transcripts and statements; widen context slightly so the
+        # headline-figure page (INFY p.27, Eternal results statement) is always included.
+        top_k = min(8, top_k + 2)
     if sarvam.is_configured and hasattr(sarvam, "embed_documents"):
         retrieved = await index.retrieve_semantic(retrieval_query, top_k=top_k, client=sarvam)
     else:
