@@ -20,6 +20,8 @@ the last good catalog (memory or on-disk cache) keeps serving.
 
 from __future__ import annotations
 
+import difflib
+
 import asyncio
 import gzip
 import json
@@ -555,6 +557,48 @@ def _popularity_rank(rec: dict[str, Any]) -> int:
     return base
 
 
+def fuzzy_instrument_matches(query: str, limit: int = 5, cutoff: float = 0.78) -> list[tuple[dict[str, Any], str | None]]:
+    """Close-spelling fallback for typo queries when substring search finds nothing.
+
+    Compares the query against NSE/BSE symbols, renamed-ticker aliases and the first
+    word of each company name. Returns [(record, alias_typed_or_None)] best first.
+    """
+    qu = re.sub(r"[^A-Z0-9&]", "", (query or "").upper())
+    if len(qu) < 4 or not _STATE["search_rows"]:
+        return []
+    keys: dict[str, tuple[dict[str, Any], str | None]] = {}
+    by_sym: dict[str, dict[str, Any]] = {}
+    rows = list(_STATE["search_rows"])
+    for rec, nse_sym, bse_sym, bse_code, nm, _name_upper in rows:
+        for sym in (nse_sym, bse_sym):
+            if sym:
+                by_sym.setdefault(sym, rec)
+                keys.setdefault(sym, (rec, None))
+    # Company-name first words only fill gaps; prefer the most popular company when
+    # several share a first word ("RELIANCE COMMUNICATIONS" must not shadow RELIANCE).
+    for rec, nse_sym, bse_sym, bse_code, nm, _name_upper in sorted(rows, key=lambda r: _popularity_rank(r[0])):
+        if nm:
+            first = nm.split(" ")[0]
+            if len(first) >= 4:
+                keys.setdefault(first, (rec, None))
+    for old, new in TICKER_ALIASES.items():
+        if old in by_sym or new not in by_sym:
+            continue
+        keys.setdefault(old, (by_sym[new], old))
+    close = difflib.get_close_matches(qu, list(keys.keys()), n=max(limit * 3, limit), cutoff=cutoff)
+    out: list[tuple[dict[str, Any], str | None]] = []
+    seen: set[int] = set()
+    for key in close:
+        rec, alias = keys[key]
+        if id(rec) in seen:
+            continue
+        seen.add(id(rec))
+        out.append((rec, alias))
+        if len(out) >= limit:
+            break
+    return out
+
+
 def search_instruments(query: str, limit: int = 10, *, load: bool = True) -> list[dict[str, Any]]:
     """Ranked in-memory search across NSE symbol, BSE symbol/code, aliases and company name."""
     if load and not catalog_loaded():
@@ -606,12 +650,21 @@ def search_instruments(query: str, limit: int = 10, *, load: bool = True) -> lis
             continue
         scored.append((score + _popularity_rank(rec) * 0.1, rec, matched_alias))
 
+    fuzzy = False
+    if not scored and len(qu) >= 4 and not qu.isdigit():
+        # v11.10: typo tolerance ("relaince" -> RELIANCE, "zomatoo" -> ZOMATO -> ETERNAL).
+        fuzzy_hits = fuzzy_instrument_matches(qu, limit)
+        if fuzzy_hits:
+            fuzzy = True
+            scored = [(9.0 + i * 0.01, rec, alias) for i, (rec, alias) in enumerate(fuzzy_hits)]
+
     scored.sort(key=lambda t: (t[0], len(t[1].get("nse_symbol") or t[1].get("bse_symbol") or ""), t[1].get("name") or ""))
     results = []
     for _, rec, matched_alias in scored[:limit]:
         item = _public(rec)
         item["symbol"] = rec.get("nse_symbol") or rec.get("bse_symbol") or rec.get("bse_code")
         item["matched_alias"] = matched_alias
+        item["fuzzy"] = fuzzy
         item["exchange_label"] = " + ".join(rec["exchanges"]) if len(rec["exchanges"]) > 1 else (
             f"{rec['exchanges'][0]} only" if rec["exchanges"] else ""
         )

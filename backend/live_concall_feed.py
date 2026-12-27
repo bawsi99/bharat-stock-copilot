@@ -643,9 +643,16 @@ _SIGNATURE_CONTEXT_RE = re.compile(
 def _clean_page_lines(raw_text: str) -> str:
     """Strip headers, footers, cover-letter lines, and normalize whitespace."""
     text = (
-        raw_text.replace("\ufb01", "fi")
+        raw_text.replace("\ufb00", "ff")
+        .replace("\ufb01", "fi")
         .replace("\ufb02", "fl")
+        .replace("\ufb03", "ffi")
+        .replace("\ufb04", "ffl")
         .replace("\u00a0", " ")
+    )
+    text = re.sub(r"(?<=[A-Za-z])[\u01af\u01b0](?=[A-Za-z])", "ff", text)
+    text = (
+        text
         .replace("\r\n", "\n")
         .replace("\r", "\n")
     )

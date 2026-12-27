@@ -241,7 +241,33 @@ def sanitize_hindi_wording(text: str, language_code: str = "en-IN") -> str:
     if not text or (language_code or "").lower() != "hi-in":
         return text
     # Replace 'मार्जिनल' (marginal) with 'मार्जिन' (margin) in profitability/financial contexts
-    return re.sub(r"मार्जिनल", "मार्जिन", text)
+    text = re.sub(r"मार्जिनल", "मार्जिन", text)
+    return normalize_hindi_billion_units(text)
+
+
+_HI_BN = r"(?:bn|billion|बिलियन)"
+# "₹ 207.0 bn (₹ 2,070 करोड़)" -> "₹ 2,070 करोड़"
+_HI_BN_WITH_CRORE_RE = re.compile(
+    r"(?:₹\s*)?\d[\d,]*(?:\.\d+)?\s*" + _HI_BN + r"\b\s*\(\s*(₹\s*\d[\d,]*(?:\.\d+)?\s*(?:करोड़|crores?))\s*\)",
+    re.IGNORECASE,
+)
+_HI_BN_ONLY_RE = re.compile(r"(₹\s*)?(\d[\d,]*(?:\.\d+)?)\s*" + _HI_BN + r"\b", re.IGNORECASE)
+
+
+def _bn_to_crore(num: str) -> str:
+    value = float(num.replace(",", "")) * 100.0
+    if abs(value - round(value)) < 1e-9:
+        return f"{int(round(value)):,}"
+    return f"{value:,.1f}"
+
+
+def normalize_hindi_billion_units(text: str) -> str:
+    """v11.10: Hindi answers use Indian numbering (करोड़) instead of English bn/billion."""
+    if not text:
+        return text
+    text = _HI_BN_WITH_CRORE_RE.sub(lambda m: m.group(1) + " (" + re.search(r"\d[\d,]*(?:\.\d+)?", m.group(0)).group(0) + ")", text)
+    text = _HI_BN_ONLY_RE.sub(lambda m: "₹" + _bn_to_crore(m.group(2)) + " करोड़ (" + m.group(2) + ")", text)
+    return text
 
 
 def build_pipeline_trace(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -738,10 +764,12 @@ class FilingIndex:
 
     def get_page_content(self, page_num: int) -> dict[str, Any]:
         page_chunks = [c for c in self.chunks if c.page == page_num]
-        text = "\n\n".join(c.text for c in page_chunks if c.text).strip()
+        from backend.ingest import normalize_pdf_ligatures
+
+        text = normalize_pdf_ligatures("\n\n".join(c.text for c in page_chunks if c.text).strip())
         tables_md: list[str] = []
         for c in page_chunks:
-            tables_md.extend(c.tables_md)
+            tables_md.extend(normalize_pdf_ligatures(t) for t in c.tables_md)
         return {
             "filing_id": self.filing.filing_id,
             "title": display_company_name(self.filing.filing_id, self.filing.title),
@@ -778,6 +806,14 @@ def _build_grounding_messages(
         if script_spec
         else "Keep exact numeric digits and currency units like ₹ crore / ₹ billion / $ million intact."
     )
+    hindi_rule = (
+        "\n6b. HINDI NUMBERING: Write amounts in natural Hindi with Indian numbering — use \"करोड़\" "
+        "(e.g. ₹19,510 करोड़) instead of English \"bn\"/\"billion\" whenever the figure is in crore or can be "
+        "expressed in crore (1 billion = 100 crore). Keep the digits exact, and write the rest of the answer in "
+        "natural Hindi rather than mixing English sentences."
+        if (language_code or "").lower() == "hi-in"
+        else ""
+    )
     clean_history = _normalize_history(history)
     followup_rule = (
         "\n7. FOLLOW-UP CONTEXT: Prior conversation turns are included below. Resolve references like 'that', "
@@ -801,7 +837,7 @@ def _build_grounding_messages(
         "and DO NOT invent or substitute unrelated numbers.\n"
         '5. When the requested information IS present, set "abstained": false and cite exact page numbers inline like [Page 1] or [Page 4]. '
         "When the same figure appears on multiple pages, cite the earliest highlights/summary page first. When a filing reports both a headline consolidated figure (e.g. PAT including associates/JVs) and a segment/subtotal figure, always report the headline consolidated figure first.\n"
-        f"6. Respond in {lang_label}. {script_rule}{followup_rule}\n"
+        f"6. Respond in {lang_label}. {script_rule}{hindi_rule}{followup_rule}\n"
         "Return valid JSON with keys: "
         '{"answer": "detailed cited answer or clear refusal", "spoken_summary": "concise natural <=35-word voice summary in the target language", "cited_pages": [1], "abstained": false}.'
     )
@@ -1222,6 +1258,11 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
         if out.get("spoken_summary"):
             out["spoken_summary"] = spoken
         out["citations"] = _dedupe_citations(citations)
+        # v11.10: cached Hindi answers also get Indian-numbering normalization (bn -> करोड़).
+        if re.search(r"[\u0900-\u097F]", str(out.get("answer") or "")):
+            out["answer"] = normalize_hindi_billion_units(str(out.get("answer") or ""))
+            if out.get("spoken_summary"):
+                out["spoken_summary"] = normalize_hindi_billion_units(str(out["spoken_summary"]))
         return out
     except Exception:
         return payload

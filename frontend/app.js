@@ -270,13 +270,34 @@
         i++;
         continue;
       }
+      // v11.10: render "* item" / "- item" / "• item" markdown bullets as real <ul><li> lists.
+      const bulletMatch = line.match(/^(?:[*\-\u2022]|\u2023)\s+(.*)$/);
+      if (bulletMatch) {
+        const items = [];
+        while (i < lines.length) {
+          const bm = lines[i].trim().match(/^(?:[*\-\u2022]|\u2023)\s+(.*)$/);
+          if (!bm) break;
+          items.push(bm[1]);
+          i++;
+        }
+        html += '<ul class="md-bullets">' + items.map((it) => "<li>" + formatInlineMarkdown(it, defaultFilingId) + "</li>").join("") + "</ul>";
+        continue;
+      }
       const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
       if (headingMatch) {
         html += '<div class="md-heading">' + escapeHtml(headingMatch[2]).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>") + "</div>";
         i++;
         continue;
       }
-      const formatted = escapeHtml(line)
+      const formatted = formatInlineMarkdown(line, defaultFilingId);
+      html += "<p>" + formatted + "</p>";
+      i++;
+    }
+    return html;
+  }
+
+  function formatInlineMarkdown(line, defaultFilingId) {
+    return escapeHtml(line)
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(COMP_PAGE_CITE_RE, (_, comp, pg) => {
           const fid = resolveFilingIdFromCompany(comp.trim());
@@ -286,10 +307,6 @@
         .replace(SINGLE_PAGE_CITE_RE, (_, pg) => {
           return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(defaultFilingId || state.activeFilingId) + '" data-page="' + pg + '">p.' + pg + "</button>";
         });
-      html += "<p>" + formatted + "</p>";
-      i++;
-    }
-    return html;
   }
 
   function renderMarkdownTable(lines) {
@@ -737,18 +754,53 @@
       : "Select 2–3 filings (" + checked.length + "/3)";
   }
 
+  // v11.10: Compare starts from the company currently open in the workspace + one relevant peer.
+  const COMPARE_PEER_BY_FILING = {
+    hdfc_bank_q2_fy27: "icici_bank_q2_fy27",
+    icici_bank_q2_fy27: "hdfc_bank_q2_fy27",
+    reliance_q2_fy27: "bharti_airtel_q2_fy27",
+    bharti_airtel_q2_fy27: "reliance_q2_fy27",
+    wipro_q2_fy27: "reliance_q2_fy27",
+  };
+
+  function compareCandidateFilings() {
+    const list = state.filings.map((f) => ({ filing_id: f.filing_id, company: f.company || f.title }));
+    const live = state.activeLiveStock;
+    if (live && live.filingId && !list.some((f) => f.filing_id === live.filingId)) {
+      list.unshift({ filing_id: live.filingId, company: (live.company || live.resolvedSymbol || live.filingId) + " (Live BSE)" });
+    }
+    return list;
+  }
+
+  function defaultCompareSelection() {
+    const list = compareCandidateFilings();
+    const ids = list.map((f) => f.filing_id);
+    const active = state.activeFilingId && ids.includes(state.activeFilingId) ? state.activeFilingId : null;
+    if (!active) {
+      const defaultPair = ["hdfc_bank_q2_fy27", "icici_bank_q2_fy27"];
+      const pair = defaultPair.filter((id) => ids.includes(id));
+      return pair.length === 2 ? pair : ids.slice(0, 2);
+    }
+    let peer = COMPARE_PEER_BY_FILING[active];
+    if (!peer || !ids.includes(peer) || peer === active) {
+      peer = ids.find((id) => id !== active && COMPARE_PEER_BY_FILING[id] === active) || ids.find((id) => id !== active);
+    }
+    return peer ? [active, peer] : [active];
+  }
+
+  function syncCompareToActiveFiling() {
+    if ($("compareCheckboxes")) renderCompareCheckboxes();
+  }
+
   function renderCompareCheckboxes() {
     const box = $("compareCheckboxes");
     if (!box) return;
     box.innerHTML = "";
-    // Default to the clean 2-bank comparison: HDFC Bank + ICICI Bank.
-    const defaultPair = ["hdfc_bank_q2_fy27", "icici_bank_q2_fy27"];
-    const ids = state.filings.map((f) => f.filing_id);
-    const useDefaultPair = defaultPair.every((id) => ids.includes(id));
-    state.filings.forEach((f, idx) => {
+    const defaults = defaultCompareSelection();
+    compareCandidateFilings().forEach((f) => {
       const lbl = document.createElement("label");
       lbl.className = "check-pill";
-      const isChecked = useDefaultPair ? defaultPair.includes(f.filing_id) : idx < 2;
+      const isChecked = defaults.includes(f.filing_id);
       lbl.innerHTML = '<input type="checkbox" value="' + escapeHtml(f.filing_id) + '" ' + (isChecked ? "checked" : "") + " /> <span>" + escapeHtml(f.company || f.title) + "</span>";
       lbl.querySelector("input").addEventListener("change", syncCompareCheckboxCap);
       box.appendChild(lbl);
@@ -756,7 +808,26 @@
     syncCompareCheckboxCap();
   }
 
+  // v11.10: a tip verdict belongs to one company — never let a Reliance verdict linger under TCS.
+  function resetClaimPanel(filingId) {
+    const input = $("claimInput");
+    if (input) input.value = "";
+    const out = $("claimOutput");
+    if (out) {
+      const label = _activeCompanyLabel(filingId);
+      out.innerHTML =
+        '<div class="empty-state"><h3>Check stock tips against ' + escapeHtml(label) + "</h3>" +
+        "<p>Pick a sample tip above or paste your own claim to get a filing-cited verdict card you can save as a PNG.</p></div>";
+    }
+    const cmp = $("compareOutput");
+    if (cmp && cmp.querySelector(".msg-card")) {
+      cmp.innerHTML = '<div class="empty-state"><h3>Compare filings</h3><p>Select 2–3 companies and click <strong>Compare</strong>.</p></div>';
+    }
+    if (typeof syncCompareToActiveFiling === "function") syncCompareToActiveFiling();
+  }
+
   function resetFilingPanels(filingId) {
+    resetClaimPanel(filingId);
     const label = _activeCompanyLabel(filingId);
     state.chatHistory = [];
     const chatFeed = $("chatFeed");
@@ -823,6 +894,7 @@
     if (changed && document.body.classList.contains("view-workspace")) {
       runMoneyCheckScorecard({ auto: true });
     }
+    syncCompareToActiveFiling();
   }
 
   async function selectLiveStock(rawSymbol) {
@@ -1097,6 +1169,25 @@
       img.style.height = "auto";
       // Fit the whole page width at or below 100% zoom; allow overflow only when zoomed in.
       img.style.maxWidth = state.zoomPct <= 100 ? "100%" : "none";
+      // v11.10: never show a blank black panel while the page image downloads.
+      const loader = document.createElement("div");
+      loader.className = "pdf-page-loading";
+      loader.setAttribute("role", "status");
+      loader.innerHTML = '<span class="spinner"></span> Loading page image…';
+      const done = () => {
+        loader.remove();
+        img.classList.remove("is-loading");
+        stage.classList.remove("is-loading");
+      };
+      if (!(img.complete && img.naturalWidth > 0)) {
+        img.classList.add("is-loading");
+        stage.classList.add("is-loading");
+        stage.appendChild(loader);
+        img.addEventListener("load", done, { once: true });
+        img.addEventListener("error", () => {
+          loader.innerHTML = "Could not load the page image.";
+        }, { once: true });
+      }
       stage.appendChild(img);
       return stage;
     };
@@ -1118,7 +1209,7 @@
       }
       panel.innerHTML =
         tablesHtml +
-        '<h4 style="margin-top:' + (tablesHtml ? "14px" : "0") + '">Sarvam Vision Page Text · Page ' + data.page + "</h4>" +
+        '<h4 class="vision-text-pill" style="margin-top:' + (tablesHtml ? "14px" : "0") + '">Sarvam Vision Page Text · Page ' + data.page + "</h4>" +
         '<div class="vision-text">' + escapeHtml(data.text || "No text extracted on this page.") + "</div>";
       return panel;
     };
@@ -1812,7 +1903,14 @@
       out.appendChild(card);
       updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Compare (" + selected.length + " filings) · " + Math.round(data.latency_ms) + " ms" });
       if (pillSources.length) {
-        loadInspectorPage(pillSources[0].filing_id, pillSources[0].page, true);
+        // v11.10: keep the inspector on the active workspace company; only jump when the
+        // cited page belongs to it. Other companies' pages open when their citation is clicked
+        // (the inspector title always names the company shown).
+        const own = pillSources.find((c) => c.filing_id === state.activeFilingId);
+        if (own) loadInspectorPage(own.filing_id, own.page, true);
+        else if (state.activeFilingId && state.inspectorFilingId !== state.activeFilingId) {
+          loadInspectorPage(state.activeFilingId, 1, false);
+        }
       }
     } catch (err) {
       out.innerHTML = '<div class="empty-state"><h3>Comparison failed</h3><p>' + escapeHtml(err.message) + "</p></div>";
@@ -1874,6 +1972,7 @@
       .join("");
     return (
       '<div class="msg-actions translate-actions">' +
+      '<button type="button" class="ws-upload-btn listen-answer-btn" title="Hear this answer read aloud (Bulbul)">Listen</button>' +
       '<button type="button" class="ws-upload-btn translate-answer-btn">Translate</button>' +
       '<label class="translate-to">to <select class="translate-target" aria-label="Translate into">' + options + "</select></label>" +
       '<span class="translate-credit">Mayura</span>' +
@@ -1897,6 +1996,19 @@
   });
 
   document.addEventListener("click", async (e) => {
+    const lBtn = e.target.closest(".listen-answer-btn");
+    if (lBtn) {
+      const card = lBtn.closest(".msg-card");
+      let text = answerTextForTranslation(card);
+      const tr = card && card.querySelector(".mayura-translation-text");
+      let lang = detectAnswerLanguage(text, "en-IN");
+      if (tr && tr.textContent.trim() && card.dataset.listenTranslation === "1") {
+        text = tr.textContent.trim();
+        lang = detectAnswerLanguage(text, lang);
+      }
+      await playSpokenSummary(lBtn, text, null, { defaultLabel: "Listen", languageCode: lang });
+      return;
+    }
     const tBtn = e.target.closest(".translate-answer-btn");
     if (tBtn) {
       const card = tBtn.closest(".msg-card");
@@ -1950,8 +2062,27 @@
     const pg = Number(btn.dataset.page) || 1;
     loadInspectorPage(fid, pg, true);
     // On phones the inspector is its own pane — bring the cited page straight into view.
-    if (isMobileWorkspace()) setMobilePane("inspector");
+    if (isMobileWorkspace()) revealInspectorOnMobile();
   });
+
+  // v11.10: phones — switch to the PDF pane and scroll the rendered page into the viewport.
+  function revealInspectorOnMobile() {
+    if (!isMobileWorkspace()) return;
+    setMobilePane("inspector");
+    const bring = () => {
+      const target = $("inspectorHeader") || document.querySelector(".ws-right");
+      if (!target) return;
+      try { target.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { target.scrollIntoView(); }
+      const paneBar = $("mobilePaneBar");
+      const topEl = paneBar && paneBar.offsetParent !== null ? paneBar : target;
+      const y = window.scrollY + topEl.getBoundingClientRect().top - 4;
+      window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+      const body = $("inspectorBody");
+      if (body) body.scrollTop = 0;
+    };
+    window.requestAnimationFrame(() => window.requestAnimationFrame(bring));
+    window.setTimeout(bring, 350);
+  }
 
 
   const PRISM_TONE_COPY = {
@@ -2658,6 +2789,30 @@
   // ---------------------------------------------------------------------------
   // Bhav v9: Original Hook — Tip / Claim vs. Filing Fact-Checker
   // ---------------------------------------------------------------------------
+  // v11.10: desktop Tips panel scrolls; bring the verdict stamp + "Actual Filing Fact" into reach.
+  function revealClaimVerdictOnDesktop(out) {
+    if (!out || isMobileWorkspace()) return;
+    window.requestAnimationFrame(() => {
+      const card = out.querySelector(".claim-verdict-card");
+      if (!card) return;
+      const panel = $("tab-claim");
+      const fact = card.querySelector(".claim-fact-box") || card;
+      if (panel && panel.scrollHeight > panel.clientHeight + 2) {
+        const pr = panel.getBoundingClientRect();
+        const fr = fact.getBoundingClientRect();
+        if (fr.bottom > pr.bottom - 8 || card.getBoundingClientRect().top < pr.top) {
+          const delta = fr.bottom > pr.bottom - 8 ? fr.bottom - pr.bottom + 24 : 0;
+          const topDelta = card.getBoundingClientRect().top - pr.top - 8;
+          // Prefer showing the stamp too: scroll so card top is visible if the card fits.
+          const fits = card.getBoundingClientRect().height <= panel.clientHeight - 16;
+          panel.scrollTo({ top: Math.max(0, panel.scrollTop + (fits ? topDelta : delta)), behavior: "smooth" });
+        }
+      } else if (card.scrollIntoView) {
+        try { fact.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch {}
+      }
+    });
+  }
+
   async function runClaimCheck(claimTextOverride, filingIdOverride) {
     if (filingIdOverride && filingIdOverride !== state.activeFilingId) {
       state.activeFilingId = filingIdOverride;
@@ -2758,6 +2913,7 @@
         });
       }
       const claimHearBtn = $("claimHearBtn");
+      revealClaimVerdictOnDesktop(out);
       const claimHearNote = $("claimHearNote");
       if (claimHearBtn) {
         const spokenVerdict = "Verdict: " + verdict + ". " + (data.headline || "") + " " + (data.actual_filing_fact || "");
@@ -3183,6 +3339,22 @@
     bar.hidden = false;
     pinVoiceCallFab(widget);
   }
+
+  // v11.10: Escape closes the Upload PDF modal, Benchmarks modal and transient popovers.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    let closed = false;
+    const up = $("uploadModal");
+    if (up && up.classList.contains("open")) { setUploadModal(false); closed = true; }
+    const bm = $("benchmarksModal");
+    if (bm && bm.classList.contains("open")) { setBenchmarksModal(false); closed = true; }
+    document.querySelectorAll(".instrument-typeahead").forEach((l) => {
+      if (!l.hidden) { l.hidden = true; closed = true; }
+    });
+    const notice = $("tickerNotice");
+    if (notice) { notice.remove(); closed = true; }
+    if (closed) e.stopPropagation();
+  });
 
   async function init() {
     $("navOpenTerminalBtn").addEventListener("click", () => switchView("workspace"));
@@ -4142,6 +4314,126 @@
     }
   }
 
+
+  // ---------------------------------------------------------------------------
+  // v11.10: typo suggestions ("relaince" -> RELIANCE) + one honest unknown-ticker state
+  // ---------------------------------------------------------------------------
+  function clearTickerNotice() {
+    const n = $("tickerNotice");
+    if (n) n.remove();
+  }
+
+  function showTickerNotice(html) {
+    clearTickerNotice();
+    const form = $("marketTickerForm");
+    if (!form) return null;
+    const box = document.createElement("div");
+    box.id = "tickerNotice";
+    box.className = "ticker-notice";
+    box.setAttribute("role", "status");
+    box.innerHTML = html;
+    form.insertAdjacentElement("afterend", box);
+    return box;
+  }
+
+  const TICKER_NOT_FOUND_TEXT = "Ticker not found in NSE/BSE master";
+
+  function showUnknownTickerState(val) {
+    const sym = String(val || "").trim().toUpperCase();
+    liveStockSeq++;
+    state.activeFilingId = null;
+    state.lastMoneyCheckKey = null;
+    state.activeLiveStock = {
+      rawSymbol: val,
+      symbol: sym,
+      resolvedSymbol: sym,
+      company: sym,
+      exchange: "NSE / BSE",
+      status: "unknown_ticker",
+      filingId: null,
+      message: TICKER_NOT_FOUND_TEXT + ": " + sym + ". Check the spelling or search by company name.",
+    };
+    _setDynamicFilingOption("__live__", sym + " (Not found)", sym);
+    renderKpiLedger();
+    resetFilingPanels("__live__");
+    const chatFeed = $("chatFeed");
+    if (chatFeed) {
+      chatFeed.innerHTML =
+        '<div class="empty-state ticker-not-found"><h3>' + escapeHtml(TICKER_NOT_FOUND_TEXT) + "</h3><p>“" +
+        escapeHtml(sym) + '” is not an NSE symbol, BSE symbol, BSE scrip code or listed company name. Check the spelling or search by company name (e.g. Infosys, 500180).</p></div>';
+    }
+    state.marketStripKey = sym;
+    const main = $("marketStripMain");
+    if (main) {
+      main.innerHTML =
+        '<span class="market-strip-kicker">NSE SNAPSHOT</span>' +
+        '<span class="market-strip-symbol">' + escapeHtml(sym) + "</span>" +
+        '<span class="market-strip-meta">' + escapeHtml(TICKER_NOT_FOUND_TEXT) + "</span>";
+    }
+    const bse = $("liveBseUpdates");
+    if (bse) {
+      state.liveBseUpdatesKey = sym;
+      _liveBseSeq++;
+      if ($("liveBseUpdatesSymbol")) $("liveBseUpdatesSymbol").textContent = sym;
+      if ($("liveBseUpdatesSummary")) $("liveBseUpdatesSummary").textContent = TICKER_NOT_FOUND_TEXT;
+      const listEl = $("liveBseUpdatesList");
+      if (listEl) listEl.innerHTML = '<div class="live-bse-empty">' + escapeHtml(TICKER_NOT_FOUND_TEXT) + ": " + escapeHtml(sym) + "</div>";
+    }
+    _setInspectorMessage(
+      sym + " · " + TICKER_NOT_FOUND_TEXT,
+      "NSE/BSE Master",
+      '<div class="empty-state ticker-not-found"><h3>' + escapeHtml(TICKER_NOT_FOUND_TEXT) + "</h3><p>No filing can be loaded for “" +
+        escapeHtml(sym) + "” because it is not a listed NSE/BSE company.</p></div>"
+    );
+    showTickerNotice(
+      "<strong>" + escapeHtml(TICKER_NOT_FOUND_TEXT) + "</strong>: “" + escapeHtml(sym) + "”. Check the spelling or search by company name."
+    );
+  }
+
+  function showDidYouMean(val, results) {
+    const chips = results.slice(0, 3).map((r) => {
+      const sym = r.symbol || r.nse_symbol || r.bse_symbol || r.bse_code || "";
+      return '<button type="button" class="did-you-mean-chip" data-sym="' + escapeHtml(sym) + '">Did you mean ' +
+        escapeHtml(sym) + "?" + (r.name ? ' <span class="did-you-mean-name">' + escapeHtml(r.name) + "</span>" : "") + "</button>";
+    }).join("");
+    const box = showTickerNotice(
+      '<span class="ticker-notice-label">No exact match for “' + escapeHtml(val) + '”.</span> ' + chips
+    );
+    if (!box) return;
+    box.querySelectorAll(".did-you-mean-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const sym = chip.dataset.sym;
+        clearTickerNotice();
+        const inp = $("marketTickerInput");
+        if (inp) inp.value = sym;
+        selectLiveStock(sym);
+      });
+    });
+  }
+
+  // Returns true when the submit was handled here (suggestion or unknown ticker shown).
+  async function handleTickerSubmitGuards(val) {
+    clearTickerNotice();
+    if (_matchCuratedFiling(val)) return false;
+    try {
+      const res = await fetch("/api/instruments/search?limit=5&q=" + encodeURIComponent(val));
+      if (!res.ok) return false;
+      const data = await res.json();
+      const results = Array.isArray(data.results) ? data.results : [];
+      if (data.fuzzy && results.length) {
+        showDidYouMean(val, results);
+        return true;
+      }
+      if (!results.length && !data.exact) {
+        showUnknownTickerState(val);
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
   function initConcallAndMarketUi() {
     if ($("concallInputsToggle")) {
       $("concallInputsToggle").addEventListener("click", () => {
@@ -4190,6 +4482,7 @@
         const inp = $("marketTickerInput");
         const val = (inp && inp.value || "").trim();
         if (!val) return;
+        if (await handleTickerSubmitGuards(val)) return;
         selectLiveStock(val);
       });
     }

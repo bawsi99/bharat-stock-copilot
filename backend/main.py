@@ -2089,10 +2089,33 @@ async def instruments_search_endpoint(q: str = "", limit: int = 10) -> dict[str,
     started = time.perf_counter()
     results = instruments.search_instruments(query, limit, load=False) if query else []
     took_ms = round((time.perf_counter() - started) * 1000.0, 2)
+    fuzzy = bool(results) and all(r.get("fuzzy") for r in results)
+    exact = False
+    if query:
+        qu = query.upper().strip()
+        for r in results:
+            syms = {str(r.get(k) or "").upper() for k in ("symbol", "nse_symbol", "bse_symbol", "bse_code", "isin")}
+            if qu in syms or (r.get("matched_alias") and str(r.get("matched_alias")).upper() == qu):
+                exact = True
+                break
+        if not fuzzy and instruments.lookup_instrument(query, load=False) is not None:
+            exact = True
+    suggestions = []
+    if results and not exact:
+        for r in results[:3]:
+            suggestions.append({
+                "symbol": r.get("symbol"),
+                "name": r.get("name"),
+                "fuzzy": bool(r.get("fuzzy")),
+            })
     return {
         "query": query,
         "count": len(results),
         "results": results,
+        "fuzzy": fuzzy,
+        "exact": exact,
+        "suggestions": suggestions,
+        "did_you_mean": (suggestions[0]["symbol"] if fuzzy and suggestions else None),
         "took_ms": took_ms,
         "universe": instruments.catalog_stats(),
     }

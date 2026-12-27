@@ -38,7 +38,32 @@ class ParsedFiling:
     chunks: list[DocumentChunk]
 
 
+PDF_LIGATURES = {
+    "\ufb00": "ff",
+    "\ufb01": "fi",
+    "\ufb02": "fl",
+    "\ufb03": "ffi",
+    "\ufb04": "ffl",
+    "\ufb05": "st",
+    "\ufb06": "st",
+}
+
+
+def normalize_pdf_ligatures(text: str) -> str:
+    """Turn PDF ligature glyphs (e.g. 'O\ufb03cer') back into plain letters."""
+    if not text:
+        return text
+    for lig, plain in PDF_LIGATURES.items():
+        if lig in text:
+            text = text.replace(lig, plain)
+    # Some extractors emit U+01AF 'Ư' where an 'ff' ligature belongs ("OƯicer" -> "Officer").
+    if "\u01af" in text or "\u01b0" in text:
+        text = re.sub("(?<=[A-Za-z])[\u01af\u01b0](?=[A-Za-z])", "ff", text)
+    return text
+
+
 def _clean_text(text: str) -> str:
+    text = normalize_pdf_ligatures(text)
     text = text.replace("\u00a0", " ")
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)

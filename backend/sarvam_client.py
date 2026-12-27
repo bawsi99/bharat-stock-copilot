@@ -53,6 +53,15 @@ def dictate_language_code(language_code: str) -> str:
     return DICTATE_LANGUAGE_MAP.get(language_code, language_code)
 
 
+# v11.10 glossary guard: keep "sequentially"/"QoQ" distinct from "year-on-year"/"YoY" by
+# shielding these comparison-period terms (as letters-only placeholders) from Mayura, which
+# can otherwise blur sequential growth into year-on-year growth in regional languages.
+_PERIOD_TERM_RE = re.compile(
+    r"\b(?:quarter[-\s]on[-\s]quarter|year[-\s]on[-\s]year|year[-\s]over[-\s]year|sequential(?:ly)?|QoQ|YoY|Q-o-Q|Y-o-Y)\b",
+    re.IGNORECASE,
+)
+
+
 def _protect_fiscal_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
     """Replace fiscal period tags (e.g. 'Q2 FY27') with digit-free placeholders before Mayura translation."""
     replacements: list[tuple[str, str]] = []
@@ -66,6 +75,7 @@ def _protect_fiscal_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
         return token
 
     protected = _FISCAL_TOKEN_RE.sub(_sub, text)
+    protected = _PERIOD_TERM_RE.sub(_sub, protected)
     return protected, replacements
 
 

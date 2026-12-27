@@ -5454,3 +5454,181 @@ body.view-workspace {
   body.view-workspace #tab-claim .claim-form { margin-bottom: 10px; }
   body.view-workspace #tab-claim.tab-panel.active { padding-bottom: 88px; }
 }
+
+/* ==========================================================================
+   Bhav v11.10 — Round 2 UX & visual fixes
+   ========================================================================== */
+
+/* 60s Audio Brief player: let the waveform shrink so the timestamp never spills
+   past the player border (canvas intrinsic width is 420px otherwise). */
+.audio-studio {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.audio-controls-row {
+  min-width: 0;
+  max-width: 100%;
+}
+.wave-canvas {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.audio-time {
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Side-by-side inspector: don't let the tall Gemma 4 card squash the PDF / vision
+   text row to a 34px strip (grid items with overflow:auto can shrink to 0). */
+.inspector-body.split-view {
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+.inspector-body.split-view > .pdf-stage,
+.inspector-body.split-view > .vision-panel {
+  min-height: min-content;
+  align-self: start;
+}
+.inspector-body.split-view > .vision-panel {
+  max-height: none;
+  overflow: visible;
+  min-width: 0;
+}
+.vision-panel h4,
+.vision-panel h4.vision-text-pill {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.45;
+  position: static;
+}
+
+/* Gemma 4 markdown bullets */
+.md-bullets {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+  list-style: disc;
+}
+.md-bullets li {
+  margin: 2px 0;
+  line-height: 1.55;
+}
+.md-bullets li::marker {
+  color: var(--gold, #d8b36a);
+}
+
+/* PDF page image loading state */
+.pdf-stage {
+  position: relative;
+}
+.pdf-stage img.is-loading {
+  opacity: 0;
+  min-height: 240px;
+}
+.pdf-page-loading {
+  position: absolute;
+  inset: 0;
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-stone, #a8a29e);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed var(--border-hairline, rgba(255, 255, 255, 0.12));
+  border-radius: 4px;
+  z-index: 1;
+}
+
+/* Ticker typo suggestions + unknown ticker notice */
+.ticker-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 2px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: var(--text-stone, #a8a29e);
+  border: 1px solid var(--gold-border, rgba(216, 179, 106, 0.35));
+  border-radius: 6px;
+  background: rgba(216, 179, 106, 0.05);
+}
+.did-you-mean-chip {
+  cursor: pointer;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--gold, #d8b36a);
+  background: transparent;
+  color: var(--gold-bright, #e6c98a);
+  font: inherit;
+  font-size: 12.5px;
+}
+.did-you-mean-chip .did-you-mean-name {
+  opacity: 0.7;
+  margin-left: 4px;
+}
+.listen-answer-btn.is-playing {
+  color: var(--gold-bright, #e6c98a);
+}
+
+@media (min-width: 1081px) {
+  /* Desktop Tips panel: scroll inside the panel so the verdict proof is reachable. */
+  body.view-workspace .ws-left {
+    overflow: hidden;
+    min-height: 0;
+  }
+  body.view-workspace #tab-claim.tab-panel.active,
+  body.view-workspace #tab-compare.tab-panel.active,
+  body.view-workspace #tab-brief.tab-panel.active,
+  body.view-workspace #tab-flags.tab-panel.active {
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+    flex: 1 1 auto;
+    scroll-padding-bottom: 84px;
+  }
+  #tab-claim #claimOutput.panel-output {
+    overflow: visible;
+  }
+
+  /* Desktop floating voice button: keep it off the right edge of the PDF page. */
+  body.view-workspace .ws-right .inspector-body {
+    padding-right: 76px;
+    padding-bottom: 84px;
+  }
+}
+
+@media (max-width: 900px) {
+  .inspector-back-btn {
+    display: inline-flex;
+  }
+  body.pane-inspector .ws-right {
+    scroll-margin-top: 6px;
+  }
+  body.pane-inspector #inspectorHeader {
+    scroll-margin-top: 6px;
+  }
+}
+
+/* v11.10 mobile citation: the v11.9 rule `body.view-workspace .ws-left { display:flex }`
+   overrode the pane switch, so tapping a citation left the answer on screen and the PDF
+   pane stacked far below. Make the inspector pane actually replace the research pane. */
+@media (max-width: 900px) {
+  body.view-workspace.pane-inspector .ws-left {
+    display: none;
+  }
+  body.view-workspace.pane-inspector .ws-right {
+    display: flex;
+  }
+}
