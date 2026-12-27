@@ -357,7 +357,12 @@
             <p class="claim-panel-sub">Pick a Q2 FY27 concall excerpt, record live from your mic, or upload an audio clip (.wav, .mp3, .webm, .m4a, .ogg). Saaras transcribes, Sarvam Translate renders your language, and Bhav verifies management numbers against the indexed PDF.</p>
           </div>
 
-          <div class="concall-controls">
+          <div class="concall-compact-bar" id="concallCompactBar" hidden>
+            <button type="button" class="concall-compact-toggle" id="concallInputsToggle" aria-expanded="false" aria-controls="concallControls">Change concall / Upload audio / Paste text</button>
+            <span class="concall-compact-current" id="concallCompactCurrent"></span>
+          </div>
+
+          <div class="concall-controls" id="concallControls">
             <div class="live-concall-bar" aria-label="Fetch live latest concall for any NSE or BSE stock">
               <div class="live-concall-head">
                 <span class="concall-samples-label">Fetch live latest concall (any NSE/BSE stock)</span>

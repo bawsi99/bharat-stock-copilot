@@ -986,6 +986,14 @@ def _figure_tokens(text: str) -> list[tuple[str, int, int]]:
         # Fiscal/quarter labels (FY27, Q2, H1, 9M) are periods, not quoted figures.
         if re.search(r"(?:FY|Q|H|M|CY)\s?'?$", text[max(0, m.start() - 3):m.start()], re.IGNORECASE):
             continue
+        # Month-year labels (Sep'26, Jun’26, Sept '26) are dates, not quoted figures.
+        # Otherwise "26" in "Sep'26" was restored to "26.1" from an unrelated "26.1%".
+        if re.search(
+            r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s?['’‘-]\s?$",
+            text[max(0, m.start() - 8):m.start()],
+            re.IGNORECASE,
+        ):
+            continue
         out.append((m.group(1).replace(",", "") + (m.group(2) or ""), m.start(), m.end()))
     return out
 
@@ -1055,6 +1063,21 @@ def _drop_page_tags(text: str, dropped: set[int]) -> str:
     return re.sub(r"[ \t]{2,}", " ", cleaned).replace(" .", ".").strip()
 
 
+# Footnote / citation markers glued onto a date or number, e.g. "Sep'26.1" or "11.5%.2".
+_GLUED_DATE_FOOTNOTE_RE = re.compile(
+    r"\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s?['’]\d{2})\.(\d)(?![\d%])"
+)
+_GLUED_PCT_FOOTNOTE_RE = re.compile(r"(\d(?:\.\d+)?%)\.(\d)(?!\d)")
+
+
+def clean_glued_footnote_markers(text: str) -> str:
+    """Remove footnote digits glued to a month-year label or percentage ("Sep'26.1" -> "Sep'26")."""
+    if not text:
+        return text
+    cleaned = _GLUED_DATE_FOOTNOTE_RE.sub(r"\1", text)
+    return _GLUED_PCT_FOOTNOTE_RE.sub(r"\1", cleaned)
+
+
 def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[str, Any]:
     """Restore 1-decimal table precision, strip citations on abstentions, deduplicate, and drop unsupported pages."""
     if not isinstance(payload, dict):
@@ -1069,8 +1092,10 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
             return payload
         out = dict(payload)
         cache: dict[str, str | None] = {}
-        answer = _restore_precision(str(out.get("answer") or ""), page_texts, cache)
-        spoken = _restore_precision(str(out.get("spoken_summary") or ""), page_texts, cache)
+        answer = clean_glued_footnote_markers(_restore_precision(str(out.get("answer") or ""), page_texts, cache))
+        spoken = clean_glued_footnote_markers(
+            _restore_precision(str(out.get("spoken_summary") or ""), page_texts, cache)
+        )
 
         citations = [dict(c) if isinstance(c, dict) else c for c in (out.get("citations") or [])]
         cited = {int(c.get("page")) for c in citations if isinstance(c, dict) and str(c.get("page", "")).isdigit()}

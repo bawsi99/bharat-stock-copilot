@@ -209,6 +209,11 @@
     document.querySelectorAll(".tab-panel").forEach((p) => {
       p.classList.toggle("active", p.id === "tab-" + tabName);
     });
+    const concallTab = $("tab-concall");
+    document.body.classList.toggle(
+      "concall-result-open",
+      tabName === "concall" && !!concallTab && concallTab.classList.contains("concall-has-result")
+    );
   }
 
   function resolveFilingIdFromCompany(companyLabel) {
@@ -3283,18 +3288,23 @@
       "<span>Concall Live · " + escapeHtml(data.company || fid) + " → " + escapeHtml(data.target_language_name || data.target_language) + "</span>" +
       '<span class="meta-caption"><span>' + escapeHtml(fmtSecs(data.latency_ms)) + "</span></span>" +
       "</div>" +
+      '<div class="concall-takeaways-hero">' +
+      (takeawaysHtml || '<div class="concall-takeaways"><div class="concall-col-label">Guidance &amp; Filing Verification</div></div>') +
+      '<div class="concall-hero-audio">' +
+      '<button type="button" class="btn-card-action" id="concallHearBtn" data-default-label="Hear translated takeaway">Hear translated takeaway</button>' +
+      '<div class="hear-summary-note" id="concallHearNote" aria-live="polite"></div>' +
+      "</div>" +
+      "</div>" +
       '<div class="concall-factcheck-strip">' +
       '<div class="concall-fc-head">' +
       '<span class="concall-verdict-pill ' + _verdictCssClass(data.verdict) + '">' + escapeHtml(data.verdict || "UNVERIFIED") + "</span>" +
       '<div class="sources-row" style="margin:0;">' + pageButtons + "</div>" +
       "</div>" +
-      '<div class="msg-body" style="margin-bottom:10px;">' + renderRichMarkdown(data.verdict_detail || "", fid) + "</div>" +
-      '<div class="card-action-row" style="margin:0;">' +
-      '<button type="button" class="btn-card-action" id="concallHearBtn" data-default-label="Hear translated takeaway">Hear translated takeaway</button>' +
-      "</div>" +
-      '<div class="hear-summary-note" id="concallHearNote" aria-live="polite"></div>' +
+      '<div class="msg-body" style="margin-bottom:0;">' + renderRichMarkdown(data.verdict_detail || "", fid) + "</div>" +
       "</div>" +
       noteHtml +
+      '<details class="concall-excerpt-details">' +
+      "<summary>Show original &amp; translated transcript</summary>" +
       '<div class="concall-grid">' +
       '<div class="concall-col">' +
       '<div class="concall-col-label">Original English Transcript</div>' +
@@ -3305,9 +3315,11 @@
       '<div class="concall-col-body">' + escapeHtml(data.translated_transcript || "") + "</div>" +
       "</div>" +
       "</div>" +
-      takeawaysHtml +
+      "</details>" +
       traceHtml +
       "</div>";
+
+    setConcallResultLayout(true, (data.company || fid || "") + " · " + (data.target_language_name || ""));
 
     const hearBtn = out.querySelector("#concallHearBtn");
     const hearNote = out.querySelector("#concallHearNote");
@@ -3423,6 +3435,49 @@
     return String((data && (data.resolved_symbol || data.symbol)) || "").trim().toUpperCase();
   }
 
+
+  function setConcallResultLayout(active, label) {
+    const tab = $("tab-concall");
+    if (!tab) return;
+    tab.classList.toggle("concall-has-result", !!active);
+    tab.classList.toggle("concall-inputs-collapsed", !!active);
+    document.body.classList.toggle("concall-result-open", !!active);
+    const bar = $("concallCompactBar");
+    const toggle = $("concallInputsToggle");
+    if (bar) bar.hidden = !active;
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.textContent = "Change concall / Upload audio / Paste text";
+    }
+    const cur = $("concallCompactCurrent");
+    if (cur) cur.textContent = label || "";
+    if (active) {
+      requestAnimationFrame(() => {
+        const out = $("concallOutput");
+        if (!out) return;
+        out.scrollTop = 0;
+        // Keep the compact "Change concall" bar visible: scroll the tab itself to the top
+        // (scrollIntoView would push the bar out of view inside the scrollable tab).
+        if (tab) tab.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
+  }
+
+  function concallNoticeHtml(data) {
+    if (!data || !data.notice) return "";
+    const links = [];
+    const cover = _safeHttpUrl(data.cover_letter_pdf_url);
+    const site = _safeHttpUrl(data.company_website_url);
+    if (cover) links.push('<a href="' + escapeHtml(cover) + '" target="_blank" rel="noopener noreferrer">BSE cover letter ↗</a>');
+    if (site) links.push('<a href="' + escapeHtml(site) + '" target="_blank" rel="noopener noreferrer">Company website ↗</a>');
+    return (
+      '<div class="concall-cover-notice" role="note">' +
+      escapeHtml(data.notice) +
+      (links.length ? '<div class="live-concall-links" style="margin-top:6px;">' + links.join(" · ") + "</div>" : "") +
+      "</div>"
+    );
+  }
+
   function renderLiveConcallResult(data) {
     const out = $("concallOutput");
     if (!out) return;
@@ -3461,22 +3516,34 @@
 
     const takeaways = Array.isArray(data.takeaways) ? data.takeaways : [];
     const takeawaysHtml = takeaways.length
-      ? '<div class="concall-takeaways"><div class="concall-col-label">Key Management Takeaways</div><ul>' +
+      ? '<div class="concall-takeaways"><div class="concall-col-label">Key Management Takeaways · Sarvam 105B</div><ul>' +
         takeaways.map((t) => "<li>" + escapeHtml(t) + "</li>").join("") +
         "</ul></div>"
-      : "";
+      : '<div class="concall-takeaways"><div class="concall-col-label">Key Management Takeaways · Sarvam 105B</div><p>' +
+        escapeHtml(data.translated_summary || "") +
+        "</p></div>";
 
     const noteHtml = data.translation_note
       ? '<div class="meta-caption" style="margin-top:8px;">' + escapeHtml(data.translation_note) + "</div>"
       : "";
 
     const traceHtml = renderPipelineTrace(data.pipeline_trace || []);
+    const excerptLabel =
+      data.content_kind === "quarterly_results" ? "quarterly results excerpt" : "translated management excerpt";
 
     out.innerHTML =
       '<div class="msg-card assistant concall-result-card live-concall-card">' +
       '<div class="msg-meta">' +
       "<span>" + escapeHtml(data.company || data.resolved_symbol) + aliasBadge + " → " + escapeHtml(data.target_language_name || data.target_language) + "</span>" +
       '<span class="meta-caption"><span>' + escapeHtml(fmtSecs(data.latency_ms)) + "</span></span>" +
+      "</div>" +
+      concallNoticeHtml(data) +
+      '<div class="concall-takeaways-hero">' +
+      takeawaysHtml +
+      '<div class="concall-hero-audio">' +
+      '<button type="button" class="btn-card-action" id="liveConcallHearBtn" data-default-label="Hear translated takeaway">Hear translated takeaway</button>' +
+      '<div class="card-action-note" id="liveConcallHearNote"></div>' +
+      "</div>" +
       "</div>" +
       '<div class="concall-factcheck-strip">' +
       '<div class="concall-fc-head">' +
@@ -3491,14 +3558,12 @@
       _concallQuoteHtml(_liveConcallQuoteSymbol(data), null) +
       "</div>" +
       (data.headline ? '<div class="live-concall-headline">' + escapeHtml(data.headline) + "</div>" : "") +
-      '<div class="card-action-row" style="margin:8px 0 0;">' +
-      '<button type="button" class="btn-card-action" id="liveConcallHearBtn" data-default-label="Hear translated takeaway">Hear translated takeaway</button>' +
       "</div>" +
-      '<div class="card-action-note" id="liveConcallHearNote"></div>' +
-      "</div>" +
+      '<details class="concall-excerpt-details">' +
+      "<summary>Show original &amp; " + escapeHtml(excerptLabel) + "</summary>" +
       '<div class="concall-grid">' +
       '<div class="concall-col">' +
-      '<div class="concall-col-label">Original English Concall Excerpt</div>' +
+      '<div class="concall-col-label">Original English Excerpt</div>' +
       '<div class="concall-col-body">' + escapeHtml(data.original_excerpt || "") + "</div>" +
       "</div>" +
       '<div class="concall-col">' +
@@ -3506,10 +3571,12 @@
       '<div class="concall-col-body">' + escapeHtml(data.translated_excerpt || "") + "</div>" +
       "</div>" +
       "</div>" +
-      takeawaysHtml +
+      "</details>" +
       noteHtml +
       traceHtml +
       "</div>";
+
+    setConcallResultLayout(true, (data.company || data.resolved_symbol || "") + " · " + (data.target_language_name || ""));
 
     loadLiveConcallQuote(_liveConcallQuoteSymbol(data));
     loadLiveBseUpdates(_liveConcallQuoteSymbol(data));
@@ -3566,6 +3633,19 @@
   }
 
   function initConcallAndMarketUi() {
+    if ($("concallInputsToggle")) {
+      $("concallInputsToggle").addEventListener("click", () => {
+        const tab = $("tab-concall");
+        if (!tab) return;
+        const collapsed = tab.classList.toggle("concall-inputs-collapsed");
+        const toggle = $("concallInputsToggle");
+        toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        toggle.textContent = collapsed
+          ? "Change concall / Upload audio / Paste text"
+          : "Hide concall inputs";
+      });
+    }
+
     if ($("judgeConcallBtn")) {
       $("judgeConcallBtn").addEventListener("click", () => {
         switchTab("concall");

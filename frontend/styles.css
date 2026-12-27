@@ -4874,3 +4874,146 @@ body.view-workspace {
   border-color: var(--tone-positive);
   color: var(--tone-positive);
 }
+
+
+/* ==========================================================================
+   Bhav v11.4 Step 1: Concall Translator visibility on laptop & mobile
+   ========================================================================== */
+#tab-concall.concall-has-result {
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+#tab-concall.concall-has-result .concall-panel-head {
+  display: none;
+}
+#tab-concall.concall-inputs-collapsed .concall-controls {
+  display: none;
+}
+.concall-compact-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--bg-carbon);
+  flex-shrink: 0;
+}
+.concall-compact-bar[hidden] {
+  display: none;
+}
+.concall-compact-toggle {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--gold-bright);
+  background: var(--gold-dim);
+  border: 1px solid var(--gold-border);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.concall-compact-current {
+  font-size: 12px;
+  color: var(--text-stone);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#tab-concall.concall-has-result #concallOutput {
+  flex: 1 0 auto;
+  min-height: 440px;
+  overflow-y: auto;
+}
+.concall-takeaways-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  background: var(--bg-carbon);
+  border: 1px solid var(--gold-border);
+  border-radius: var(--radius-xs);
+}
+.concall-takeaways-hero .concall-takeaways {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+.concall-takeaways-hero ul {
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.concall-hero-audio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 170px;
+}
+.concall-excerpt-details {
+  margin-top: 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-xs);
+  background: var(--bg-titanium);
+}
+.concall-excerpt-details > summary {
+  cursor: pointer;
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-stone);
+}
+.concall-excerpt-details[open] > summary {
+  border-bottom: 1px solid var(--border-hairline);
+}
+.concall-excerpt-details .concall-grid {
+  margin: 0;
+  padding: 12px;
+}
+.concall-cover-notice {
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(201, 154, 86, 0.45);
+  background: var(--tone-watch-bg);
+  color: var(--text-alabaster);
+  border-radius: var(--radius-xs);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.concall-cover-notice a {
+  color: var(--gold-bright);
+}
+@media (max-width: 900px) {
+  .ws-left:has(#tab-concall.concall-has-result),
+  .ws-main:has(#tab-concall.concall-has-result) {
+    overflow: hidden;
+  }
+  #tab-concall.concall-has-result #concallOutput {
+    min-height: 0;
+    padding: 12px;
+  }
+  .concall-compact-bar {
+    padding: 8px 12px;
+  }
+  .concall-takeaways-hero {
+    grid-template-columns: 1fr;
+  }
+  .concall-hero-audio {
+    align-items: flex-start;
+    min-width: 0;
+  }
+}
+/* On phones the market chrome above the workspace leaves the concall pane short;
+   while a concall result is open, give that pane the screen so the result is readable. */
+@media (max-width: 900px) {
+  body.concall-result-open #kpiLedger,
+  body.concall-result-open #marketStrip,
+  body.concall-result-open #liveBseUpdates,
+  body.concall-result-open #voiceAgentBar {
+    display: none;
+  }
+}

@@ -69,11 +69,141 @@ def _protect_fiscal_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
     return protected, replacements
 
 
+# Mayura sometimes spells an unrestored placeholder out letter by letter, e.g.
+# "ZXFISCALABXZ" -> a run of Indic letter names. Map every Latin letter to the
+# spellings Mayura uses across Indian scripts, tolerating dots/spaces between them.
+_INDIC_LETTER_NAMES: dict[str, tuple[str, ...]] = {
+    "A": ("ए", "એ", "এ", "ਏ", "ଏ", "ஏ", "ఏ", "ಏ", "ഏ"),
+    "B": ("बी", "બી", "বি", "ਬੀ", "ବି", "பி", "బి", "ಬಿ", "ബി"),
+    "C": ("सी", "સી", "সি", "ਸੀ", "ସି", "ஸி", "సి", "ಸಿ", "സി"),
+    "D": ("डी", "ડી", "ডি", "ਡੀ", "ଡି", "டி", "డి", "ಡಿ", "ഡി"),
+    "E": ("ई", "ઈ", "ই", "ਈ", "ଇ", "ஈ", "ఈ", "ಈ", "ഈ"),
+    "F": ("एफ", "એફ", "এফ", "ਐਫ", "ଏଫ", "ଏଫ୍", "எப்", "ఎఫ్", "ఎಫ್", "എഫ്"),
+    "G": ("जी", "જી", "জি", "ਜੀ", "ଜି", "ஜி", "జి", "ಜಿ", "ജി"),
+    "H": ("एच", "એચ", "এচ", "ਐਚ", "ଏଚ୍", "எச்", "ఎచ్", "ఎಚ್", "എച്"),
+    "I": ("आय", "आय्", "आई", "આઈ", "আই", "ਆਈ", "ଆଇ", "ஐ", "ఐ", "ಐ", "ഐ"),
+    "J": ("जे", "જે", "জে", "ਜੇ", "ଜେ", "ஜே", "జె", "ಜೆ", "ജെ"),
+    "K": ("के", "કે", "কে", "ਕੇ", "କେ", "கே", "కె", "ಕೆ", "കെ"),
+    "L": ("एल", "એલ", "এল", "ਐਲ", "ଏଲ୍", "எல்", "ఎల్", "ఎಲ್", "എൽ", "എല്"),
+    "M": ("एम", "એમ", "এম", "ਐਮ", "ଏମ୍", "எம்", "ఎమ్", "ఎಮ್", "എം"),
+    "N": ("एन", "એન", "এন", "ਐਨ", "ଏନ୍", "என்", "ఎన్", "ఎನ್", "എൻ"),
+    "O": ("ओ", "ઓ", "ও", "ਓ", "ଓ", "ஓ", "ఓ", "ಓ", "ഓ"),
+    "P": ("पी", "પી", "পি", "ਪੀ", "ପି", "பி", "పి", "ಪಿ", "പി"),
+    "S": ("ਐੱਸ", "ਐਸ੍", "एस", "એસ", "এস", "ਐਸ", "ଏସ୍", "எஸ்", "ఎస్", "ఎಸ್", "എസ്"),
+    "X": ("ক্ষ", "ক্স", "क्ष", "एक्स", "क्स", "એક્સ", "এক্স", "ਐਕਸ", "ଏକ୍ସ", "ଏକ୍ସ୍", "எக்ஸ்", "ఎక్స్", "ఎಕ್ಸ್", "എക്സ്"),
+    "Z": ("ज़ेड", "ಝಡ್", "ಝೆಡ್", "जेड", "झेड", "જેડ", "জেড", "ਜੈਡ", "ਜੈੱਡ", "ଜେଡ୍", "ଜେଡ", "ஸெட்", "இசெட்", "జెడ్", "ಜೆಡ್", "ಸ್ಯಾಡ್", "സെഡ്", "ജെഡ്"),
+}
+_SPELLED_SEP = r"[\s.\u00b7\u2022\-\u0a71]*"
+_NUKTA_RE = re.compile("[़়਼]")
+_PRECOMPOSED_NUKTA = {
+    "क़": "क", "ख़": "ख", "ग़": "ग", "ज़": "ज", "ड़": "ड",
+    "ढ़": "ढ", "फ़": "फ", "य़": "य",
+}
+
+
+def _letter_pattern(ch: str) -> str:
+    names = _INDIC_LETTER_NAMES.get(ch.upper(), ())
+    return "(?:" + "|".join([re.escape(ch.upper()), re.escape(ch.lower())] + [re.escape(n) for n in names]) + ")"
+
+
+def _spelled_token_regex(token: str) -> re.Pattern[str]:
+    return re.compile(_SPELLED_SEP.join(_letter_pattern(ch) for ch in token))
+
+
+_Z_NAMES = (
+    "जेड", "झेड", "জেড", "ਜੈਡ", "ਜੈੱਡ", "જેડ",
+    "ଜେଡ", "ಝಡ", "ಜೆಡ", "జెడ", "ജെഡ", "സെഡ", "ஸெட",
+)
+_F_NAMES = ("एफ", "এফ", "ਐਫ", "એફ", "ଏଫ", "ಎಫ", "ఎఫ", "എഫ", "எப")
+
+
+def _restore_leftover_spelled_placeholders(text: str, replacements: list[tuple[str, str]]) -> str:
+    """Map leftover spelled-out ZXFISCAL placeholders (possibly missing a letter) back to fiscal tags."""
+    if not text or not replacements:
+        return text
+    z_alt = "|".join(re.escape(z) for z in _Z_NAMES)
+    # Z-name, 6-44 chars of the same script / dots / spaces (no sentence punctuation), Z-name.
+    run_re = re.compile(
+        "(?:" + z_alt + ")[ऀ-ൿ.\s·]{6,44}? (?:" + z_alt + ")[्்్്்]?\.?",
+        re.IGNORECASE | re.VERBOSE,
+    )
+    missing = [orig for _, orig in replacements]
+    for orig in [o for _, o in replacements]:
+        if orig in text and orig in missing:
+            missing.remove(orig)
+    spans = []
+    for m in run_re.finditer(text):
+        seg = m.group(0)
+        if any(f in seg for f in _F_NAMES):
+            spans.append(m.span())
+    if not spans or not missing:
+        return text
+    out: list[str] = []
+    last = 0
+    for i, (a, b) in enumerate(spans):
+        start = a
+        # include a combining nukta directly before the Z-name (e.g. za-nukta)
+        while start > last and text[start - 1] in "़়਼":
+            start -= 1
+        out.append(text[last:start])
+        out.append(missing[i] if i < len(missing) else missing[-1])
+        last = b
+    out.append(text[last:])
+    return "".join(out)
+
+
 def _restore_fiscal_tokens(text: str, replacements: list[tuple[str, str]]) -> str:
     restored = text
     for token, original in replacements:
         restored = re.sub(re.escape(token), original, restored, flags=re.IGNORECASE)
+    if not replacements:
+        return restored
+    try:
+        # Drop nuktas (Hindi za-nukta etc.) while remembering original offsets, so
+        # spelled letters line up regardless of nukta placement.
+        def _strip_nukta(value: str) -> tuple[str, list[int]]:
+            chars: list[str] = []
+            offsets: list[int] = []
+            for i, ch in enumerate(value):
+                if ch in "़়਼":
+                    continue
+                ch = _PRECOMPOSED_NUKTA.get(ch, ch)
+                chars.append(ch)
+                offsets.append(i)
+            offsets.append(len(value))
+            return "".join(chars), offsets
+
+        for token, original in replacements:
+            stripped, offsets = _strip_nukta(restored)
+            pieces: list[str] = []
+            last = 0
+            for m in _spelled_token_regex(token).finditer(stripped):
+                start = offsets[m.start()]
+                end = offsets[m.end()]
+                # swallow a trailing nukta/dot that belonged to the last spelled letter
+                while end < len(restored) and restored[end] in "़়਼":
+                    end += 1
+                pieces.append(restored[last:start])
+                pieces.append(original)
+                last = end
+            pieces.append(restored[last:])
+            restored = "".join(pieces)
+    except Exception:
+        pass
+    # Fallback: Mayura sometimes drops or alters a spelled letter (e.g. "...AL.B.ZED"
+    # instead of "...AL.A.B.X.ZED"). Any leftover spelled "Z ... FISCAL ... Z" run is
+    # still unmistakably a placeholder, so map leftovers to the tokens that were not
+    # restored yet, in order of appearance.
+    try:
+        restored = _restore_leftover_spelled_placeholders(restored, replacements)
+    except Exception:
+        pass
+    # Never leak an unrestored placeholder into user-facing text.
+    if re.search(r"ZXFISCAL[A-P]{2}XZ", restored, re.IGNORECASE):
+        fallback = replacements[0][1]
+        restored = re.sub(r"ZXFISCAL[A-P]{2}XZ", fallback, restored, flags=re.IGNORECASE)
     return restored
+
 
 DUBBING_LANGUAGE_NAMES: dict[str, str] = {
     "en-IN": "English",

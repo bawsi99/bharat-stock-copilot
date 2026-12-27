@@ -286,6 +286,13 @@ def _download_bse_pdf(attachment_name: str) -> tuple[bytes, str] | None:
 def _download_direct_pdf(url: str) -> tuple[bytes, str] | None:
     """Download a PDF URL directly (or via BSE AttachLive/AttachHis if AnnPdfOpen.aspx)."""
     parsed = urlparse(url)
+    if "pdf-viewer" in parsed.path.lower():
+        # Company IR pages often wrap the real PDF in a viewer, e.g.
+        # https://example.com/pdf-viewer?pdf=%2Fcontent%2F...%2FTranscript.pdf
+        inner = (parse_qs(parsed.query).get("pdf") or parse_qs(parsed.query).get("file") or [""])[0].strip()
+        if inner:
+            url = inner if inner.lower().startswith("http") else f"{parsed.scheme}://{parsed.netloc}/{inner.lstrip('/')}"
+            parsed = urlparse(url)
     if "bseindia.com" in parsed.netloc.lower() and "annpdfopen.aspx" in parsed.path.lower():
         qs = parse_qs(parsed.query)
         pname = (qs.get("Pname") or qs.get("pname") or [""])[0].strip()
@@ -366,6 +373,170 @@ def _is_cover_or_title_page(page_text: str) -> bool:
     return False
 
 
+# --- Bhav v11.4: real-world BSE transcript quality -------------------------------
+# Exchange intimation letters (e.g. Infosys "TO ALL STOCK EXCHANGES ... Please find
+# enclosed the transcripts") and participant rosters precede the actual call. They
+# must never reach Sarvam Translate: addresses, signature blocks and broken URLs
+# come back as garbled Hindi.
+
+_EXCHANGE_LETTER_MARKERS = (
+    "to all stock exchanges",
+    "to the stock exchange",
+    "bse limited",
+    "national stock exchange of india",
+    "new york stock exchange",
+    "department of corporate services",
+    "phiroze jeejeebhoy",
+    "bandra kurla complex",
+    "bandra – kurla complex",
+    "bandra-kurla complex",
+    "dalal street",
+    "dear sir",
+    "please find enclosed",
+    "please find attached",
+    "for your information and records",
+    "pursuant to regulation 30",
+    "regulation 30",
+    "yours faithfully",
+    "yours sincerely",
+    "yours truly",
+    "digitally signed by",
+    "company secretary",
+    "compliance officer",
+    "membership no",
+    "kindly take the same on record",
+    "take the same on record",
+    "thanking you",
+)
+
+_ROSTER_MARKERS = (
+    "corporate participants",
+    "management participants",
+    "conference call participants",
+    "participants:",
+    "journalists",
+    "analysts:",
+)
+
+_SPEECH_CUE_RE = re.compile(
+    r"\b(?:ladies and gentlemen|good\s+(?:morning|afternoon|evening|day)|thank you for joining|"
+    r"welcome (?:you all|everyone|all)|over to you|opening remarks|hand (?:the|this) (?:conference|call) over)\b",
+    re.I,
+)
+
+_SPEAKER_LABEL_RE = re.compile(
+    r"(?:^|\n)[ \t]*(?:moderator|operator|management|analyst|[A-Z][A-Za-z.'\-]+(?:[ \t]+[A-Z][A-Za-z.'\-]+){0,4})[ \t]*:[ \t]*(?:\n[ \t]*)?[A-Z\"“]"
+)
+
+_LONG_SENTENCE_RE = re.compile(r"[A-Za-z][^!?\n]{60,}?[.!?](?:\s|$)")
+
+
+_NON_SPEAKER_LABELS = {
+    "sub", "subject", "ref", "date", "cin", "tel", "fax", "email", "e-mail", "website", "phone",
+    "isin", "symbol", "encl", "enclosure", "enclosures", "time", "venue", "note", "notes",
+    "membership no", "membership no.", "scrip code", "din", "place", "contact",
+}
+
+
+def _has_speaker_label(page_text: str) -> bool:
+    for m in _SPEAKER_LABEL_RE.finditer(page_text):
+        label = m.group(0).strip().split(":", 1)[0].strip().lower()
+        if label in _NON_SPEAKER_LABELS:
+            continue
+        # Reference codes such as "MSIL: COS: NSE&BSE" are not speaker names.
+        if len(label) <= 5 and " " not in label:
+            continue
+        return True
+    return False
+
+
+def _prose_lines(page_text: str) -> list[str]:
+    """Lines that read like spoken prose (>= 9 words), ignoring headers, names and letter boilerplate."""
+    out = []
+    for ln in page_text.split("\n"):
+        s = re.sub(r"\s+", " ", ln).strip()
+        if len(s.split()) < 9:
+            continue
+        low = s.lower()
+        if any(m in low for m in _EXCHANGE_LETTER_MARKERS) or _WEBSITE_POINTER_RE.search(s):
+            continue
+        if re.match(r"^(?:sub|subject|ref)\s*[:\-]", low):
+            continue
+        out.append(s)
+    return out
+
+
+def _page_has_spoken_commentary(page_text: str) -> bool:
+    """True when a page contains actual call speech (moderator / management / Q&A)."""
+    prose = _prose_lines(page_text)
+    if _SPEECH_CUE_RE.search(page_text) and prose:
+        return True
+    if _has_speaker_label(page_text) and len(prose) >= 1:
+        return True
+    return len(prose) >= 4 and len(_LONG_SENTENCE_RE.findall(page_text)) >= 3
+
+
+def _is_exchange_letter_page(page_text: str) -> bool:
+    """Exchange intimation / covering letter page (address block, signatures, enclosures)."""
+    lower = page_text.lower()
+    hits = sum(1 for m in _EXCHANGE_LETTER_MARKERS if m in lower)
+    return hits >= 3 and not _page_has_spoken_commentary(page_text)
+
+
+def _is_roster_or_title_page(page_text: str) -> bool:
+    """Title or participant-roster page with no spoken commentary."""
+    if _page_has_spoken_commentary(page_text):
+        return False
+    lower = page_text.lower()
+    lines = [ln.strip() for ln in page_text.split("\n") if ln.strip()]
+    if not lines:
+        return True
+    short_ratio = sum(1 for ln in lines if len(ln.split()) <= 6) / len(lines)
+    if any(m in lower for m in _ROSTER_MARKERS) and short_ratio >= 0.6:
+        return True
+    if len(page_text.strip()) < 900 and short_ratio >= 0.75:
+        return True
+    return False
+
+
+_EXTRA_BOILERPLATE_LINE_RE = re.compile(
+    r"^(?:"
+    r"to\s+(?:all\s+)?(?:the\s+)?stock\s+exchanges?"
+    r"|new\s+york\s+stock\s+exchange"
+    r"|national\s+stock\s+exchange(?:\s+of\s+india(?:\s+limited|\s+ltd\.?)?)?"
+    r"|bse\s+limited"
+    r"|department\s+of\s+corporate\s+services"
+    r"|listing\s+(?:department|compliance)"
+    r"|(?:vice\s+president|general\s+manager|deputy\s+general\s+manager|assistant\s+vice\s+president)"
+    r"|dalal\s+street.*|.*bandra\s*[–\-]?\s*kurla\s+complex.*"
+    r"|mumbai\s*[–\-]?\s*\d{3}\s*\d{3}.*"
+    r"|dear\s+sir.*"
+    r"|please\s+find\s+(?:enclosed|attached).*"
+    r"|.*(?:hosted|uploaded|available)\s+on\s+the\s+(?:company[’']?s?\s+)?website.*"
+    r"|.*for\s+your\s+information\s+and\s+records\.?"
+    r"|kindly\s+take\s+.*record\.?|.*take\s+the\s+same\s+on\s+record\.?"
+    r"|thanking\s+you,?"
+    r"|yours\s+(?:truly|faithfully|sincerely),?"
+    r"|digitally\s+signed\s+by.*"
+    r"|membership\s+no\.?\s*[:\-]?.*"
+    r"|date\s*:\s*\d{4}\.\d{2}\.\d{2}.*"
+    r"|\d{1,2}:\d{2}:\d{2}\s*[+\-]\d{2}[’:']?\d{2}"
+    r"|.*\b(?:company\s+secretary|compliance\s+officer)\b.*"
+    r"|external\s+document\b.*"
+    r"|page\s*\|?\s*\d+(?:\s+of\s+\d+)?"
+    r"|(?:https?\s*:?\s*/?/?|www\.)\S*.*"
+    r"|[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?:com|in|html|pdf)(?:/\S*)?"
+    r"|\d{4}/\S*\.html"
+    r")$",
+    re.I,
+)
+
+_SIGNATURE_CONTEXT_RE = re.compile(
+    r"digitally\s+signed\s+by|membership\s+no|company\s+secretary|for\s+and\s+on\s+behalf|yours\s+(?:truly|faithfully|sincerely)",
+    re.I,
+)
+
+
 def _clean_page_lines(raw_text: str) -> str:
     """Strip headers, footers, cover-letter lines, and normalize whitespace."""
     text = (
@@ -375,23 +546,92 @@ def _clean_page_lines(raw_text: str) -> str:
         .replace("\r\n", "\n")
         .replace("\r", "\n")
     )
+    raw_lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.split("\n")]
     cleaned_lines: list[str] = []
-    for line in text.split("\n"):
-        s = re.sub(r"\s+", " ", line).strip()
+    for idx, s in enumerate(raw_lines):
         if not s:
             continue
         if _BOILERPLATE_LINE_RE.match(s):
             continue
+        if _EXTRA_BOILERPLATE_LINE_RE.match(s):
+            continue
         if re.fullmatch(r"\d{1,3}", s):
             continue
+        # Signature blocks print the signer's name one word per line
+        # ("Anur" / "Gurugopala" / ...). Drop 1-2 word name fragments that sit
+        # right next to a digital-signature / company-secretary marker.
+        if len(s.split()) <= 2 and len(s) <= 24 and not re.search(r"\d|:|\.$", s):
+            window = " ".join(raw_lines[max(0, idx - 4): idx + 5])
+            if _SIGNATURE_CONTEXT_RE.search(window) and not _SPEAKER_LABEL_RE.search("\n" + s):
+                continue
         cleaned_lines.append(s)
     return "\n".join(cleaned_lines)
+
+
+def _pdf_page_texts(pdf_bytes: bytes, max_pages: int | None = None) -> list[str]:
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        n = len(doc) if max_pages is None else min(len(doc), max_pages)
+        return [doc[i].get_text("text") or "" for i in range(n)]
+    finally:
+        doc.close()
+
+
+_WEBSITE_POINTER_RE = re.compile(
+    r"(?:uploaded|hosted|available|placed|published|posted)\s+(?:on|at)\s+(?:the\s+)?(?:company[’']?s?\s+)?(?:website|web\s*site)"
+    r"|(?:company[’']?s?\s+)?(?:website|web\s*site)\s+(?:at|link)"
+    r"|available\s+(?:at|on)\s+(?:the\s+)?(?:below|following)\s+(?:link|url|website)",
+    re.I,
+)
+
+
+def is_cover_letter_only_transcript(pdf_bytes: bytes) -> tuple[bool, str | None]:
+    """Detect a BSE 'transcript' filing that is only an exchange cover letter.
+
+    Example (Maruti Suzuki, 02 Nov 2026): a 1-page Regulation 30 intimation saying the
+    transcript "has been uploaded on the Company's website at the below link", signed by
+    the Company Secretary, with no management remarks or Q&A.
+
+    Returns (is_cover_letter_only, company_website_url_mentioned_in_letter).
+    """
+    try:
+        pages = _pdf_page_texts(pdf_bytes)
+    except Exception:
+        return False, None
+    if not pages:
+        return False, None
+    full = "\n".join(pages)
+    urls = re.findall(r"https?\s*:?\s*/?/?\s*[^\s]+", full)
+    website = None
+    for u in urls:
+        cleaned = re.sub(r"\s+", "", u).rstrip(".;,)")
+        if "bseindia" in cleaned or "nseindia" in cleaned:
+            continue
+        website = cleaned
+        break
+    if len(pages) > 3:
+        return False, website
+    if any(_page_has_spoken_commentary(p) for p in pages):
+        return False, website
+    joined = re.sub(r"\s+", " ", full)
+    lower = joined.lower()
+    letter_hits = sum(1 for m in _EXCHANGE_LETTER_MARKERS if m in lower)
+    mentions_transcript = "transcript" in lower
+    points_to_website = bool(_WEBSITE_POINTER_RE.search(joined))
+    if mentions_transcript and points_to_website and letter_hits >= 2:
+        return True, website
+    # Short exchange intimation without any speech, dominated by letter boilerplate.
+    if letter_hits >= 4 and len(full.strip()) < 3000 and not _prose_lines(full)[2:]:
+        return True, website
+    return False, website
 
 
 def extract_concall_excerpt_from_pdf(pdf_bytes: bytes) -> tuple[str, int]:
     """Extract clean management commentary / opening remarks from a concall PDF.
 
-    Returns (excerpt_text, page_count).
+    Skips leading exchange intimation letters, title pages and participant rosters,
+    and strips residual letterhead / signature / URL lines before the text is sent
+    to Sarvam Translate. Returns (excerpt_text, page_count).
     """
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
@@ -399,13 +639,32 @@ def extract_concall_excerpt_from_pdf(pdf_bytes: bytes) -> tuple[str, int]:
         if page_count == 0:
             return "", 0
 
+        scan = min(page_count, 14)
+        raw_pages = [doc[i].get_text("text") or "" for i in range(scan)]
+
+        # Find where the call itself begins: skip leading letter / roster pages.
+        start_idx = 0
+        while start_idx < scan:
+            raw = raw_pages[start_idx]
+            leading_noise = (
+                _is_exchange_letter_page(raw)
+                or _is_roster_or_title_page(raw)
+                or (not _page_has_spoken_commentary(raw) and _is_cover_or_title_page(raw))
+            )
+            if leading_noise and not _page_has_spoken_commentary(raw):
+                start_idx += 1
+                continue
+            break
+        if start_idx >= scan:
+            start_idx = 0  # nothing looked like speech; fall back to legacy behaviour
+
         collected: list[str] = []
         total_chars = 0
         started = False
 
-        for page_idx in range(min(page_count, 14)):
-            raw = doc[page_idx].get_text("text") or ""
-            if not started and _is_cover_or_title_page(raw):
+        for page_idx in range(start_idx, scan):
+            raw = raw_pages[page_idx]
+            if not started and start_idx == 0 and _is_cover_or_title_page(raw) and not _page_has_spoken_commentary(raw):
                 continue
             cleaned = _clean_page_lines(raw)
             if len(cleaned) < 120:
@@ -441,6 +700,7 @@ def extract_concall_excerpt_from_pdf(pdf_bytes: bytes) -> tuple[str, int]:
                         break
 
         full_text = "\n\n".join(collected).strip()
+        full_text = _drop_leading_letter_remnants(full_text)
         if len(full_text) > EXCERPT_MAX_CHARS:
             window = full_text[:EXCERPT_MAX_CHARS]
             cut = max(window.rfind(". "), window.rfind(".\n"), window.rfind("? "), window.rfind("! "))
@@ -454,13 +714,59 @@ def extract_concall_excerpt_from_pdf(pdf_bytes: bytes) -> tuple[str, int]:
         doc.close()
 
 
-def _fetch_from_bse(input_symbol: str, resolved_symbol: str) -> dict[str, Any] | None:
-    """Query BSE public announcements API (6-month window) and download latest transcript PDF."""
-    resolved = _resolve_bse_scrip(resolved_symbol)
-    if not resolved:
-        return None
-    scrip_code, company_name = resolved
+_LETTER_REMNANT_RE = re.compile(
+    r"please find enclosed|for your information and records|digitally signed|to all stock exchanges|"
+    r"department of corporate services|membership no|kindly take the same on record",
+    re.I,
+)
 
+
+def _drop_leading_letter_remnants(text: str) -> str:
+    """If an excerpt still opens with exchange-letter text, cut to the first spoken line."""
+    head = text[:1200]
+    if not _LETTER_REMNANT_RE.search(head):
+        return text
+    lines = text.split("\n")
+    for i, ln in enumerate(lines):
+        if _SPEECH_CUE_RE.search(ln) or (len(ln.split()) >= 12 and not _LETTER_REMNANT_RE.search(ln)):
+            # back up to a speaker label directly above, if present
+            j = i - 1 if i > 0 and re.fullmatch(r"[A-Z][A-Za-z.'\- ]{2,40}:?", lines[i - 1].strip()) else i
+            candidate = "\n".join(lines[j:]).strip()
+            if len(candidate) >= 400:
+                return candidate
+            break
+    return text
+
+
+def extract_results_excerpt_from_pdf(pdf_bytes: bytes) -> tuple[str, int]:
+    """Extract readable text from a quarterly results PDF, skipping its exchange cover letter."""
+    try:
+        pages = _pdf_page_texts(pdf_bytes, 8)
+    except Exception:
+        return "", 0
+    parts: list[str] = []
+    for raw in pages:
+        if _is_exchange_letter_page(raw) or (_is_cover_or_title_page(raw) and not _prose_lines(raw)):
+            continue
+        cleaned = _clean_page_lines(raw)
+        if cleaned:
+            parts.append(cleaned)
+        if sum(len(p) for p in parts) >= EXCERPT_MAX_CHARS:
+            break
+    text = "\n\n".join(parts).strip()
+    if len(text) > EXCERPT_MAX_CHARS:
+        text = text[:EXCERPT_MAX_CHARS].rstrip() + "…"
+    return text, len(pages)
+
+
+COVER_LETTER_NOTICE = (
+    "This BSE filing is a cover letter pointing to the company’s website — "
+    "no full transcript PDF was attached."
+)
+
+
+def _bse_announcement_rows(scrip_code: str) -> list[dict[str, Any]]:
+    """Return BSE announcement rows for a scrip over the rolling window (page 1)."""
     today = datetime.date.today()
     prev_date = today - datetime.timedelta(days=BSE_WINDOW_DAYS)
     params = {
@@ -473,66 +779,176 @@ def _fetch_from_bse(input_symbol: str, resolved_symbol: str) -> dict[str, Any] |
         "strType": "C",
         "subcategory": "-1",
     }
-
     resp = _http_get(BSE_ANN_URL, params=params, headers=BSE_HEADERS, impersonate="chrome", timeout=16.0)
     if resp.status_code != 200:
-        return None
+        return []
     payload = resp.json()
     rows = payload.get("Table") or []
-    if not isinstance(rows, list) or not rows:
+    return rows if isinstance(rows, list) else []
+
+
+def _pick_results_row(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Prefer the actual 'Financial Results' filing over later 'reference to results' letters."""
+    candidates = [r for r in rows if isinstance(r, dict) and _is_financial_results_announcement(r)]
+    if not candidates:
+        return None
+    for r in candidates:
+        if "financial result" in str(r.get("SUBCATNAME") or "").lower():
+            return r
+    return candidates[0]
+
+
+def _results_link(results_row: dict[str, Any] | None) -> tuple[str | None, str | None]:
+    if not results_row:
+        return None, None
+    res_att = str(results_row.get("ATTACHMENTNAME") or "").strip()
+    if not res_att:
+        return None, None
+    return f"{BSE_ATTACH_LIVE}{res_att.lstrip('/')}", _format_bse_date_ist(results_row.get("NEWS_DT"))
+
+
+def _fetch_from_bse(input_symbol: str, resolved_symbol: str) -> dict[str, Any] | None:
+    """Query BSE public announcements API (6-month window) and download latest transcript PDF.
+
+    If the latest 'Earnings Call Transcript' filing is only an exchange cover letter
+    (transcript hosted on the company's website), look for an older full transcript on
+    BSE and report the cover letter honestly instead of returning the letter text.
+    """
+    resolved = _resolve_bse_scrip(resolved_symbol)
+    if not resolved:
+        return None
+    scrip_code, company_name = resolved
+
+    rows = _bse_announcement_rows(scrip_code)
+    if not rows:
         return None
 
-    transcript_row: dict[str, Any] | None = None
-    results_row: dict[str, Any] | None = None
+    transcript_rows = [r for r in rows if isinstance(r, dict) and _is_transcript_announcement(r)]
+    results_row = _pick_results_row(rows)
 
-    for row in rows:
-        if transcript_row is None and _is_transcript_announcement(row):
-            transcript_row = row
-        if results_row is None and _is_financial_results_announcement(row):
-            results_row = row
-        if transcript_row is not None and results_row is not None:
-            break
-
-    if transcript_row is None:
+    if not transcript_rows:
         return None
 
-    att_name = str(transcript_row.get("ATTACHMENTNAME") or "").strip()
-    downloaded = _download_bse_pdf(att_name)
+    latest_results_pdf_url, latest_results_date = _results_link(results_row)
+
+    cover_letter: dict[str, Any] | None = None
+    for idx, transcript_row in enumerate(transcript_rows[:4]):
+        att_name = str(transcript_row.get("ATTACHMENTNAME") or "").strip()
+        downloaded = _download_bse_pdf(att_name)
+        if not downloaded:
+            if idx == 0:
+                return None
+            continue
+        pdf_bytes, pdf_url = downloaded
+
+        is_cover, website = is_cover_letter_only_transcript(pdf_bytes)
+        if is_cover:
+            if cover_letter is None:
+                cover_letter = {
+                    "row": transcript_row,
+                    "pdf_url": pdf_url,
+                    "website": website,
+                    "page_count": len(_pdf_page_texts(pdf_bytes)),
+                }
+            continue
+
+        excerpt, page_count = extract_concall_excerpt_from_pdf(pdf_bytes)
+        if not excerpt:
+            continue
+
+        bse_company = str(transcript_row.get("SLONGNAME") or "").strip() or company_name
+        headline = str(transcript_row.get("NEWSSUB") or transcript_row.get("HEADLINE") or "Earnings Call Transcript").strip()
+        announced_date = _format_bse_date_ist(transcript_row.get("NEWS_DT"))
+
+        out = {
+            "live": True,
+            "symbol": input_symbol,
+            "resolved_symbol": resolved_symbol,
+            "company": bse_company,
+            "bse_code": scrip_code,
+            "source": "BSE India",
+            "headline": headline,
+            "announced_date": announced_date,
+            "pdf_url": pdf_url,
+            "page_count": page_count,
+            "excerpt": excerpt,
+            "latest_results_pdf_url": latest_results_pdf_url,
+            "latest_results_date": latest_results_date,
+        }
+        if cover_letter is not None:
+            cl_date = _format_bse_date_ist(cover_letter["row"].get("NEWS_DT"))
+            out.update(
+                {
+                    "cover_letter_only": True,
+                    "cover_letter_pdf_url": cover_letter["pdf_url"],
+                    "cover_letter_date": cl_date,
+                    "company_website_url": cover_letter.get("website"),
+                    "content_kind": "older_transcript",
+                    "notice": (
+                        f"{COVER_LETTER_NOTICE} Showing the previous full earnings call transcript "
+                        f"filed on BSE ({announced_date or 'earlier filing'}) instead."
+                    ),
+                }
+            )
+        return out
+
+    if cover_letter is None:
+        return None
+
+    # Latest filing (and older ones) are cover letters only. Hand the context back so the
+    # caller can try the company-hosted transcript, then the quarterly results PDF.
+    cl_row = cover_letter["row"]
+    return {
+        "live": False,
+        "cover_letter_only": True,
+        "symbol": input_symbol,
+        "resolved_symbol": resolved_symbol,
+        "company": str(cl_row.get("SLONGNAME") or "").strip() or company_name,
+        "bse_code": scrip_code,
+        "source": "BSE India",
+        "headline": str(cl_row.get("NEWSSUB") or cl_row.get("HEADLINE") or "Earnings Call Transcript").strip(),
+        "announced_date": _format_bse_date_ist(cl_row.get("NEWS_DT")),
+        "pdf_url": cover_letter["pdf_url"],
+        "cover_letter_pdf_url": cover_letter["pdf_url"],
+        "cover_letter_date": _format_bse_date_ist(cl_row.get("NEWS_DT")),
+        "company_website_url": cover_letter.get("website"),
+        "page_count": cover_letter.get("page_count") or 1,
+        "excerpt": "",
+        "latest_results_pdf_url": latest_results_pdf_url,
+        "latest_results_date": latest_results_date,
+        "_results_attachment": str((results_row or {}).get("ATTACHMENTNAME") or "").strip() or None,
+    }
+
+
+def _results_fallback_from_cover_letter(cover: dict[str, Any]) -> dict[str, Any] | None:
+    """Use the latest quarterly results PDF from BSE when no full transcript is available."""
+    att = cover.get("_results_attachment")
+    if not att:
+        return None
+    downloaded = _download_bse_pdf(att)
     if not downloaded:
         return None
     pdf_bytes, pdf_url = downloaded
-
-    excerpt, page_count = extract_concall_excerpt_from_pdf(pdf_bytes)
-    if not excerpt:
+    excerpt, page_count = extract_results_excerpt_from_pdf(pdf_bytes)
+    if len(excerpt) < 200:
         return None
-
-    bse_company = str(transcript_row.get("SLONGNAME") or "").strip() or company_name
-    headline = str(transcript_row.get("NEWSSUB") or transcript_row.get("HEADLINE") or "Earnings Call Transcript").strip()
-    announced_date = _format_bse_date_ist(transcript_row.get("NEWS_DT"))
-
-    latest_results_pdf_url: str | None = None
-    latest_results_date: str | None = None
-    if results_row:
-        res_att = str(results_row.get("ATTACHMENTNAME") or "").strip()
-        if res_att:
-            latest_results_pdf_url = f"{BSE_ATTACH_LIVE}{res_att.lstrip('/')}"
-            latest_results_date = _format_bse_date_ist(results_row.get("NEWS_DT"))
-
-    return {
-        "live": True,
-        "symbol": input_symbol,
-        "resolved_symbol": resolved_symbol,
-        "company": bse_company,
-        "bse_code": scrip_code,
-        "source": "BSE India",
-        "headline": headline,
-        "announced_date": announced_date,
-        "pdf_url": pdf_url,
-        "page_count": page_count,
-        "excerpt": excerpt,
-        "latest_results_pdf_url": latest_results_pdf_url,
-        "latest_results_date": latest_results_date,
-    }
+    out = {k: v for k, v in cover.items() if not k.startswith("_")}
+    out.update(
+        {
+            "live": True,
+            "source": "BSE India (Quarterly Results)",
+            "content_kind": "quarterly_results",
+            "pdf_url": pdf_url,
+            "page_count": page_count,
+            "excerpt": excerpt,
+            "latest_results_pdf_url": pdf_url,
+            "notice": (
+                f"{COVER_LETTER_NOTICE} No earlier full transcript was found on BSE, so Bhav is showing "
+                f"the latest quarterly results PDF filed on BSE ({cover.get('latest_results_date') or 'latest'}) instead."
+            ),
+        }
+    )
+    return out
 
 
 def _parse_screener_concalls(html_text: str) -> tuple[str | None, str | None, str | None]:
@@ -586,6 +1002,8 @@ def _fetch_from_screener(input_symbol: str, resolved_symbol: str) -> dict[str, A
         return None
     pdf_bytes, final_pdf_url = downloaded
 
+    if is_cover_letter_only_transcript(pdf_bytes)[0]:
+        return None
     excerpt, page_count = extract_concall_excerpt_from_pdf(pdf_bytes)
     if not excerpt:
         return None
@@ -624,23 +1042,69 @@ def _fetch_live_concall_sync(raw_symbol: str) -> dict[str, Any]:
         return out
 
     bse_err: str | None = None
+    cover: dict[str, Any] | None = None
     try:
         bse_res = _fetch_from_bse(input_symbol, resolved_symbol)
         if bse_res and bse_res.get("live"):
             bse_res["cached"] = False
             _LIVE_CONCALL_CACHE[resolved_symbol] = (now, dict(bse_res))
             return bse_res
+        if bse_res and bse_res.get("cover_letter_only"):
+            cover = bse_res
     except Exception as exc:
         bse_err = str(exc)
 
     try:
         scr_res = _fetch_from_screener(input_symbol, resolved_symbol)
         if scr_res and scr_res.get("live"):
+            if cover is not None:
+                host = urlparse(str(scr_res.get("pdf_url") or "")).netloc.lower()
+                where = (
+                    "the full transcript hosted on the company's website"
+                    if host and "screener" not in host and "bseindia" not in host
+                    else "the full transcript linked from Screener.in"
+                )
+                scr_res.update(
+                    {
+                        "cover_letter_only": True,
+                        "cover_letter_pdf_url": cover.get("cover_letter_pdf_url"),
+                        "cover_letter_date": cover.get("cover_letter_date"),
+                        "company_website_url": cover.get("company_website_url"),
+                        "content_kind": "company_transcript",
+                        "latest_results_pdf_url": cover.get("latest_results_pdf_url"),
+                        "latest_results_date": cover.get("latest_results_date"),
+                        "notice": (
+                            f"{COVER_LETTER_NOTICE} No earlier full transcript was found on BSE, so Bhav is showing "
+                            f"{where} ({scr_res.get('announced_date') or 'latest'}) instead."
+                        ),
+                    }
+                )
+                if cover.get("company"):
+                    scr_res["company"] = cover["company"]
             scr_res["cached"] = False
             _LIVE_CONCALL_CACHE[resolved_symbol] = (now, dict(scr_res))
             return scr_res
     except Exception:
         pass
+
+    if cover is not None:
+        try:
+            res_fallback = _results_fallback_from_cover_letter(cover)
+        except Exception:
+            res_fallback = None
+        if res_fallback:
+            res_fallback["cached"] = False
+            _LIVE_CONCALL_CACHE[resolved_symbol] = (now, dict(res_fallback))
+            return res_fallback
+        out = {k: v for k, v in cover.items() if not k.startswith("_")}
+        out["live"] = False
+        out["content_kind"] = "cover_letter_only"
+        out["note"] = (
+            f"{COVER_LETTER_NOTICE} No earlier full transcript or quarterly results PDF could be loaded "
+            "for this company right now."
+        )
+        out["cached"] = False
+        return out
 
     note = (
         f"No live earnings call transcript PDF found for {resolved_symbol} in the last 6 months "
@@ -941,6 +1405,12 @@ async def translate_live_concall(
         "page_count": feed_data.get("page_count") or 0,
         "latest_results_pdf_url": feed_data.get("latest_results_pdf_url"),
         "latest_results_date": feed_data.get("latest_results_date"),
+        "cover_letter_only": bool(feed_data.get("cover_letter_only")),
+        "cover_letter_pdf_url": feed_data.get("cover_letter_pdf_url"),
+        "cover_letter_date": feed_data.get("cover_letter_date"),
+        "company_website_url": feed_data.get("company_website_url"),
+        "content_kind": feed_data.get("content_kind") or "transcript",
+        "notice": feed_data.get("notice"),
         "target_language": lang,
         "target_language_name": lang_name,
         "original_excerpt": excerpt,
