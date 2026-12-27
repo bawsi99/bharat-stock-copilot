@@ -4210,6 +4210,70 @@
     }
   };
 
+  const V123_EXTRA_TRANSLATIONS = {
+    "en-IN": {
+      "market.week52": "52W",
+      "inspector.masterBadge": "NSE/BSE Master",
+      "cite.pageShort": "p.{page}"
+    },
+    "hi-IN": {
+      "market.week52": "52 सप्ताह",
+      "inspector.masterBadge": "NSE/BSE मास्टर",
+      "cite.pageShort": "पृ. {page}"
+    },
+    "ta-IN": {
+      "market.week52": "52 வாரங்கள்",
+      "inspector.masterBadge": "NSE/BSE முதன்மைப் பட்டியல்",
+      "cite.pageShort": "பக். {page}"
+    },
+    "te-IN": {
+      "market.week52": "52 వారాలు",
+      "inspector.masterBadge": "NSE/BSE మాస్టర్",
+      "cite.pageShort": "పే. {page}"
+    },
+    "kn-IN": {
+      "market.week52": "52 ವಾರಗಳು",
+      "inspector.masterBadge": "NSE/BSE ಮಾಸ್ಟರ್",
+      "cite.pageShort": "ಪು. {page}"
+    },
+    "mr-IN": {
+      "market.week52": "52 आठवडे",
+      "inspector.masterBadge": "NSE/BSE मास्टर",
+      "cite.pageShort": "पृ. {page}"
+    },
+    "bn-IN": {
+      "market.week52": "৫২ সপ্তাহ",
+      "inspector.masterBadge": "NSE/BSE মাস্টার",
+      "cite.pageShort": "পৃ. {page}"
+    },
+    "gu-IN": {
+      "market.week52": "52 અઠવાડિયાં",
+      "inspector.masterBadge": "NSE/BSE માસ્ટર",
+      "cite.pageShort": "પૃ. {page}"
+    },
+    "ml-IN": {
+      "market.week52": "52 ആഴ്ച",
+      "inspector.masterBadge": "NSE/BSE മാസ്റ്റർ",
+      "cite.pageShort": "പേ. {page}"
+    },
+    "pa-IN": {
+      "market.week52": "52 ਹਫ਼ਤੇ",
+      "inspector.masterBadge": "NSE/BSE ਮਾਸਟਰ",
+      "cite.pageShort": "ਪੰ. {page}"
+    },
+    "od-IN": {
+      "market.week52": "୫୨ ସପ୍ତାହ",
+      "inspector.masterBadge": "NSE/BSE ମାଷ୍ଟର",
+      "cite.pageShort": "ପୃ. {page}"
+    }
+  };
+
+  Object.keys(V123_EXTRA_TRANSLATIONS).forEach((code) => {
+    if (TRANSLATIONS[code]) {
+      Object.assign(TRANSLATIONS[code], V123_EXTRA_TRANSLATIONS[code]);
+    }
+  });
+
   Object.keys(V122_EXTRA_TRANSLATIONS).forEach((code) => {
     if (TRANSLATIONS[code]) {
       Object.assign(TRANSLATIONS[code], V122_EXTRA_TRANSLATIONS[code]);

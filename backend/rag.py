@@ -6,7 +6,7 @@ import asyncio
 import json
 import re
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from rank_bm25 import BM25Okapi
@@ -350,7 +350,7 @@ def ensure_pipeline_trace(
     return {**payload, "pipeline_trace": build_pipeline_trace(steps)}
 
 
-_CRORE_RE = re.compile(r"\b(?:crore|crores|cr\.?|करोड़)\b", re.IGNORECASE)
+_CRORE_RE = re.compile(r"\b(?:crore|crores|cr\.?)\b|करोड़", re.IGNORECASE)
 _BILLION_RE = re.compile(r"\b(?:billion|bn\.?)\b", re.IGNORECASE)
 
 
@@ -1268,6 +1268,133 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
         return payload
 
 
+# ---------------------------------------------------------------------------
+# Bhav v12.2 Batch 3 (#8): keep the headline KPI / summary page in Q&A context.
+# Long, multi-part YoY questions (e.g. HDFC Bank NII + PAT + deposits YoY) spread
+# BM25 weight across many terms, so the income-statement page that states NII and
+# its YoY change (HDFC p.4) could drop out of the top-k while subsidiary pages
+# (p.23-27) moved in. For YoY / growth / NII / margin / headline queries we pin
+# the filing's KPI summary page into the retrieved context.
+# ---------------------------------------------------------------------------
+_KPI_CONTEXT_QUERY_RE = re.compile(
+    r"(\by-?o-?y\b|year[- ]on[- ]year|year[- ]over[- ]year|growth|grew|grow|\bnii\b|net interest income|"
+    r"margins?|\bnim\b|revenues?|profit|\bpat\b|income|earnings|ebitda|deposits?|advances|"
+    r"सालाना|वृद्धि|बढ़|आय|लाभ|मुनाफ|मार्जिन|வளர்ச்சி|పెరుగుదల)",
+    re.IGNORECASE,
+)
+_KPI_PAGE_TITLE_RE = re.compile(
+    r"(key performance metrics|key financial parameters|income statement|profit (?:&|and) loss account|"
+    r"financial highlights|highlights|quarterly performance|summary of the consolidated statement|"
+    r"statement of (?:consolidated |standalone )?(?:unaudited |audited )?financial results|"
+    r"performance review|results for the quarter)",
+    re.IGNORECASE,
+)
+_KPI_YOY_RE = re.compile(r"(\by-?o-?y\b|year[- ]on[- ]year)", re.IGNORECASE)
+_NII_RE = re.compile(r"(net interest income|\bnii\b)", re.IGNORECASE)
+
+
+def is_kpi_context_query(query: str) -> bool:
+    """True for YoY / growth / NII / margin / headline financial questions."""
+    q = query or ""
+    return bool(_KPI_CONTEXT_QUERY_RE.search(q) or is_financial_headline_query(q))
+
+
+def _chunk_full_text(chunk: DocumentChunk) -> str:
+    return (chunk.text or "") + ("\n" + "\n".join(chunk.tables_md) if chunk.tables_md else "")
+
+
+def find_kpi_summary_chunks(index: "FilingIndex", query: str) -> list[DocumentChunk]:
+    """Pick the filing's headline KPI/summary chunk(s) most relevant to the question."""
+    asks_nii = bool(_NII_RE.search(query or ""))
+    scored: list[tuple[float, int, DocumentChunk]] = []
+    for chunk in index.chunks:
+        if chunk.page > 6:
+            continue
+        text = _chunk_full_text(chunk)
+        if len(extract_numbers(text)) < 3:
+            continue
+        score = financial_headline_density(text)
+        if _KPI_PAGE_TITLE_RE.search(text[:600]):
+            score += 0.6
+        if _KPI_YOY_RE.search(text):
+            score += 0.3
+        if asks_nii and _NII_RE.search(text):
+            # The page that states NII (with its YoY column) is the KPI page for NII questions.
+            score += 1.2
+        if score < 0.6:
+            continue
+        scored.append((score, chunk.page, chunk))
+    if not scored:
+        return []
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [scored[0][2]]
+
+
+def ensure_kpi_summary_context(
+    query: str,
+    retrieved: list[tuple[DocumentChunk, float]],
+    index: "FilingIndex",
+) -> list[tuple[DocumentChunk, float]]:
+    """Append the headline KPI/summary chunk when a KPI-style question did not retrieve it."""
+    if not retrieved or not is_kpi_context_query(query):
+        return retrieved
+    present = {c.chunk_id for c, _ in retrieved}
+    present_pages = {c.page for c, _ in retrieved}
+    out = list(retrieved)
+    for chunk in find_kpi_summary_chunks(index, query):
+        if chunk.chunk_id in present or chunk.page in present_pages:
+            continue
+        floor = min(float(s) for _, s in out)
+        out.append((chunk, round(floor, 4)))
+        present.add(chunk.chunk_id)
+        present_pages.add(chunk.page)
+    return out
+
+
+# Bhav v12.2 Batch 3 (#9): answer language follows the question's script.
+# When a user types a question in an Indic script, answer in that language even if
+# the UI language differs. Latin-script questions (English or Hinglish) keep the
+# UI language.
+_QUESTION_SCRIPT_RANGES: list[tuple[int, int, str]] = [
+    (0x0900, 0x097F, "hi-IN"),  # Devanagari (Hindi; Marathi when the UI is Marathi)
+    (0x0980, 0x09FF, "bn-IN"),  # Bengali
+    (0x0A00, 0x0A7F, "pa-IN"),  # Gurmukhi
+    (0x0A80, 0x0AFF, "gu-IN"),  # Gujarati
+    (0x0B00, 0x0B7F, "od-IN"),  # Odia
+    (0x0B80, 0x0BFF, "ta-IN"),  # Tamil
+    (0x0C00, 0x0C7F, "te-IN"),  # Telugu
+    (0x0C80, 0x0CFF, "kn-IN"),  # Kannada
+    (0x0D00, 0x0D7F, "ml-IN"),  # Malayalam
+]
+
+
+def detect_question_language(question: str, ui_language_code: str = "en-IN") -> str:
+    """Return the answer language for a typed question.
+
+    An explicit non-English Indic script in the question wins over the UI language.
+    Devanagari maps to Marathi only when the UI language is already Marathi.
+    Latin/English-script questions keep the UI language.
+    """
+    ui = ui_language_code if ui_language_code in SUPPORTED_LANGUAGES else "en-IN"
+    counts: dict[str, int] = {}
+    for ch in question or "":
+        cp = ord(ch)
+        if cp < 0x0900 or cp > 0x0D7F:
+            continue
+        for lo, hi, code in _QUESTION_SCRIPT_RANGES:
+            if lo <= cp <= hi:
+                counts[code] = counts.get(code, 0) + 1
+                break
+    if not counts:
+        return ui
+    code = max(counts.items(), key=lambda item: item[1])[0]
+    if counts[code] < 2:
+        return ui
+    if code == "hi-IN" and ui == "mr-IN":
+        return "mr-IN"
+    return code
+
+
 async def answer_question(
     index: FilingIndex,
     question: str,
@@ -1295,6 +1422,8 @@ async def answer_question(
         retrieved = await index.retrieve_semantic(retrieval_query, top_k=top_k, client=sarvam)
     else:
         retrieved = index.retrieve(retrieval_query, top_k=top_k)
+    # Batch 3 (#8): YoY / growth / NII / margin questions always keep the headline KPI page.
+    retrieved = ensure_kpi_summary_context(f"{question} {retrieval_query}", retrieved, index)
     context_text = "\n\n".join(c.text + "\n" + "\n".join(c.tables_md) for c, _ in retrieved)
     company_name = display_company_name(index.filing.filing_id, index.filing.title)
     model_used = "offline-extractive"
@@ -1707,6 +1836,186 @@ def _offline_red_flags(
     return flags, summary
 
 
+# ---------------------------------------------------------------------------
+# Bhav v12.2 Batch 3 (#7): deterministic numerical-direction verifier.
+# A red flag such as "profit decreased to ₹36,582 Cr from ₹33,047 Cr" states a
+# downward move although 36,582 > 33,047. Numeric grounding only checks that the
+# figures exist in the filing, so such backwards claims were still stamped
+# "Verified". This verifier checks the comparative verb against the two figures
+# in "to X from Y" / "from Y to X" constructions (and their Indic equivalents),
+# corrects a reversed verb, and reports whether any claim was inconsistent.
+# ---------------------------------------------------------------------------
+_DIR_NUM = (
+    r"(?:(?:₹|rs\.?|inr|\$|us\$)\s*)?\d[\d,]*(?:\.\d+)?"
+    r"(?:\s*(?:%|crores?|cr\b|bn\b|billion|mn\b|million|lakhs?|tn\b|trillion|bps|करोड़|लाख|கோடி|కోట్లు|ಕೋಟಿ|কোটি|કરોડ|കോടി|ਕਰੋੜ|କୋଟି))?"
+)
+_DIR_GAP = r"(?:(?!\bto\b|\bfrom\b|[.;!?\n])[^\d]){0,40}?"
+_DIR_UP_WORDS = [
+    "increased", "increase", "rose", "risen", "grew", "grown", "climbed", "jumped", "surged",
+    "expanded", "improved", "gained", "higher", "up",
+]
+_DIR_DOWN_WORDS = [
+    "decreased", "decrease", "fell", "fallen", "dropped", "drop", "declined", "decline",
+    "contracted", "reduced", "dipped", "slipped", "lower", "down",
+]
+# Native-script verb stems -> opposite replacement (best effort; detection matters most).
+_DIR_NATIVE_UP = {
+    "बढ़कर": "घटकर", "बढ़ा": "घटा", "बढ़ी": "घटी", "बढ़े": "घटे", "वृद्धि": "गिरावट", "वाढ": "घट",
+    "அதிகரித்து": "குறைந்து", "అధిక": "తక్కువ", "ಹೆಚ್ಚ": "ಕಡಿಮೆ",
+}
+_DIR_NATIVE_DOWN = {
+    "घटकर": "बढ़कर", "घटा": "बढ़ा", "घटी": "बढ़ी", "घटे": "बढ़े", "गिरावट": "वृद्धि", "गिरा": "बढ़ा", "गिरी": "बढ़ी",
+    "குறைந்து": "அதிகரித்து",
+}
+_DIR_UP_NATIVE_TO = ["बढ़कर", "पहुंचकर", "पहुँचकर", "तक"]
+_DIR_NATIVE_FROM = ["से"]
+
+_DIR_LATIN_TO_FROM_RE = re.compile(
+    r"\b(?P<verb>" + "|".join(_DIR_UP_WORDS + _DIR_DOWN_WORDS) + r")\b"
+    r"(?P<mid1>" + _DIR_GAP + r")\bto\s+(?P<a>" + _DIR_NUM + r")"
+    r"(?P<mid2>" + _DIR_GAP + r")\bfrom\s+(?P<b>" + _DIR_NUM + r")",
+    re.IGNORECASE,
+)
+_DIR_LATIN_FROM_TO_RE = re.compile(
+    r"\b(?P<verb>" + "|".join(_DIR_UP_WORDS + _DIR_DOWN_WORDS) + r")\b"
+    r"(?P<mid1>" + _DIR_GAP + r")\bfrom\s+(?P<b>" + _DIR_NUM + r")"
+    r"(?P<mid2>" + _DIR_GAP + r")\bto\s+(?P<a>" + _DIR_NUM + r")",
+    re.IGNORECASE,
+)
+_DIR_NATIVE_VERB_RE = "|".join(sorted(map(re.escape, list(_DIR_NATIVE_UP) + list(_DIR_NATIVE_DOWN)), key=len, reverse=True))
+# Hindi: "X से घटकर Y" / "X से बढ़कर Y" (from X, decreasing/increasing, to Y)
+_DIR_NATIVE_SE_RE = re.compile(
+    r"(?P<b>" + _DIR_NUM + r")\s*से\s+(?P<verb>" + _DIR_NATIVE_VERB_RE + r")\s*(?P<a>" + _DIR_NUM + r")"
+)
+
+
+def _dir_value(token: str) -> float | None:
+    m = re.search(r"\d[\d,]*(?:\.\d+)?", token or "")
+    if not m:
+        return None
+    try:
+        return float(m.group(0).replace(",", "").rstrip("."))
+    except ValueError:
+        return None
+
+
+def _dir_unit(token: str) -> str:
+    t = (token or "").lower()
+    for unit, keys in (
+        ("pct", ("%",)), ("cr", ("crore", "cr", "करोड़")), ("bn", ("bn", "billion")),
+        ("mn", ("mn", "million")), ("lakh", ("lakh", "लाख")), ("tn", ("tn", "trillion")), ("bps", ("bps",)),
+    ):
+        if any(k in t for k in keys):
+            return unit
+    return ""
+
+
+def _dir_verb_sign(verb: str) -> int:
+    v = verb.lower()
+    if v in _DIR_UP_WORDS or verb in _DIR_NATIVE_UP:
+        return 1
+    if v in _DIR_DOWN_WORDS or verb in _DIR_NATIVE_DOWN:
+        return -1
+    return 0
+
+
+def _dir_flip_verb(verb: str) -> str:
+    low = verb.lower()
+    swap = {
+        "increased": "decreased", "increase": "decrease", "rose": "fell", "risen": "fallen",
+        "grew": "declined", "grown": "declined", "climbed": "declined", "jumped": "dropped",
+        "surged": "dropped", "expanded": "contracted", "improved": "declined", "gained": "declined",
+        "higher": "lower", "up": "down",
+        "decreased": "increased", "decrease": "increase", "fell": "rose", "fallen": "risen",
+        "dropped": "increased", "drop": "increase", "declined": "increased", "decline": "increase",
+        "contracted": "expanded", "reduced": "increased", "dipped": "rose", "slipped": "rose",
+        "lower": "higher", "down": "up",
+    }
+    repl = swap.get(low) or _DIR_NATIVE_UP.get(verb) or _DIR_NATIVE_DOWN.get(verb)
+    if not repl:
+        return verb
+    if verb.isupper():
+        return repl.upper()
+    if verb[:1].isupper():
+        return repl[:1].upper() + repl[1:]
+    return repl
+
+
+def check_numerical_direction(text: str) -> dict[str, Any]:
+    """Detect and correct comparative claims whose verb contradicts the two figures.
+
+    Returns {"text": corrected_text, "inconsistent": bool, "corrections": [...]}.
+    """
+    if not text:
+        return {"text": text, "inconsistent": False, "corrections": []}
+    corrections: list[dict[str, Any]] = []
+
+    def _fix(m: re.Match[str]) -> str:
+        verb = m.group("verb")
+        sign = _dir_verb_sign(verb)
+        later = _dir_value(m.group("a"))
+        earlier = _dir_value(m.group("b"))
+        if sign == 0 or later is None or earlier is None:
+            return m.group(0)
+        ua, ub = _dir_unit(m.group("a")), _dir_unit(m.group("b"))
+        if ua and ub and ua != ub:
+            return m.group(0)  # different units: not comparable deterministically
+        if abs(later - earlier) <= 1e-9:
+            return m.group(0)
+        actual = 1 if later > earlier else -1
+        if actual == sign:
+            return m.group(0)
+        new_verb = _dir_flip_verb(verb)
+        corrections.append({"claim": m.group(0), "verb": verb, "corrected_verb": new_verb})
+        start = m.start("verb") - m.start()
+        end = m.end("verb") - m.start()
+        whole = m.group(0)
+        return whole[:start] + new_verb + whole[end:]
+
+    out = text
+    for pattern in (_DIR_LATIN_TO_FROM_RE, _DIR_LATIN_FROM_TO_RE, _DIR_NATIVE_SE_RE):
+        out = pattern.sub(_fix, out)
+    return {"text": out, "inconsistent": bool(corrections), "corrections": corrections}
+
+
+def verify_red_flags_direction(payload: dict[str, Any]) -> dict[str, Any]:
+    """Apply the numerical-direction verifier to a red-flags payload (fresh or cached)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("flags"), list):
+        return payload
+    out = dict(payload)
+    corrected_any = False
+    corrections: list[dict[str, Any]] = []
+    new_flags = []
+    for flag in payload["flags"]:
+        if not isinstance(flag, dict):
+            new_flags.append(flag)
+            continue
+        f = dict(flag)
+        for key in ("title", "metric", "detail"):
+            res = check_numerical_direction(str(f.get(key) or ""))
+            if res["inconsistent"]:
+                corrected_any = True
+                corrections.extend(res["corrections"])
+                f[key] = res["text"]
+        new_flags.append(f)
+    out["flags"] = new_flags
+    res = check_numerical_direction(str(payload.get("spoken_summary") or ""))
+    if res["inconsistent"]:
+        corrected_any = True
+        corrections.extend(res["corrections"])
+        out["spoken_summary"] = res["text"]
+    if corrected_any:
+        grounding = dict(out.get("grounding") or {})
+        # A backwards direction is a factual error even when every figure exists in the filing.
+        grounding["direction_corrected"] = True
+        grounding["direction_corrections"] = [
+            {"claim": c["claim"], "from_verb": c["verb"], "to_verb": c["corrected_verb"]} for c in corrections
+        ]
+        grounding["hallucination_free"] = False
+        out["grounding"] = grounding
+    return out
+
+
 async def scan_red_flags(
     index: FilingIndex,
     *,
@@ -1835,6 +2144,35 @@ async def scan_red_flags(
 
     combined_flag_text = "\n".join(f"{f.title} {f.metric} {f.detail}" for f in flags)
     grounding = verify_numeric_grounding(combined_flag_text, context_text)
+    # Batch 3 (#7): fix comparative verbs that contradict the two figures they compare.
+    direction_fixed = False
+    direction_notes: list[dict[str, Any]] = []
+    checked_flags: list[RedFlagItem] = []
+    for flag in flags:
+        updates: dict[str, Any] = {}
+        for key in ("title", "metric", "detail"):
+            res = check_numerical_direction(str(getattr(flag, key) or ""))
+            if res["inconsistent"]:
+                direction_fixed = True
+                direction_notes.extend(res["corrections"])
+                updates[key] = res["text"]
+        checked_flags.append(replace(flag, **updates) if updates else flag)
+    flags = checked_flags
+    summary_check = check_numerical_direction(spoken_summary)
+    if summary_check["inconsistent"]:
+        direction_fixed = True
+        direction_notes.extend(summary_check["corrections"])
+        spoken_summary = summary_check["text"]
+    if direction_fixed:
+        grounding = {
+            **grounding,
+            "direction_corrected": True,
+            "direction_corrections": [
+                {"claim": c["claim"], "from_verb": c["verb"], "to_verb": c["corrected_verb"]} for c in direction_notes
+            ],
+            # A backwards direction is a factual error even when every figure exists in the filing.
+            "hallucination_free": False,
+        }
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     return RedFlagsResponse(

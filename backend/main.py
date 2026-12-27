@@ -52,6 +52,8 @@ from backend.rag import (
     refine_ask_payload,
     refine_compare_payload,
     scan_red_flags,
+    detect_question_language,
+    verify_red_flags_direction,
     score_filing_prism,
     verify_claim_against_filing,
 )
@@ -1123,8 +1125,12 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
         }
 
     company_name = bse_res.get("company") or ident["company"]
+    if ident.get("isin") and ident.get("company"):
+        # Batch 3 (#12): canonical company name from the 5,738-row NSE/BSE master.
+        company_name = live_concall_feed.canonical_company_display_name(ident["company"]) or company_name
     headline = bse_res.get("headline") or "BSE Filing"
-    parsed.title = f"{company_name} ({headline[:60]})"
+    # The PDF pane title names the company; the raw BSE subject stays in `headline`.
+    parsed.title = company_name
     _INDEX_CACHE[live_filing_id] = FilingIndex(parsed)
 
     meta = {
@@ -1515,9 +1521,12 @@ async def upload_and_ingest(
 @app.post("/api/ask")
 async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
     history = [{"role": t.role, "content": t.content[:700]} for t in req.history[-6:]]
+    # Batch 3 (#9): a question typed in an Indic script is answered in that script's language,
+    # even when the UI language differs; Latin-script questions keep the UI language.
+    answer_language = detect_question_language(req.question, req.language_code)
     # Only read/write standalone first-turn answers in demo_cache so follow-ups never collide.
     if not history:
-        hit = demo_cache.get("ask", req.filing_id, req.question, req.language_code)
+        hit = demo_cache.get("ask", req.filing_id, req.question, answer_language)
         if hit is not None:
             hit = refine_ask_payload(hit, await _get_index(req.filing_id))
             if req.speak and not hit.get("audio_base64"):
@@ -1527,7 +1536,7 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
                         _reserve_live_call(request)
                         tts = await client.text_to_speech(
                             hit.get("spoken_summary") or _brief_speech_text(hit.get("answer", ""))[:500],
-                            language_code=req.language_code,
+                            language_code=answer_language,
                         )
                         hit = {**hit, "audio_base64": tts.audio_base64, "audio_mime_type": tts.mime_type, "tts_latency_ms": tts.latency_ms}
                     except Exception:
@@ -1542,7 +1551,7 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
         res = await answer_question(
             idx,
             req.question,
-            language_code=req.language_code,
+            language_code=answer_language,
             top_k=req.top_k,
             client=client,
             **extra_kwargs,
@@ -1554,19 +1563,19 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
         res = await answer_question(
             idx,
             req.question,
-            language_code=req.language_code,
+            language_code=answer_language,
             top_k=req.top_k,
             client=SarvamClient(api_key=""),
             **extra_kwargs,
         )
     payload = ensure_pipeline_trace(refine_ask_payload(asdict(res), idx), "ask", cached=False)
     if not history and _is_live_response(payload):
-        demo_cache.put("ask", req.filing_id, req.question, req.language_code, payload)
+        demo_cache.put("ask", req.filing_id, req.question, answer_language, payload)
     if req.speak and client.is_configured:
         try:
             tts = await client.text_to_speech(
                 payload.get("spoken_summary") or _brief_speech_text(payload.get("answer", ""))[:500],
-                language_code=req.language_code,
+                language_code=answer_language,
             )
             payload = {
                 **payload,
@@ -1611,7 +1620,8 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
 async def red_flags(req: RedFlagsRequest, request: Request) -> dict[str, Any]:
     hit = demo_cache.get("red-flags", req.filing_id, "", req.language_code)
     if hit is not None:
-        return hit
+        # Batch 3 (#7): cached red flags get the same numerical-direction check as fresh scans.
+        return verify_red_flags_direction(hit)
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:

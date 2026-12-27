@@ -27,7 +27,7 @@ from backend.sarvam_client import SUPPORTED_LANGUAGES, SarvamClient
 
 CACHE_TTL_SECONDS = 900.0  # 15 minutes
 BSE_WINDOW_DAYS = 180  # 6-month rolling window (BSE rejects longer windows with 400)
-MAX_PDF_BYTES = 25 * 1024 * 1024  # 25 MB safety cap
+MAX_PDF_BYTES = 40 * 1024 * 1024  # 40 MB safety cap (INFY quarterly results bundle is ~26.7 MB)
 BSE_PDF_TIMEOUT_SECONDS = 12.0  # tight per-request cap so slow BSE PDF probes cannot stall live indexing
 EXCERPT_MIN_CHARS = 2500
 EXCERPT_MAX_CHARS = 3800
@@ -136,6 +136,33 @@ def _master_lookup(query: str) -> dict | None:
         return instruments.lookup_instrument(query)
     except Exception:
         return None
+
+
+def canonical_company_display_name(raw_name: str | None) -> str:
+    """Title-case an ALL-CAPS master/BSE company name for display ("INFOSYS LIMITED" -> "Infosys Limited")."""
+    name = re.sub(r"\s+", " ", str(raw_name or "")).strip()
+    if not name or name != name.upper():
+        return name
+    small = {"and", "of", "the"}
+    words = []
+    for i, word in enumerate(name.split(" ")):
+        low = word.lower()
+        if i > 0 and low in small:
+            words.append(low)
+        elif low in {"ltd", "ltd."}:
+            words.append("Ltd.")
+        else:
+            words.append(low[:1].upper() + low[1:])
+    return " ".join(words)
+
+
+def canonical_live_company_name(raw_symbol: str, fallback: str | None = None) -> str:
+    """Canonical company name from the NSE+BSE instrument master, falling back cleanly."""
+    rec = _master_lookup(raw_symbol)
+    name = canonical_company_display_name((rec or {}).get("name"))
+    if name:
+        return name
+    return canonical_company_display_name(fallback) or str(fallback or raw_symbol or "").strip()
 
 
 def resolve_company_name_to_symbol(raw: str) -> str | None:
@@ -1951,7 +1978,10 @@ def fetch_latest_bse_filing_pdf(raw_symbol: str) -> dict[str, Any]:
         ok, page_count = _is_substantive_bse_pdf(pdf_bytes, kind=kind)
         if not ok:
             continue
-        bse_company = _clean_bse_text(row.get("SLONGNAME")) or company_name
+        # Batch 3 (#12): display the canonical NSE+BSE master company name, not the BSE
+        # short name or the raw filing subject; fall back to BSE's name only if unlisted.
+        master_company = canonical_company_display_name((ident or {}).get("company")) if ident.get("isin") else ""
+        bse_company = master_company or _clean_bse_text(row.get("SLONGNAME")) or company_name
         headline = _announcement_headline(row)
         if len(headline) < 14 or headline.lower().strip(" .:-") in {"enclosed", "attached", "please find enclosed", "as attached"}:
             subcat = _clean_bse_text(row.get("SUBCATNAME")) or _clean_bse_text(row.get("CATEGORYNAME"))

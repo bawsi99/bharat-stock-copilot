@@ -254,6 +254,11 @@
     return i18nT("inspector.pagePrefix", "Page") + " " + page + " / " + total;
   }
 
+
+  function citePageLabel(page) {
+    return i18nT("cite.pageShort", "p." + page, { page: page });
+  }
+
   function inspectorTitleText(title, page) {
     return title + " · " + i18nT("inspector.pageWord", "Page") + " " + page;
   }
@@ -338,8 +343,8 @@
   }
 
   function updatePanePageLabel() {
-    const el = $("paneInspectorPage");
-    if (el) el.textContent = String(state.inspectorPage || 1);
+    const el = $("paneInspectorPageLabel") || $("paneInspectorPage");
+    if (el) el.textContent = citePageLabel(state.inspectorPage || 1);
   }
 
   function switchTab(tabName) {
@@ -447,7 +452,7 @@
     ((meta && meta.citations) || []).forEach((c) => {
       if (seen.has(c.page)) return;
       seen.add(c.page);
-      if (!inlineKeys.has("page:" + c.page)) missing.push({ fid: fid, page: c.page, label: "p." + c.page });
+      if (!inlineKeys.has("page:" + c.page)) missing.push({ fid: fid, page: c.page, label: citePageLabel(c.page) });
     });
     return sourcesRow(missing);
   }
@@ -684,7 +689,7 @@
   function multiPageCiteButtons(match, filingId) {
     const fid = escapeHtml(filingId);
     return (match.match(/\d+/g) || [])
-      .map((pg) => '<button type="button" class="inline-cite" data-fid="' + fid + '" data-page="' + pg + '">p.' + pg + "</button>")
+      .map((pg) => '<button type="button" class="inline-cite" data-fid="' + fid + '" data-page="' + pg + '">' + escapeHtml(citePageLabel(pg)) + "</button>")
       .join(" ");
   }
 
@@ -744,11 +749,11 @@
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(COMP_PAGE_CITE_RE, (_, comp, pg) => {
           const fid = resolveFilingIdFromCompany(comp.trim());
-          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(comp.trim()) + " · p." + pg + "</button>";
+          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(comp.trim()) + " · " + escapeHtml(citePageLabel(pg)) + "</button>";
         })
         .replace(MULTI_PAGE_CITE_RE, (m) => multiPageCiteButtons(m, defaultFilingId || state.activeFilingId))
         .replace(SINGLE_PAGE_CITE_RE, (_, pg) => {
-          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(defaultFilingId || state.activeFilingId) + '" data-page="' + pg + '">p.' + pg + "</button>";
+          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(defaultFilingId || state.activeFilingId) + '" data-page="' + pg + '">' + escapeHtml(citePageLabel(pg)) + "</button>";
         });
   }
 
@@ -757,13 +762,13 @@
       escapeHtml(c.trim())
         .replace(COMP_PAGE_CITE_RE, (_, comp, pg) => {
           const fid = resolveFilingIdFromCompany(comp.trim());
-          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(comp.trim()) + " · p." + pg + "</button>";
+          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(comp.trim()) + " · " + escapeHtml(citePageLabel(pg)) + "</button>";
         })
         .replace(MULTI_PAGE_CITE_RE, (m) =>
           multiPageCiteButtons(m, colFilingId || state.tableFilingId || state.activeFilingId)
         )
         .replace(SINGLE_PAGE_CITE_RE, (_, pg) => {
-          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(colFilingId || state.tableFilingId || state.activeFilingId) + '" data-page="' + pg + '">p.' + pg + "</button>";
+          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(colFilingId || state.tableFilingId || state.activeFilingId) + '" data-page="' + pg + '">' + escapeHtml(citePageLabel(pg)) + "</button>";
         });
 
     const rawCells = (r) => r.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
@@ -1109,7 +1114,7 @@
         statusHtml =
           '<div class="kpi-live-status is-ready">' +
           '<span class="kpi-live-badge">' + escapeHtml(kindLabel) + "</span>" +
-          '<span class="kpi-live-headline">' + escapeHtml(st.headline && st.headline !== "Latest BSE Filing" ? st.headline : i18nT("live.latestFiling", "Latest BSE Filing")) + "</span>" +
+          '<span class="kpi-live-headline">' + escapeHtml(st.company || st.resolvedSymbol || st.symbol || i18nT("live.latestFiling", "Latest BSE Filing")) + "</span>" +
           '<span class="kpi-live-meta">' + escapeHtml(metaParts.join(" · ")) + "</span>" +
           (st.pdfUrl
             ? ' <a class="kpi-live-pdf-link" href="' + escapeHtml(st.pdfUrl) + '" target="_blank" rel="noopener noreferrer">BSE PDF ↗</a>'
@@ -1152,7 +1157,7 @@
     kpis.forEach((k) => {
       html +=
         '<button type="button" class="kpi-cell" data-fid="' + escapeHtml(filing.filing_id) + '" data-page="' + (k.page || 1) + '">' +
-        '<div class="kpi-cell-top"><span class="kpi-cell-label">' + escapeHtml(translateKpiLabel(k.label)) + '</span><span class="kpi-cell-page">p.' + (k.page || 1) + "</span></div>" +
+        '<div class="kpi-cell-top"><span class="kpi-cell-label">' + escapeHtml(translateKpiLabel(k.label)) + '</span><span class="kpi-cell-page">' + escapeHtml(citePageLabel(k.page || 1)) + "</span></div>" +
         '<div class="kpi-cell-value">' + escapeHtml(localizeKpiText(k.value)) + "</div>" +
         '<div class="kpi-cell-delta ' + escapeHtml(k.tone || "neutral") + '">' + escapeHtml(localizeKpiText(k.delta || "")) + "</div>" +
         "</button>";
@@ -1377,7 +1382,10 @@
     state.inspectorFilingId = null;
     state.inspectorData = null;
     if ($("inspectorTitle")) $("inspectorTitle").textContent = title;
-    if ($("inspectorParser")) $("inspectorParser").textContent = badge || i18nT("inspector.bseLive", "BSE Live");
+    if ($("inspectorParser")) {
+      $("inspectorParser").textContent = badge || i18nT("inspector.bseLive", "BSE Live");
+      $("inspectorParser").dataset.masterBadge = badge === i18nT("inspector.masterBadge", "NSE/BSE Master") ? "1" : "0";
+    }
     if ($("pageCounter")) $("pageCounter").textContent = "—";
     if ($("prevPageBtn")) $("prevPageBtn").disabled = true;
     if ($("nextPageBtn")) $("nextPageBtn").disabled = true;
@@ -1662,6 +1670,7 @@
       state.inspectorNumPages = data.num_pages || 1;
       $("inspectorTitle").textContent = inspectorTitleText(data.title, data.page);
       $("inspectorParser").textContent = data.parser === "sarvam-vision" ? "Sarvam Vision" : data.parser;
+      $("inspectorParser").dataset.masterBadge = "0";
       $("pageCounter").textContent = isMobileWorkspace()
         ? data.page + "/" + state.inspectorNumPages
         : inspectorPageCounterText(data.page, state.inspectorNumPages);
@@ -1931,7 +1940,7 @@
         const pg = c.page;
         if (seen.has(pg)) return;
         seen.add(pg);
-        if (!inlineKeys.has("page:" + pg)) missing.push({ fid: state.activeFilingId, page: pg, label: "p." + pg });
+        if (!inlineKeys.has("page:" + pg)) missing.push({ fid: state.activeFilingId, page: pg, label: citePageLabel(pg) });
       });
 
       card.innerHTML =
@@ -2330,7 +2339,7 @@
       (qa.citations || []).forEach((c) => {
         if (seenPages.has(c.page)) return;
         seenPages.add(c.page);
-        if (!inlineKeys.has("page:" + c.page)) missing.push({ fid: fid, page: c.page, label: "p." + c.page });
+        if (!inlineKeys.has("page:" + c.page)) missing.push({ fid: fid, page: c.page, label: citePageLabel(c.page) });
       });
 
       card.innerHTML =
@@ -2382,7 +2391,7 @@
         const detailHtml = renderRichMarkdown(flag.detail, fid);
         const detailKeys = inlineCitedKeys(detailHtml);
         const flagSources = flag.page && !detailKeys.has("page:" + flag.page)
-          ? sourcesRow([{ fid: fid, page: flag.page, label: "p." + flag.page }])
+          ? sourcesRow([{ fid: fid, page: flag.page, label: citePageLabel(flag.page) }])
           : "";
         card.innerHTML =
           '<div class="flag-header"><span class="flag-title">' + escapeHtml(flag.title) + '</span><span class="sev-tag ' + escapeHtml(sev) + '"><i aria-hidden="true"></i>' + sevLabel + "</span></div>" +
@@ -2448,7 +2457,7 @@
         if (seen.has(key)) return;
         seen.add(key);
         if (inlineKeys.has(key)) return;
-        citePills.push({ fid: c.filing_id, page: c.page, label: (c.company || c.filing_id) + " · p." + c.page });
+        citePills.push({ fid: c.filing_id, page: c.page, label: (c.company || c.filing_id) + " · " + citePageLabel(c.page) });
       });
 
       card.innerHTML =
@@ -2661,7 +2670,7 @@
     return (
       '<div class="sources-row"><span class="sources-label">Scored from</span>' +
       pages
-        .map((pg) => '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + Number(pg) + '">p.' + Number(pg) + "</button>")
+        .map((pg) => '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + Number(pg) + '">' + escapeHtml(citePageLabel(Number(pg))) + "</button>")
         .join("") +
       "</div>"
     );
@@ -2761,7 +2770,7 @@
         symbol: escapeHtml(q.symbol || "NSE"),
       });
     }
-    const cite = '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">p.' + pg + "</button>";
+    const cite = '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(citePageLabel(pg)) + "</button>";
     const marginHtml = margin.metric
       ? i18nT("invest.margin", " and margin trend (<strong>{margin}</strong>)", { margin: escapeHtml(margin.metric) })
       : "";
@@ -2935,7 +2944,7 @@
         ctx.fillText(String(it.title || it.key || "").toUpperCase(), pad + 26, y + 40);
 
         ctx.fillStyle = bCol;
-        const bTxt = b.toUpperCase() + (it.page ? " · p." + it.page : "");
+        const bTxt = b.toUpperCase() + (it.page ? " · " + citePageLabel(it.page) : "");
         const bW = ctx.measureText(bTxt).width;
         ctx.fillText(bTxt, W - pad - 26 - bW, y + 40);
 
@@ -4128,6 +4137,10 @@
       refreshVisibleQaForLanguage(lang);
       refreshLocalizedDynamicPanels();
       applyCompactSelectLabels();
+      updatePanePageLabel();
+      if ($("inspectorParser") && $("inspectorParser").dataset.masterBadge === "1") {
+        $("inspectorParser").textContent = i18nT("inspector.masterBadge", "NSE/BSE Master");
+      }
       if (document.body.classList.contains("view-workspace") && state.activeFilingId) {
         const mcKey = state.activeFilingId + "|" + lang;
         if (state.lastMoneyCheckKey !== mcKey) {
@@ -4228,7 +4241,7 @@
     }
     const chgCls = _fmtChangeClass(q.change_inr);
     const w52 = (q.week52_low_inr && q.week52_high_inr)
-      ? "52W " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
+      ? i18nT("market.week52", "52W") + " " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
       : "";
     return (
       '<span class="mc-ms-left">' +
@@ -4268,7 +4281,7 @@
     }
     const chgCls = _fmtChangeClass(q.change_inr);
     const w52 = (q.week52_low_inr && q.week52_high_inr)
-      ? "52W: " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
+      ? i18nT("market.week52", "52W") + ": " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
       : "";
     const metaParts = [q.company, w52, localizeDateText(q.as_of_ist)].filter(Boolean);
     main.innerHTML =
@@ -5033,7 +5046,7 @@
     }
     _setInspectorMessage(
       sym + " · " + tickerNotFoundText(),
-      "NSE/BSE Master",
+      i18nT("inspector.masterBadge", "NSE/BSE Master"),
       '<div class="empty-state ticker-not-found"><h3>' + escapeHtml(tickerNotFoundText()) + "</h3><p>" + (uiLangCode() === "en-IN" ? "No filing can be loaded for “" +
         escapeHtml(sym) + "” because it is not a listed NSE/BSE company." : escapeHtml(i18nT("err.tickerNotFoundBody", "", { symbol: sym }))) + "</p></div>"
     );
