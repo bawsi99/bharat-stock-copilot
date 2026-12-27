@@ -2155,7 +2155,7 @@ async def instruments_search_endpoint(q: str = "", limit: int = 10) -> dict[str,
 async def live_announcements_endpoint(symbol: str, limit: int = 5) -> dict[str, Any]:
     """Return the latest official BSE corporate announcements for any NSE/BSE stock."""
     try:
-        normalize_concall_symbol(symbol)
+        live_concall_feed.normalize_symbol_or_company_name(symbol)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return await fetch_live_announcements(symbol, limit=max(1, min(int(limit), 10)))

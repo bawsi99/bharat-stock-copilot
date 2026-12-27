@@ -138,6 +138,37 @@ def _master_lookup(query: str) -> dict | None:
         return None
 
 
+def resolve_company_name_to_symbol(raw: str) -> str | None:
+    """Map a listed company name (e.g. "HDFC Bank", "Tata Consultancy") to its NSE/BSE symbol.
+
+    Returns None when the NSE+BSE master has no record for the text, so callers keep
+    their existing validation error for genuinely invalid input.
+    """
+    cleaned = str(raw or "").strip()
+    if not cleaned:
+        return None
+    rec = _master_lookup(cleaned)
+    if not rec:
+        return None
+    sym = rec.get("nse_symbol") or rec.get("bse_symbol") or rec.get("bse_code")
+    return str(sym).strip().upper() if sym else None
+
+
+def normalize_symbol_or_company_name(raw_symbol: str) -> tuple[str, str]:
+    """normalize_concall_symbol, but company names with spaces resolve via the stock master.
+
+    Raises ValueError (same message as normalize_concall_symbol) when neither a ticker
+    nor a known company name is given.
+    """
+    try:
+        return normalize_concall_symbol(raw_symbol)
+    except ValueError:
+        mapped = resolve_company_name_to_symbol(raw_symbol)
+        if not mapped:
+            raise
+        return normalize_concall_symbol(mapped)
+
+
 def normalize_concall_symbol(raw_symbol: str) -> tuple[str, str]:
     """Validate and normalize an NSE/BSE ticker symbol.
 
@@ -1666,7 +1697,7 @@ def _announcement_headline(row: dict[str, Any]) -> str:
 
 
 def _fetch_live_announcements_sync(raw_symbol: str, limit: int = 5) -> dict[str, Any]:
-    input_symbol, resolved_symbol = normalize_concall_symbol(raw_symbol)
+    input_symbol, resolved_symbol = normalize_symbol_or_company_name(raw_symbol)
     limit = max(1, min(int(limit or 5), 10))
 
     now = time.time()
@@ -1755,7 +1786,7 @@ def _fetch_live_announcements_sync(raw_symbol: str, limit: int = 5) -> dict[str,
 
 async def fetch_live_announcements(symbol: str, limit: int = 5) -> dict[str, Any]:
     """Fetch the latest official BSE corporate announcements for any NSE/BSE stock."""
-    normalize_concall_symbol(symbol)
+    normalize_symbol_or_company_name(symbol)
     return await asyncio.to_thread(_fetch_live_announcements_sync, symbol, limit)
 
 
@@ -1799,7 +1830,17 @@ def _resolve_live_filing_identity(raw_symbol: str) -> dict[str, Any]:
     """Resolve any NSE symbol, BSE code, .BO/.NS ticker, alias, or company name via the unified master."""
     cleaned = str(raw_symbol or "").strip()
     rec = _master_lookup(cleaned)
-    input_sym, resolved_sym = normalize_concall_symbol(cleaned)
+    try:
+        input_sym, resolved_sym = normalize_concall_symbol(cleaned)
+    except ValueError:
+        # v12.2: company names with spaces ("HDFC Bank") resolve through the master.
+        mapped = None
+        if rec:
+            mapped = rec.get("nse_symbol") or rec.get("bse_symbol") or rec.get("bse_code")
+        if not mapped:
+            raise
+        input_sym, resolved_sym = normalize_concall_symbol(str(mapped))
+        input_sym = cleaned.upper()
     alias_from = rec.get("alias_from") if rec else (input_sym if input_sym != resolved_sym else None)
 
     nse_symbol = (rec or {}).get("nse_symbol") or None
@@ -1938,5 +1979,5 @@ def fetch_latest_bse_filing_pdf(raw_symbol: str) -> dict[str, Any]:
 
 async def fetch_latest_bse_filing_pdf_async(symbol: str) -> dict[str, Any]:
     """Async wrapper for fetch_latest_bse_filing_pdf."""
-    normalize_concall_symbol(symbol)
+    normalize_symbol_or_company_name(symbol)
     return await asyncio.to_thread(fetch_latest_bse_filing_pdf, symbol)

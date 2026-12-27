@@ -609,6 +609,36 @@
 
   let liveStockSeq = 0;
 
+  // v12.2 (#2): ONE monotonic stock-switch generation. Every user action that can change the
+  // active stock (header search submit / typeahead pick, instant-filing pick, filing dropdown,
+  // "Did you mean" chip, concall symbol sync) bumps it SYNCHRONOUSLY before any await, and every
+  // async continuation checks it after each await so a slow earlier switch can never overwrite
+  // a newer one (header, KPIs, PDF pane, quote strip and Live BSE Updates all stay in agreement).
+  let stockSwitchSeq = 0;
+  let _stockSwitchAbort = null;
+
+  function beginStockSwitch() {
+    stockSwitchSeq++;
+    liveStockSeq = stockSwitchSeq;
+    if (_stockSwitchAbort) {
+      try { _stockSwitchAbort.abort(); } catch { /* ignore */ }
+    }
+    _stockSwitchAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+    return stockSwitchSeq;
+  }
+
+  function isStaleStockSwitch(seq) {
+    return seq !== stockSwitchSeq;
+  }
+
+  function stockSwitchSignal(seq) {
+    return seq === stockSwitchSeq && _stockSwitchAbort ? _stockSwitchAbort.signal : undefined;
+  }
+
+  function _isAbortError(err) {
+    return Boolean(err && (err.name === "AbortError" || err.code === 20));
+  }
+
   function _matchCuratedFiling(rawSymbol) {
     const cleaned = String(rawSymbol || "").trim().toUpperCase().replace(/\.(NS|BO)$/, "");
     return CURATED_SYMBOL_TO_FILING[cleaned] || null;
@@ -955,12 +985,13 @@
     if (inp && sym) inp.value = sym;
   }
 
-  function selectActiveFiling(filingId) {
+  function selectActiveFiling(filingId, switchSeq) {
     if (!filingId || filingId === "__live__") return;
+    if (switchSeq !== undefined && switchSeq !== null && isStaleStockSwitch(switchSeq)) return;
     if (state.activeLiveStock && filingId === state.activeLiveStock.filingId) return;
     const wasLive = Boolean(state.activeLiveStock);
     const changed = wasLive || (state.activeFilingId && state.activeFilingId !== filingId);
-    liveStockSeq++;
+    const seq = (switchSeq !== undefined && switchSeq !== null) ? switchSeq : beginStockSwitch();
     state.activeLiveStock = null;
     _clearDynamicFilingOption();
     state.activeFilingId = filingId;
@@ -974,7 +1005,7 @@
       resetFilingPanels(filingId);
     }
     renderKpiLedger();
-    loadActiveFilingMarketQuote(filingId);
+    loadActiveFilingMarketQuote(filingId, seq);
     renderSamplePrompts();
     loadInspectorPage(filingId, 1, false);
     if (changed && document.body.classList.contains("view-workspace")) {
@@ -983,18 +1014,18 @@
     syncCompareToActiveFiling();
   }
 
-  async function selectLiveStock(rawSymbol) {
+  async function selectLiveStock(rawSymbol, switchSeq) {
     const val = String(rawSymbol || "").trim();
     if (!val) return;
+    if (switchSeq !== undefined && switchSeq !== null && isStaleStockSwitch(switchSeq)) return;
+    const seq = (switchSeq !== undefined && switchSeq !== null) ? switchSeq : beginStockSwitch();
 
     // If this maps directly to one of the 5 curated filings, switch the entire workspace cleanly.
     const curatedFid = _matchCuratedFiling(val);
     if (curatedFid) {
-      selectActiveFiling(curatedFid);
+      selectActiveFiling(curatedFid, seq);
       return;
     }
-
-    const seq = ++liveStockSeq;
     const upper = val.toUpperCase();
 
     // Immediately clear stale curated stock state so HDFC Bank KPIs/PDF NEVER remain on screen.
@@ -1026,11 +1057,11 @@
 
     renderMarketStrip(null);
     state.marketStripKey = upper;
-    loadLiveBseUpdates(val);
+    loadLiveBseUpdates(val, seq);
 
     // Fetch live quote & on-demand BSE filing index in parallel
     const quotePromise = fetchMarketQuote(val).then((q) => {
-      if (seq !== liveStockSeq) return;
+      if (isStaleStockSwitch(seq)) return;
       if (state.marketStripKey === upper) renderMarketStrip(q);
       if (state.activeLiveStock && q) {
         if (q.company && state.activeLiveStock.company === upper) {
@@ -1045,16 +1076,16 @@
     });
 
     try {
-      const res = await fetch("/api/filings/index-live/" + encodeURIComponent(val), { method: "POST" });
+      const res = await fetch("/api/filings/index-live/" + encodeURIComponent(val), { method: "POST", signal: stockSwitchSignal(seq) });
       const data = await res.json().catch(() => ({}));
-      if (seq !== liveStockSeq) return;
+      if (isStaleStockSwitch(seq)) return;
 
       if (!res.ok) {
         throw new Error(data.detail || "HTTP " + res.status);
       }
 
       if (data.is_curated && data.filing_id) {
-        selectActiveFiling(data.filing_id);
+        selectActiveFiling(data.filing_id, seq);
         return;
       }
       if (data.resolved_symbol) _syncTickerInputToSymbol(data.resolved_symbol);
@@ -1126,7 +1157,7 @@
         }
       }
     } catch (err) {
-      if (seq !== liveStockSeq) return;
+      if (isStaleStockSwitch(seq) || _isAbortError(err)) return;
       const comp = (state.activeLiveStock && state.activeLiveStock.company) || upper;
       const msg = "Could not fetch a live BSE filing for " + comp + " (" + (err && err.message ? err.message : "network error") + "). You can still upload any PDF above or check live BSE announcements.";
       state.activeFilingId = null;
@@ -1144,7 +1175,7 @@
       );
     }
     await quotePromise;
-    if (seq === liveStockSeq) _syncUnifiedSearchToActive(true);
+    if (!isStaleStockSwitch(seq)) _syncUnifiedSearchToActive(true);
   }
 
   async function refreshFilings(preferredId) {
@@ -2717,6 +2748,8 @@
     const feed = $("chatFeed");
     const btn = $("moneyCheckBtn");
     if (!feed || !fid) return;
+    // v12.2 (#2): a scorecard started for an earlier stock must never render after a newer switch.
+    const switchGen = stockSwitchSeq;
     if (!opts.auto) switchTab("ask");
     if (btn) btn.disabled = true;
 
@@ -2742,6 +2775,10 @@
         throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status);
       }
       const data = await res.json();
+      if (isStaleStockSwitch(switchGen) || state.activeFilingId !== fid) {
+        card.remove();
+        return;
+      }
       state.lastMoneyCheckKey = fid + "|" + lang;
       state.lastMoneyCheckData = state.lastMoneyCheckData || {};
       state.lastMoneyCheckData[fid] = data;
@@ -2875,6 +2912,10 @@
         try { card.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { card.scrollIntoView(); }
       }
     } catch (err) {
+      if (isStaleStockSwitch(switchGen) || state.activeFilingId !== fid) {
+        card.remove();
+        return;
+      }
       card.innerHTML =
         '<div class="msg-meta"><span>Before you buy</span></div>' +
         '<div class="msg-body" style="color:var(--tone-watch)">Scorecard unavailable: ' + escapeHtml(err.message) + "</div>";
@@ -3813,14 +3854,16 @@
     }
   }
 
-  async function loadActiveFilingMarketQuote(fid) {
+  async function loadActiveFilingMarketQuote(fid, switchSeq) {
+    const seq = (switchSeq !== undefined && switchSeq !== null) ? switchSeq : stockSwitchSeq;
     state.marketStripKey = fid;
     renderMarketStrip(state.marketQuotes[fid] || null);
     const q = await fetchMarketQuote(fid);
+    if (isStaleStockSwitch(seq)) return;
     if (state.marketStripKey === fid) {
       renderMarketStrip(q);
     }
-    loadLiveBseUpdates(fid);
+    loadLiveBseUpdates(fid, seq);
     ensureMarketAutoRefresh();
   }
 
@@ -3985,18 +4028,22 @@
       "</ul>";
   }
 
-  async function loadLiveBseUpdates(key) {
+  async function loadLiveBseUpdates(key, switchSeq) {
     const sym = _bseSymbolForKey(key);
     if (!sym || !$("liveBseUpdates")) return;
+    // Tied to the stock-switch generation that requested it (defaults to the current one).
+    const switchGen = (switchSeq !== undefined && switchSeq !== null) ? switchSeq : stockSwitchSeq;
+    if (isStaleStockSwitch(switchGen)) return;
     state.liveBseUpdatesKey = sym;
     const seq = ++_liveBseSeq;
+    const fresh = () => seq === _liveBseSeq && !isStaleStockSwitch(switchGen);
     if (state.liveBseUpdates[sym]) {
       renderLiveBseUpdates(sym, state.liveBseUpdates[sym]);
     } else {
       renderLiveBseUpdates(sym, null);
     }
     try {
-      const res = await fetch("/api/announcements/live/" + encodeURIComponent(sym));
+      const res = await fetch("/api/announcements/live/" + encodeURIComponent(sym), { signal: stockSwitchSignal(switchGen) });
       let data;
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -4005,9 +4052,10 @@
         data = await res.json();
       }
       if (data && data.live) state.liveBseUpdates[sym] = data;
-      if (seq === _liveBseSeq && state.liveBseUpdatesKey === sym) renderLiveBseUpdates(sym, data);
-    } catch {
-      if (seq === _liveBseSeq) renderLiveBseUpdates(sym, { live: false, items: [], note: "Live BSE announcements temporarily unavailable" });
+      if (fresh() && state.liveBseUpdatesKey === sym) renderLiveBseUpdates(sym, data);
+    } catch (err) {
+      if (_isAbortError(err)) return;
+      if (fresh()) renderLiveBseUpdates(sym, { live: false, items: [], note: "Live BSE announcements temporarily unavailable" });
     }
   }
 
@@ -4487,9 +4535,10 @@
 
   const TICKER_NOT_FOUND_TEXT = "Ticker not found in NSE/BSE master";
 
-  function showUnknownTickerState(val) {
+  function showUnknownTickerState(val, switchSeq) {
+    if (switchSeq !== undefined && switchSeq !== null && isStaleStockSwitch(switchSeq)) return;
     const sym = String(val || "").trim().toUpperCase();
-    liveStockSeq++;
+    if (switchSeq === undefined || switchSeq === null) beginStockSwitch();
     state.activeFilingId = null;
     state.lastMoneyCheckKey = null;
     state.activeLiveStock = {
@@ -4555,32 +4604,106 @@
         clearTickerNotice();
         const inp = $("marketTickerInput");
         if (inp) { inp.value = sym; inp.dataset.userTyping = ""; }
-        selectLiveStock(sym);
+        selectLiveStock(sym, beginStockSwitch());
       });
     });
   }
 
-  // Returns true when the submit was handled here (suggestion or unknown ticker shown).
-  async function handleTickerSubmitGuards(val) {
+  function _instrumentSymbol(r) {
+    return String((r && (r.symbol || r.nse_symbol || r.bse_symbol || r.bse_code)) || "").trim().toUpperCase();
+  }
+
+  function _normCompanyText(x) {
+    return String(x || "").toUpperCase().replace(/\b(LIMITED|LTD|PVT|PRIVATE)\b\.?/g, " ").replace(/[^A-Z0-9&]+/g, " ").trim();
+  }
+
+  function _queryIsSymbolOf(val, r) {
+    const q = String(val || "").trim().toUpperCase().replace(/\.(NS|BO)$/, "");
+    if (!r) return false;
+    const ids = [r.symbol, r.nse_symbol, r.bse_symbol, r.bse_code, r.isin, r.matched_alias];
+    return ids.some((x) => x && String(x).toUpperCase() === q);
+  }
+
+  // v12.2 (#1, #10): decide what the header search should load when the user presses Enter.
+  //   { action: "load", symbol, correctedFrom? } | { action: "unknown" } | { action: "stale" }
+  //  - exact NSE/BSE symbol or BSE code -> load as typed
+  //  - company name ("HDFC Bank", "Tata Consultancy") -> canonical symbol of the best match
+  //  - typo with a fuzzy suggestion ("relaince") -> top suggestion + "Showing RELIANCE for 'relaince'" hint
+  async function resolveTickerSubmit(val, seq) {
     clearTickerNotice();
-    if (_matchCuratedFiling(val)) return false;
+    const curated = _matchCuratedFiling(val);
+    if (curated) return { action: "load", symbol: val };
+    let data = null;
     try {
-      const res = await fetch("/api/instruments/search?limit=5&q=" + encodeURIComponent(val));
-      if (!res.ok) return false;
-      const data = await res.json();
-      const results = Array.isArray(data.results) ? data.results : [];
-      if (data.fuzzy && results.length) {
-        showDidYouMean(val, results);
-        return true;
+      const res = await fetch("/api/instruments/search?limit=5&q=" + encodeURIComponent(val), { signal: stockSwitchSignal(seq) });
+      if (isStaleStockSwitch(seq)) return { action: "stale" };
+      if (res.ok) data = await res.json();
+    } catch (err) {
+      if (isStaleStockSwitch(seq) || _isAbortError(err)) return { action: "stale" };
+      data = null;
+    }
+    if (isStaleStockSwitch(seq)) return { action: "stale" };
+    if (!data) return { action: "load", symbol: val };
+    const results = Array.isArray(data.results) ? data.results : [];
+    const top = results[0];
+    const topSym = _instrumentSymbol(top);
+
+    if (data.fuzzy && results.length && topSym) {
+      return { action: "load", symbol: topSym, correctedFrom: val };
+    }
+    if (!results.length && !data.exact) {
+      return { action: "unknown" };
+    }
+    if (top && topSym && !_queryIsSymbolOf(val, top)) {
+      const q = _normCompanyText(val);
+      const name = _normCompanyText(top.name);
+      const hasSpace = /\s/.test(String(val).trim());
+      const nameMatches = Boolean(q) && Boolean(name) && (name === q || name.startsWith(q + " ") || name.startsWith(q));
+      // Multi-word company names always carry spaces; single-word names ("Infosys", "Reliance")
+      // resolve when the best match's company name starts with what was typed.
+      if (topSym && ((hasSpace && (data.exact || nameMatches)) || (!hasSpace && data.exact && nameMatches))) {
+        return { action: "load", symbol: topSym };
       }
-      if (!results.length && !data.exact) {
-        showUnknownTickerState(val);
-        return true;
-      }
-    } catch {
-      return false;
+      // Typed text with spaces that matched something but not confidently: still prefer the best
+      // directory match over sending raw text with spaces (which the live endpoints reject).
+      if (hasSpace && topSym) return { action: "load", symbol: topSym };
+    }
+    return { action: "load", symbol: val };
+  }
+
+  function showCorrectedTickerHint(typed, sym) {
+    showTickerNotice(
+      '<span class="ticker-notice-label ticker-corrected-hint">Showing <strong>' + escapeHtml(sym) +
+      "</strong> for ‘" + escapeHtml(typed) + "’</span>"
+    );
+  }
+
+  // Kept for compatibility with earlier callers/tests: true when the submit ends in the
+  // unknown-ticker state instead of loading a stock.
+  async function handleTickerSubmitGuards(val) {
+    const seq = stockSwitchSeq;
+    const decision = await resolveTickerSubmit(val, seq);
+    if (decision.action === "unknown") {
+      showUnknownTickerState(val, seq);
+      return true;
     }
     return false;
+  }
+
+  async function submitUnifiedStockSearch(rawVal) {
+    const val = String(rawVal || "").trim();
+    if (!val) return;
+    // Assign the generation synchronously, before ANY await.
+    const seq = beginStockSwitch();
+    const decision = await resolveTickerSubmit(val, seq);
+    if (decision.action === "stale" || isStaleStockSwitch(seq)) return;
+    if (decision.action === "unknown") {
+      showUnknownTickerState(val, seq);
+      return;
+    }
+    await selectLiveStock(decision.symbol, seq);
+    if (isStaleStockSwitch(seq)) return;
+    if (decision.correctedFrom) showCorrectedTickerHint(decision.correctedFrom, decision.symbol);
   }
 
   function initConcallAndMarketUi() {
@@ -4632,8 +4755,7 @@
         const val = (inp && inp.value || "").trim();
         if (inp) inp.dataset.userTyping = "";
         if (!val) return;
-        if (await handleTickerSubmitGuards(val)) return;
-        selectLiveStock(val);
+        await submitUnifiedStockSearch(val);
       });
     }
 
