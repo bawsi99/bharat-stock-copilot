@@ -73,6 +73,12 @@ from backend.live_concall_feed import (
 from backend.demo_cache import demo_cache
 from backend.rate_limit import client_ip, live_limiter, voice_agent_limiter
 from backend.sarvam_client import DUBBING_LANGUAGE_NAMES, SUPPORTED_LANGUAGES, SarvamClient
+from backend.speech_localize import (
+    SPEECH_SCRIPT_VERSION,
+    has_latin_words,
+    is_native_language,
+    localize_speech_text,
+)
 
 app = FastAPI(
     title="Bhav",
@@ -1783,6 +1789,27 @@ async def _voice_ask_live(
     }
 
 
+async def _native_script_speech(text: str, language_code: str, client: SarvamClient) -> str:
+    """v11.12: rewrite Latin words in a non-English brief into the target native script before Bulbul."""
+    if not text or not is_native_language(language_code):
+        return text
+    transliterate = None
+    if client.is_configured and hasattr(client, "transliterate_text"):
+        async def transliterate(span: str, lang: str) -> str:  # noqa: F811
+            return await client.transliterate_text(span, lang)
+    return await localize_speech_text(text, language_code, transliterate)
+
+
+def _cached_brief_is_stale(hit: dict[str, Any], language_code: str) -> bool:
+    """A cached non-English audio brief is stale if it predates the native-script speech fix
+    or its spoken script still contains Latin-script words."""
+    if not is_native_language(language_code):
+        return False
+    if hit.get("speech_script_version") != SPEECH_SCRIPT_VERSION:
+        return True
+    return has_latin_words(str(hit.get("spoken_text") or ""))
+
+
 _BRIEF_MAX_CHARS = 820  # ~60 s of Bulbul speech across English and Indian languages
 _NO_GUIDANCE_RE = re.compile(
     r"(no|not|n't)\b[^.]{0,80}\b(outlook|guidance)|कोई[^.।]{0,80}(आउटलुक|गाइडेंस|outlook|guidance)",
@@ -1850,7 +1877,7 @@ def _brief_speech_text(answer: str) -> str:
 async def audio_brief(req: AudioBriefRequest, request: Request) -> dict[str, Any]:
     """Generate a 60-second vernacular Earnings Audio Brief (highlights + red flags)."""
     hit = demo_cache.get("audio-brief", req.filing_id, "", req.language_code)
-    if hit is not None:
+    if hit is not None and not _cached_brief_is_stale(hit, req.language_code):
         return hit
     idx = await _get_index(req.filing_id)
     if _get_sarvam_client().is_configured:
@@ -1886,6 +1913,7 @@ async def _audio_brief_live(req: AudioBriefRequest, idx: FilingIndex) -> dict[st
     # substantive ~1-minute listen rather than the <=35-word voice summary used for Q&A.
     qa.answer = _fix_airtel_ratio_direction(_trim_brief_answer(qa.answer), req.filing_id)
     spoken_text = _fix_airtel_ratio_direction(_brief_speech_text(qa.answer) or qa.spoken_summary, req.filing_id)
+    spoken_text = await _native_script_speech(spoken_text, req.language_code, client)
     audio_b64 = ""
     tts_ms = 0.0
     if client.is_configured:
@@ -1900,6 +1928,7 @@ async def _audio_brief_live(req: AudioBriefRequest, idx: FilingIndex) -> dict[st
         "audio_mime_type": "audio/wav",
         "tts_latency_ms": tts_ms,
         "spoken_text": spoken_text,
+        "speech_script_version": SPEECH_SCRIPT_VERSION,
     }
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=2, max_length=1200)

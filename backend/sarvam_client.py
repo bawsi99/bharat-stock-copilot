@@ -786,6 +786,21 @@ class SarvamClient:
             latency_ms=latency_ms,
         )
 
+    async def transliterate_text(self, text: str, target_language_code: str) -> str:
+        """Rewrite Latin-script words in the target Indian script via POST /transliterate."""
+        client = self._get_http_client()
+        resp = await client.post(
+            f"{self.base_url}/transliterate",
+            headers={**self._headers(), "Content-Type": "application/json"},
+            json={
+                "input": text.strip()[:1000],
+                "source_language_code": "en-IN",
+                "target_language_code": target_language_code,
+            },
+        )
+        resp.raise_for_status()
+        return str(resp.json().get("transliterated_text") or "").strip()
+
     async def dictate_audio(
         self,
         audio_bytes: bytes,
