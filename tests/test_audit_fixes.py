@@ -207,6 +207,7 @@ def test_rate_limit_defaults_are_judge_friendly(monkeypatch: pytest.MonkeyPatch)
 def test_2027_money_resolution_present_in_ui_and_readme() -> None:
     js = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "2027 Resolution: Pre-Buy Check" in js
+    assert "Before you buy check" in js
+    assert "2027 Resolution" not in js
     assert "2027 Money" in readme_text
     assert "Read the filing before you buy" in readme_text

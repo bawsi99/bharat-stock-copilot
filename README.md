@@ -29,15 +29,15 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 Open the live demo: [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/)
 
-1. **Guided Walkthrough — click `90s tour →`** (on the hero or workspace top bar): runs a 4-step walkthrough (Before you buy scorecard → Check a tip → Clickable PDF Page 4 Inspector → Hindi Spoken Brief & Live Voice) with zero mic, login, or live-quota friction.
+1. **Search any NSE/BSE stock:** type a company name, NSE symbol, or 6-digit BSE code (e.g. `INFY`, `500209`, `ZOMATO`) in the workspace search box. The whole workspace switches to that company: quote, latest BSE filing PDF, cited Q&A, and concall.
 2. **Before You Buy — click `Before you buy`**: opens HDFC Bank Q2 FY27 and auto-loads the 4-point scorecard (Growth, Margins, Balance Sheet, Biggest Watch-Out) with **Sarvam Prism** checks, clickable `[Page N]` citations, an interactive **"I plan to invest ₹___"** box, **Hear summary** (Bulbul TTS), **Save card (PNG)**, and the expandable **"How we checked this"** trace.
 3. **Check a Tip — click `Check a tip`** (or the **Check a tip** tab): tap any preset WhatsApp forward (e.g. *"HDFC Bank PAT jumped 20% YoY"* → stamped **FALSE**, actual +4.7% YoY / ₹19,510 cr on **Page 4**), listen with **Hear summary**, or export a crisp 1080×1350 WhatsApp verdict card via **Save card (PNG)**.
-4. **Full Brief, Benchmarks & Live Voice**: open **Red Flags → Full Brief** (**Sarvam Cowork**), click **Benchmarks** in the header/footer for measured evals and known limits, or tap **Talk to Bhav** (**Sarvam Voice Agents**) for a live multilingual call.
+4. **Full Brief, Benchmarks & Live Voice**: open **Red Flags → Full Brief** (**Sarvam Cowork**), open **Benchmarks & Known Limits** in the homepage footer for measured evals and known limits, or tap **Talk to Bhav** (**Sarvam Voice Agents**) for a live multilingual call.
 
 ## Try Bhav in 60 Seconds
 
 1. **Pick a filing (or drop in any PDF):** Choose any of the 5 bundled Q2 FY27 Nifty 50 filings (**Reliance Industries**, **HDFC Bank**, **ICICI Bank**, **Bharti Airtel**, **Wipro**) or upload your own corporate PDF.
-2. **Run a pre-buy check or ask in your language:** Switch to any of **10 Indian languages + English**, ask by text or voice (mic for **Saaras**, or **Dictate a question** to review before asking), or open the **Audit** tab for a fast **Pre-Buy Check** (**Sarvam Prism**) and a full **Deep Research Memo** (**Sarvam Cowork**).
+2. **Run a pre-buy check or ask in your language:** Switch to any of **10 Indian languages + English**, ask by text or voice (mic for **Saaras**, or **Dictate a question** to review before asking), or use the **Before you buy** quick check (**Sarvam Prism**) and a full **Deep Research Memo** (**Sarvam Cowork**).
 3. **Talk to the live earnings analyst:** In the workspace, use **Talk to Bhav — Live Earnings Voice Analyst** (**Sarvam Voice Agents**) to have a spoken conversation grounded in the 5 Q2 FY27 filings, in Indian languages with mid-call switching (3-minute call cap).
 4. **Verify every number & listen in your language:** Click any inline `[Page N]` citation to inspect the exact rendered PDF page side by side with **Sarvam Vision** tables, then generate or **Dub** a 60-second spoken brief (**Bulbul** + **Content Studio**).
 
@@ -89,7 +89,7 @@ Each product does a job a retail investor actually has. None of them is a hidden
 | 6 | **Mayura / Sarvam Translate** | 1-click translation of any answer or brief while preserving page citations | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`translate_text`) & [`backend/main.py`](backend/main.py) (`/api/translate`) |
 | 7 | **Token Factory** (`gemma4` + `embeddinggemma-2`) | Multimodal visual chart/table reading on rendered PDF pages + hybrid semantic retrieval | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`analyze_page_visual`, `embed_documents`) & [`backend/main.py`](backend/main.py) (`/api/page-visual`) |
 | 8 | **Sarvam Prism** | Reliability, earnings tone, and risk-level verification badge on every Money Check & Claim Check | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`prism_classify`) & [`backend/rag.py`](backend/rag.py) (`score_filing_prism`) |
-| 9 | **Content Studio** | Dubs the 60-second spoken brief into another Indian language with subtitles | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`dub_audio`) & [`backend/main.py`](backend/main.py) (`/api/dub-brief`) |
+| 9 | **Content Studio** | Dubs the 60-second spoken brief into another Indian language with subtitles | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`dub_audio`) & [`backend/main.py`](backend/main.py) (`POST /api/dub`, status via `GET /api/dub/{job_id}`) |
 | 10 | **Sarvam Cowork (Managed Agents)** | Structured **Deep Research Memo** (thesis, highlights, bull/bear risks, watchpoints) | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`run_cowork_research_memo`) & [`backend/main.py`](backend/main.py) (`/api/cowork-memo`) |
 | 11 | **Sarvam Voice Agents (Samvaad)** | Live spoken **Talk to Bhav** earnings call grounded in the 5 Q2 FY27 filings | [`backend/main.py`](backend/main.py) (`/api/voice-agent/config`, `/api/sarvam/`) & [`frontend/app.js`](frontend/app.js) (`initVoiceAgent`) |
 
@@ -177,7 +177,10 @@ All 5 official Q2 FY27 (quarter ended September 30, 2026) corporate filings are 
 ## Live Concall Translator & Live NSE Market Data (v11)
 
 - **Concall Live (`GET /api/concall/samples`, `POST /api/concall/translate`):** Translate 1-click Q2 FY27 earnings call excerpts (HDFC Bank, Reliance, ICICI Bank), live browser mic recordings, or uploaded audio clips (`.wav`, `.mp3`, `.webm`, `.m4a`, `.ogg`, up to 10 MB) into 10 Indian languages via **Saaras → Sarvam Translate → Sarvam 105B → Filing Verifier → Bulbul** (`bulbul:v3`), with side-by-side transcripts, clickable `[p.N]` citations, and 1-click spoken takeaways.
-- **Live NSE Market Data (`GET /api/market/{symbol_or_filing_id}`):** Fetches public NSE quotes via Yahoo Finance's v8 chart API (5-minute TTL cache) for all 5 pre-indexed Nifty 50 filings plus any sanitized NSE ticker, powering the workspace **NSE Market Snapshot** strip and exact estimated share counts in **Before you buy** (`I plan to invest ₹1,00,000`).
+- **Unified NSE + BSE Instrument Master (`GET /api/instruments/search?q=...`):** **5,738 companies** built from the Upstox instrument master (`NSE_EQ` + `BSE_EQ` merged by ISIN): 3,266 NSE-listed, 5,017 BSE-listed, 2,545 on both, and 2,472 BSE-only smallcaps/microcaps. Instant typeahead (~11–13 ms) by company name, NSE symbol, 6-digit BSE scrip code, `.BO` suffix, or renamed-ticker alias (`ZOMATO → ETERNAL`, `TATAMOTORS → TMPV`, `LTI`/`LTIM → LTM`, `HDFC → HDFCBANK`).
+- **NSE + BSE Quotes (`GET /api/market/{symbol_or_filing_id}`):** Broker quotes from **Zerodha Kite → Upstox**, with Yahoo Finance only as a last-resort fallback. Quotes are labelled honestly by exchange and session: `Live NSE (Upstox)` / `Live BSE (Upstox)` during market hours (Mon–Fri 9:15–15:30 IST) and `NSE (Last close · 24 Dec)` / `BSE (Last close · 24 Dec)` outside market hours and on weekends. The quote powers the workspace price strip and the estimated share count in **Before you buy** (`I plan to invest ₹1,00,000`).
+- **On-Demand BSE Filing Indexing (`POST /api/filings/index-live/{symbol}`):** Searching any NSE/BSE company switches the whole workspace to that stock (no leftover context from the previous company), downloads its latest BSE results PDF, indexes it on demand with a bounded 20-stock LRU cache, and answers cited questions with clickable `[Page N]` links into the PDF inspector. Companies with no downloadable BSE PDF show a clear upload prompt.
+- **Live BSE Concall Transcripts (`GET /api/concall/live/{symbol}`, `POST /api/concall/live/{symbol}/translate`, `GET /api/announcements/live/{symbol}`):** Fetches the latest real earnings-call transcript PDF from BSE announcements for any mapped company, strips exchange cover letters, detects 1-page BSE cover letters (e.g. Maruti Suzuki) and falls back to the company's own transcript PDF, then translates management commentary side by side into 10 Indian languages.
 
 ## Known Limits & Measured Benchmarks
 
@@ -196,6 +199,25 @@ Evaluated across 108 pages of official Q2 FY27 Nifty 50 filings (**HDFC Bank**, 
 
 - **Median text latency:** 851 ms across live cached/uncached runs.
 - **Deterministic rule shown in every result:** *"Every number must appear on the cited page, or Bhav refuses."* (including exact Indian `₹ crore ↔ ₹ billion` unit equivalence where `1 billion = 100 crore`).
+
+### Measured Results
+
+| Measure | Result |
+| --- | --- |
+| Automated offline pytest suite | 220 tests, 100% passing (`pytest -q`) |
+| Unified NSE + BSE instrument master | 5,738 companies (3,266 NSE · 5,017 BSE · 2,472 BSE-only) |
+| Typeahead search latency | ~11–13 ms per query |
+| Grounding on the curated live eval set | 0 ungrounded figures across 41 measured cases |
+| Languages | 10 Indian languages + English |
+| Sarvam products wired into real user actions | 11 |
+
+### Honest Limits & What Bhav Cannot Do Yet
+
+- **Concall Translator works on post-call transcripts, not live audio.** It translates published BSE / company earnings-call transcript PDFs after the call; it does not stream or translate audio from a call while it is in progress.
+- **Live ticks only during market hours.** Zerodha Kite / Upstox live quotes are active Mon–Fri 9:15–15:30 IST. Outside market hours, on weekends, and on exchange holidays, Bhav shows the honest last close with its date instead of a "Live" badge.
+- **Voice Agent (Samvaad) scope.** *Talk to Bhav* is grounded in the 5 curated Q2 FY27 filings, each call is capped at 3 minutes, and the public demo has a daily global quota.
+- **Some microcaps have no downloadable BSE PDF.** When BSE has no results PDF for a company, cited Q&A is unavailable for it until you upload the filing with **+ Upload PDF**.
+- **Cover-letter filings.** Some companies file only a BSE cover letter that points to their website; Bhav flags this and tries the company's own transcript, but cannot always recover the full transcript.
 
 ### Known Limits (Honest Disclosures)
 

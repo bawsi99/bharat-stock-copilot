@@ -173,7 +173,7 @@ def test_v9_frontend_hero_judge_tour_and_readme_wiring():
     # Hero & CTAs
     assert "Check the filing" in html
     assert "Before you buy" in html
-    assert "90s tour" in html
+    assert "90s tour" not in html.lower()
     assert "Check a tip" in html
     assert "P50 Text Latency" not in html
     assert "41 Live Sarvam AI Evals" not in html

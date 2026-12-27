@@ -28,7 +28,6 @@
         <span id="homeFilingsCount">Q2 FY27 · 5 Nifty 50 filings</span>
       </div>
       <div class="home-nav-actions">
-        <button type="button" id="homeBenchmarksBtn" class="btn-nav-link">Benchmarks</button>
         <button type="button" id="navOpenTerminalBtn" class="btn-architectural">Before you buy →</button>
       </div>
     </nav>
@@ -47,7 +46,6 @@
           <div class="hero-actions">
             <button type="button" id="heroEnterTerminalBtn" class="btn-primary-hero">Before you buy</button>
             <button type="button" id="heroVerifyTipBtn" class="btn-secondary-hero btn-tip-hero">Check a tip</button>
-            <button type="button" id="heroJudgeTourBtn" class="btn-tour-link">90s tour →</button>
           </div>
         </div>
       </div>
@@ -202,8 +200,6 @@
       </div>
 
       <div class="ws-controls">
-        <button type="button" id="wsBenchmarksBtn" class="btn-nav-link ws-bench-btn" title="View measured benchmarks and known limits">Benchmarks</button>
-        <button type="button" id="wsJudgeTourBtn" class="btn-architectural btn-tour-pill" title="Run a 90-second guided walkthrough">90s tour</button>
         <select id="filingSelect" class="ws-select" aria-label="Select Filing"></select>
         <select id="langSelect" class="ws-select" aria-label="Select Language">
           <option value="en-IN">English (en-IN)</option>
@@ -222,9 +218,9 @@
     </header>
 
     <!-- 90s Guided Tour Stepper Banner -->
-    <section id="judgeTourBanner" class="judge-tour-banner" aria-label="90s Guided Walkthrough" hidden>
+    <section id="judgeTourBanner" class="judge-tour-banner" aria-label="Guided walkthrough" hidden>
       <div class="jt-head">
-        <span class="jt-pill" id="jtStepBadge">90S TOUR · STEP 1 / 4</span>
+        <span class="jt-pill" id="jtStepBadge">WALKTHROUGH · STEP 1 / 4</span>
         <strong class="jt-title" id="jtStepTitle">Before you buy</strong>
         <button type="button" id="jtCloseBtn" class="jt-close" aria-label="Exit Tour">✕ Exit</button>
       </div>
@@ -284,10 +280,10 @@
     <main class="ws-main">
       <section class="ws-left">
         <nav class="ws-tabs" role="tablist">
-          <button type="button" class="ws-tab active" data-tab="ask">Ask &amp; Voice</button>
-          <button type="button" class="ws-tab" data-tab="claim">Check a tip</button>
+          <button type="button" class="ws-tab active" data-tab="ask"><span class="tab-label-full">Ask &amp; Voice</span><span class="tab-label-short">Ask</span></button>
+          <button type="button" class="ws-tab" data-tab="claim"><span class="tab-label-full">Check a tip</span><span class="tab-label-short">Tips</span></button>
           <button type="button" class="ws-tab" data-tab="concall">Concall</button>
-          <button type="button" class="ws-tab" data-tab="brief">60s Audio Brief</button>
+          <button type="button" class="ws-tab" data-tab="brief"><span class="tab-label-full">60s Audio Brief</span><span class="tab-label-short">Audio</span></button>
           <button type="button" class="ws-tab" data-tab="flags">Red Flags</button>
           <button type="button" class="ws-tab" data-tab="compare">Compare</button>
         </nav>
@@ -534,7 +530,7 @@
       </section>
     </main>
 
-    <footer class="ws-telemetry">
+    <footer class="ws-telemetry" hidden aria-hidden="true">
       <div class="tel-items">
         <span id="telVision" class="tel-item">VISION <span id="telVisionVal" class="tel-val">READY</span></span>
         <span id="telLlm" class="tel-item">105B <span id="telLlmVal" class="tel-val">—</span></span>

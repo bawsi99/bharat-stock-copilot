@@ -71,11 +71,12 @@ def test_v10_de_ai_frontend_copy_and_new_features():
     assert "Check the filing <em>before you buy.</em>" in html
     assert "Before you buy" in html
     assert "Check a tip" in html
-    assert "90s tour" in html
+    assert "90s tour" not in html.lower()
     assert "Full Brief" in html
     assert "Built with Sarvam" in html
     assert 'class="built-with-sarvam"' in html
-    assert "How we checked this" in js
+    assert "How we checked this" not in js
+    assert "Grounded in BSE filing" in js
 
     # AI-slop strings removed
     for banned in ["Abstention-Guarded", "Interrogate the filing", "Deep Research Memo", "✨", "🤖"]:

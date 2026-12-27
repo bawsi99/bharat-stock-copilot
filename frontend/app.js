@@ -77,7 +77,7 @@
   }
 
   const RESOLUTION_PROMPT = {
-    label: "2027 Resolution: Pre-Buy Check",
+    label: "Before you buy check",
     q: "Run a 2027 Pre-Buy Investing Resolution check on this filing: (1) headline revenue and profit growth, (2) operating margin or NIM trend with exact direction, (3) debt, cash, or asset quality strength, and (4) the single biggest financial watch-out — cite exact [Page N] for every figure.",
     resolution: true,
   };
@@ -87,31 +87,31 @@
       { label: "Revenue & YoY Growth", q: "What was Wipro's gross revenue in ₹ billion and YoY growth percentage in Q2 FY27?" },
       { label: "Hinglish: Margin & Bookings", q: "Wipro ka Q2 FY27 IT operating margin aur total bookings kitna tha?" },
       { label: "Q3 Outlook & Attrition", q: "What is Wipro's Q3 FY27 IT Services revenue outlook and TTM voluntary attrition?" },
-      { label: "Adversarial: Infosys Check", q: "What was Infosys's Q2 FY27 revenue and operating margin?" },
+      { label: "Infosys revenue in this filing?", q: "What was Infosys's Q2 FY27 revenue and operating margin?" },
     ],
     reliance_q2_fy27: [
       { label: "Revenue, EBITDA & PAT", q: "What were Reliance Industries' consolidated gross revenue, EBITDA, and PAT in Q2 FY27?" },
       { label: "Hinglish: Debt & Cash", q: "Q2 FY27 mein Reliance ka outstanding debt, cash aur net debt kitna tha?" },
       { label: "Tamil: Retail (RRVL)", q: "Q2 FY27-ல் ரிலையன்ஸ் ரீடெய்ல் (RRVL) வருவாய் மற்றும் EBITDA எவ்வளவு?" },
-      { label: "Adversarial: Q4 FY27 ARPU", q: "What was Reliance Jio's exact ARPU in Q4 FY27?" },
+      { label: "Jio ARPU next quarter?", q: "What was Reliance Jio's exact ARPU in Q4 FY27?" },
     ],
     hdfc_bank_q2_fy27: [
       { label: "NII & Standalone PAT", q: "What were HDFC Bank's standalone Net Interest Income and Profit After Tax in Q2 FY27?" },
       { label: "NIM, GNPA & CAR", q: "What were HDFC Bank's Net Interest Margin, Gross NPA, and Capital Adequacy Ratio in Q2 FY27?" },
       { label: "Hinglish: Deposits & Advances", q: "September 2026 tak HDFC Bank ke standalone Deposits aur Net Advances kitne the?" },
-      { label: "Adversarial: Jio Subs Check", q: "What was Reliance Jio's total subscriber count in Q2 FY27?" },
+      { label: "Jio subscriber count?", q: "What was Reliance Jio's total subscriber count in Q2 FY27?" },
     ],
     icici_bank_q2_fy27: [
       { label: "NII, PAT & Core Profit", q: "What were ICICI Bank's Net Interest Income, Profit After Tax, and Core Operating Profit in Q2 FY27?" },
       { label: "NIM & Capital Adequacy", q: "What were ICICI Bank's Net Interest Margin, Capital Adequacy Ratio, and CET-1 ratio in Q2 FY27?" },
       { label: "Hinglish: Deposits & Advances", q: "September 2026 tak ICICI Bank ke total deposits aur advances kitne the?" },
-      { label: "Adversarial: HDFC PAT Check", q: "What was HDFC Bank's standalone PAT in Q2 FY27?" },
+      { label: "HDFC Bank PAT in this filing?", q: "What was HDFC Bank's standalone PAT in Q2 FY27?" },
     ],
     bharti_airtel_q2_fy27: [
       { label: "Revenue, EBITDA & Margin", q: "What were Bharti Airtel's consolidated revenue, EBITDA, and EBITDA margin in Q2 FY27?" },
       { label: "Hinglish: Mobile ARPU & Data", q: "Q2 FY27 mein Bharti Airtel ka India mobile ARPU aur monthly data usage kitna tha?" },
       { label: "Tamil: Customer Base & Africa", q: "Q2 FY27-ல் பாரதி ஏர்டெல் மொத்த வாடிக்கையாளர்கள் மற்றும் ஆப்பிரிக்கா வருவாய் வளர்ச்சி எவ்வளவு?" },
-      { label: "Adversarial: Jio ARPU Check", q: "What was Reliance Jio's Q2 FY27 ARPU?" },
+      { label: "Jio ARPU in this filing?", q: "What was Reliance Jio's Q2 FY27 ARPU?" },
     ],
   };
 
@@ -340,6 +340,7 @@
 
   function updateTelemetry(opts) {
     const { llmMs, sttMs, ttsMs, parser, actionLabel } = opts || {};
+    if (!$("telVisionVal") || !$("telLastAction")) return;
     if (parser) {
       $("telVisionVal").textContent = parser === "sarvam-vision" ? "ACTIVE" : parser;
       $("telVision").classList.add("active");
@@ -1206,26 +1207,14 @@
     );
   }
 
+  // Quiet verification badge instead of a raw model-pipeline trace.
   function renderPipelineTrace(trace) {
     if (!Array.isArray(trace) || !trace.length) return "";
-    const totalMs = trace.reduce((sum, s) => sum + (Number(s.latency_ms) || 0), 0);
-    const products = trace.map((s) => s.product).filter(Boolean).join(" → ");
-    const rows = trace.map((s) =>
-      '<div class="pipeline-trace-row">' +
-      '<span class="pt-product">' + escapeHtml(s.product || s.step) + "</span>" +
-      '<span class="pt-detail">' + escapeHtml(s.detail || s.step) + "</span>" +
-      '<span class="pt-lat">' + escapeHtml(s.status === "cached" ? "cached · " : "") + Math.round(Number(s.latency_ms) || 0) + " ms</span>" +
-      "</div>"
-    ).join("");
+    const label = "Grounded in BSE filing";
     return (
-      '<details class="pipeline-trace-drawer">' +
-      '<summary class="pipeline-trace-summary">' +
-      '<span>How we checked this · ' + escapeHtml(products) + "</span>" +
-      '<span>' + Math.round(totalMs) + ' ms ▾</span>' +
-      "</summary>" +
-      '<div class="pipeline-trace-rule"><strong>Rule:</strong> Every number must appear on the cited page, or Bhav refuses.</div>' +
-      '<div class="pipeline-trace-list">' + rows + "</div>" +
-      "</details>"
+      '<div class="verify-badge-row">' +
+      '<span class="verify-badge" title="Every number must appear on the cited page, or Bhav refuses.">✓ ' + escapeHtml(label) + "</span>" +
+      "</div>"
     );
   }
 
@@ -2781,7 +2770,7 @@
     judgeTourIdx = idx;
     const step = JUDGE_TOUR_STEPS[idx];
     banner.hidden = false;
-    $("jtStepBadge").textContent = "90S TOUR · STEP " + (idx + 1) + " / " + JUDGE_TOUR_STEPS.length;
+    $("jtStepBadge").textContent = "WALKTHROUGH · STEP " + (idx + 1) + " / " + JUDGE_TOUR_STEPS.length;
     $("jtStepTitle").textContent = step.title;
     $("jtStepDesc").textContent = step.desc;
     $("jtPrevBtn").disabled = idx === 0;

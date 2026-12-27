@@ -5191,3 +5191,141 @@ body.view-workspace {
     border-top: 1px solid var(--border-hairline);
   }
 }
+
+
+/* ==========================================================================
+   Bhav v11.7 — Step 4: real-fintech declutter + mobile polish
+   ========================================================================== */
+.ws-telemetry[hidden] { display: none !important; }
+.tab-label-short { display: none; }
+
+.verify-badge-row { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+.verify-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(120, 190, 140, 0.35);
+  background: rgba(120, 190, 140, 0.08);
+  color: #9fd3ad;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  /* Shorter tab labels so every tab is fully readable at 390px */
+  .tab-label-full { display: none; }
+  .tab-label-short { display: inline; }
+  .ws-tabs {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px !important;
+    padding: 0 10px !important;
+    overflow-x: auto;
+  }
+  .ws-tab {
+    flex: 1 1 auto;
+    text-align: center;
+    padding-left: 6px;
+    padding-right: 6px;
+    height: 40px;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+
+  /* Compact 2-row header */
+  .ws-header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "back brand upload"
+      "filing lang lang";
+    row-gap: 6px;
+    padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+  }
+  .ws-home-btn, .ws-upload-btn { height: 36px; }
+  .ws-select { height: 36px; font-size: 14px; }
+  #filingSelect { grid-area: filing; }
+  #langSelect { grid-area: lang; }
+
+  /* KPI strip: neat 2-column grid, no sideways scroll */
+  .kpi-ledger,
+  .kpi-ledger.is-live-stock {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    overflow: visible !important;
+    height: auto !important;
+    scroll-snap-type: none;
+  }
+  .kpi-ledger > * {
+    flex: none !important;
+    min-width: 0 !important;
+    padding: 6px 12px !important;
+    border-right: none !important;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .kpi-ledger > *:nth-child(odd) { border-right: 1px solid var(--border-hairline) !important; }
+  .kpi-ledger .kpi-entity-name { font-size: 16px; }
+  .kpi-ledger .kpi-cell-value { font-size: 15px; }
+  .kpi-ledger .kpi-cell-delta { white-space: normal; }
+  .kpi-ledger .kpi-live-filing-cell { grid-column: 1 / -1; }
+
+  /* Market strip: tighter chrome */
+  .market-strip { padding: 6px 10px !important; gap: 6px !important; }
+  .market-refresh-btn { padding: 3px 8px; }
+
+  .live-bse-toggle { padding: 4px 10px !important; }
+  .voice-agent-bar { padding: 3px 10px !important; }
+  .voice-agent-mount { width: 44px !important; height: 40px !important; }
+
+  .mobile-pane-bar { padding: 5px 10px; }
+  .mobile-pane-btn { height: 34px; }
+
+  .prompt-strip { padding: 7px 10px; }
+  .judge-try-row { padding-top: 4px; padding-bottom: 4px; }
+
+  /* PDF inspector toolbar: tidy rows on 390px */
+  .inspector-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 6px 10px;
+  }
+  .inspector-toolbar .seg-group { grid-column: 1; grid-row: 1; justify-self: start; }
+  .inspector-toolbar .tool-ctrl-group:nth-of-type(2) { grid-column: 2; grid-row: 1; }
+  .inspector-toolbar .tool-ctrl-group:nth-of-type(3) { grid-column: 1; grid-row: 2; justify-self: start; }
+  .inspector-toolbar .visual-pill-btn { grid-column: 2; grid-row: 2; justify-self: end; }
+  .inspector-header { padding: 6px 10px; }
+}
+
+@media (max-width: 900px) {
+  /* Header uses the later flex layout: controls is its own 2-col grid (filing | language). */
+  #filingSelect, #langSelect { grid-area: auto; }
+  .ws-header { gap: 6px !important; }
+  .ws-controls { gap: 6px !important; }
+  .ws-header-left { min-height: 36px; }
+
+  /* Compact KPI grid */
+  .kpi-ledger > * { padding: 5px 10px !important; }
+  .kpi-ledger .kpi-cell-top { margin-bottom: 1px; }
+  .kpi-ledger .kpi-entity-cell { padding-top: 6px !important; padding-bottom: 6px !important; }
+
+  /* Market strip: keep the quote, drop the secondary 52W/time line on phones */
+  .market-strip .market-strip-meta { display: none; }
+  .market-strip { row-gap: 5px !important; }
+}
+
+@media (max-width: 900px) {
+  .market-strip {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .market-strip .market-strip-main { grid-column: 1; grid-row: 1; min-width: 0; }
+  .market-strip .market-refresh-btn { grid-column: 2; grid-row: 1; justify-self: end; }
+  .market-strip .market-ticker-form { grid-column: 1 / -1; grid-row: 2; }
+  .market-strip .market-ticker-input, .market-strip .market-ticker-form button { min-height: 32px; }
+}
