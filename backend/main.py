@@ -17,6 +17,7 @@ import time
 import uuid
 
 import httpx
+from collections import OrderedDict
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -58,9 +59,11 @@ from backend.concall import (
     translate_and_factcheck_concall,
     validate_concall_audio,
 )
-from backend.market import fetch_nse_quote, resolve_market_symbol
+from backend.market import FILING_TO_SYMBOL, SYMBOL_TO_FILING, fetch_nse_quote, resolve_market_symbol
 from backend import instruments
 from backend.live_concall_feed import (
+    _resolve_live_filing_identity,
+    fetch_latest_bse_filing_pdf_async,
     fetch_live_announcements,
     fetch_live_concall,
     normalize_concall_symbol,
@@ -458,6 +461,9 @@ async def get_dub_media_endpoint(job_id: str, kind: str = "audio", lang: str | N
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 PAGE_IMAGES_DIR = ROOT_DIR / "data" / "page_images"
+LIVE_FILINGS_DIR = Path(os.environ.get("BHAV_LIVE_FILINGS_DIR", str(ROOT_DIR / "data" / "live_filings_cache")))
+LIVE_FILINGS_MAX_ITEMS = 20
+_LIVE_FILINGS_META: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
 # Grounded Q2 FY27 headline KPI cards for instant terminal snapshot (every figure verified with exact page)
 FILING_KPI_SNAPSHOTS: dict[str, dict[str, Any]] = {
@@ -590,11 +596,48 @@ def _has_bundled_vision_cache(filing_id: str) -> bool:
     return (CACHE_DIR / f"{filing_id}_vision.json").exists() or (VISION_CACHE_DIR / f"vision_raw_{filing_id}.json").exists()
 
 
+def _resolve_filing_pdf_path(filing_id: str) -> Path | None:
+    sample_path = SAMPLE_FILINGS_DIR / f"{filing_id}.pdf"
+    if sample_path.exists():
+        return sample_path
+    live_path = LIVE_FILINGS_DIR / f"{filing_id}.pdf"
+    if live_path.exists():
+        return live_path
+    return None
+
+
+def _evict_live_filings_lru(max_items: int | None = None) -> None:
+    cap = LIVE_FILINGS_MAX_ITEMS if max_items is None else max(0, int(max_items))
+    from backend.ingest import CACHE_DIR
+
+    while len(_LIVE_FILINGS_META) > cap:
+        evicted_id, _ = _LIVE_FILINGS_META.popitem(last=False)
+        _INDEX_CACHE.pop(evicted_id, None)
+        (LIVE_FILINGS_DIR / f"{evicted_id}.pdf").unlink(missing_ok=True)
+        for suffix in ("_local.json", "_vision.json", ".json"):
+            (CACHE_DIR / f"{evicted_id}{suffix}").unlink(missing_ok=True)
+        if PAGE_IMAGES_DIR.exists():
+            for png in PAGE_IMAGES_DIR.glob(f"{evicted_id}_p*.png"):
+                png.unlink(missing_ok=True)
+
+
+def clear_live_filings_cache() -> None:
+    _evict_live_filings_lru(max_items=0)
+    for fid in list(_LIVE_FILINGS_META.keys()):
+        _LIVE_FILINGS_META.pop(fid, None)
+        _INDEX_CACHE.pop(fid, None)
+    if LIVE_FILINGS_DIR.exists():
+        for pdf in LIVE_FILINGS_DIR.glob("live_*.pdf"):
+            pdf.unlink(missing_ok=True)
+
+
 async def _get_index(filing_id: str, use_vision: bool = True) -> FilingIndex:
     if filing_id in _INDEX_CACHE:
+        if filing_id in _LIVE_FILINGS_META:
+            _LIVE_FILINGS_META.move_to_end(filing_id)
         return _INDEX_CACHE[filing_id]
-    pdf_path = SAMPLE_FILINGS_DIR / f"{filing_id}.pdf"
-    if not pdf_path.exists():
+    pdf_path = _resolve_filing_pdf_path(filing_id)
+    if pdf_path is None:
         raise HTTPException(status_code=404, detail=f"Filing '{filing_id}' not found.")
     # Credit guard: if the pre-parsed Vision cache is missing on the host, fall back to the
     # local PyMuPDF parser instead of silently paying for a fresh Sarvam Vision job.
@@ -899,6 +942,156 @@ async def get_filings() -> dict[str, Any]:
         enriched.append(item)
     return {"filings": enriched}
 
+def _curated_filing_for_symbol(resolved_symbol: str | None) -> str | None:
+    if not resolved_symbol:
+        return None
+    base = re.sub(r"\.(NS|BO)$", "", str(resolved_symbol).strip().upper())
+    entry = SYMBOL_TO_FILING.get(f"{base}.NS")
+    return entry[0] if entry else None
+
+
+@app.post("/api/filings/index-live/{symbol:path}")
+async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str, Any]:
+    """Resolve any NSE/BSE company and index its latest substantive BSE filing PDF on demand.
+
+    Reuses the exact same PyMuPDF chunking, page-number tracking, /api/filings/{id}/page/{p}
+    rendering, and /api/ask cited Q&A pipeline as curated filings, with a bounded LRU cache.
+    """
+    raw = (symbol or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Symbol is required.")
+    try:
+        ident = _resolve_live_filing_identity(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    resolved_sym = ident["resolved_symbol"]
+    curated_fid = _curated_filing_for_symbol(ident.get("nse_symbol") or resolved_sym)
+    if curated_fid:
+        idx = await _get_index(curated_fid)
+        snap = FILING_KPI_SNAPSHOTS.get(curated_fid, {})
+        return {
+            "status": "indexed",
+            "indexed": True,
+            "is_curated": True,
+            "cached": True,
+            "filing_id": curated_fid,
+            "symbol": ident["input_symbol"],
+            "resolved_symbol": resolved_sym,
+            "nse_symbol": ident.get("nse_symbol"),
+            "bse_code": ident.get("bse_code"),
+            "exchange": ident.get("exchange"),
+            "alias_from": ident.get("alias_from"),
+            "company": snap.get("company") or ident["company"],
+            "ticker": snap.get("ticker") or f"NSE: {resolved_sym}",
+            "period": snap.get("period") or "Q2 FY27",
+            "headline": f"{snap.get('company') or ident['company']} · {snap.get('period') or 'Q2 FY27'} Earnings Filing",
+            "num_pages": idx.filing.num_pages,
+            "num_chunks": len(idx.filing.chunks),
+            "parser": idx.filing.parser,
+        }
+
+    slug = re.sub(r"[^a-z0-9]+", "_", (resolved_sym or ident.get("bse_code") or "stock").lower()).strip("_")
+    live_filing_id = f"live_{slug}"
+    pdf_dest = LIVE_FILINGS_DIR / f"{live_filing_id}.pdf"
+
+    # Fast path: reuse bounded LRU cache when already indexed on disk
+    if not refresh and live_filing_id in _LIVE_FILINGS_META and pdf_dest.exists():
+        _LIVE_FILINGS_META.move_to_end(live_filing_id)
+        meta = dict(_LIVE_FILINGS_META[live_filing_id])
+        meta["cached"] = True
+        meta["symbol"] = ident["input_symbol"]
+        meta["alias_from"] = ident.get("alias_from")
+        return meta
+
+    bse_res = await fetch_latest_bse_filing_pdf_async(raw)
+    if not bse_res.get("found"):
+        return {
+            "status": "no_filing_found",
+            "indexed": False,
+            "is_curated": False,
+            "cached": False,
+            "filing_id": None,
+            "symbol": bse_res.get("input_symbol") or ident["input_symbol"],
+            "resolved_symbol": bse_res.get("resolved_symbol") or resolved_sym,
+            "nse_symbol": bse_res.get("nse_symbol"),
+            "bse_code": bse_res.get("bse_code"),
+            "exchange": bse_res.get("exchange") or ident.get("exchange"),
+            "alias_from": bse_res.get("alias_from"),
+            "company": bse_res.get("company") or ident["company"],
+            "message": bse_res.get("message")
+            or f"No recent BSE results or transcript PDF found for {ident['company']} — you can still upload any PDF below or check live BSE announcements.",
+        }
+
+    pdf_bytes = bse_res["pdf_bytes"]
+    LIVE_FILINGS_DIR.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(pdf_dest.write_bytes, pdf_bytes)
+
+    try:
+        parsed = await asyncio.to_thread(
+            lambda: asyncio.run(
+                ingest_pdf(
+                    pdf_dest,
+                    filing_id=live_filing_id,
+                    use_vision=False,
+                    client=SarvamClient(api_key=""),
+                    force_refresh=True,
+                )
+            )
+        )
+    except Exception:
+        pdf_dest.unlink(missing_ok=True)
+        return {
+            "status": "no_filing_found",
+            "indexed": False,
+            "is_curated": False,
+            "cached": False,
+            "filing_id": None,
+            "symbol": bse_res.get("input_symbol") or ident["input_symbol"],
+            "resolved_symbol": bse_res.get("resolved_symbol") or resolved_sym,
+            "nse_symbol": bse_res.get("nse_symbol"),
+            "bse_code": bse_res.get("bse_code"),
+            "exchange": bse_res.get("exchange") or ident.get("exchange"),
+            "alias_from": bse_res.get("alias_from"),
+            "company": bse_res.get("company") or ident["company"],
+            "message": (
+                f"Downloaded BSE PDF for {bse_res.get('company') or ident['company']} could not be parsed "
+                "— you can still upload a PDF below or check live BSE announcements."
+            ),
+        }
+
+    company_name = bse_res.get("company") or ident["company"]
+    headline = bse_res.get("headline") or "BSE Filing"
+    parsed.title = f"{company_name} ({headline[:60]})"
+    _INDEX_CACHE[live_filing_id] = FilingIndex(parsed)
+
+    meta = {
+        "status": "indexed",
+        "indexed": True,
+        "is_curated": False,
+        "cached": False,
+        "filing_id": live_filing_id,
+        "symbol": bse_res.get("input_symbol") or ident["input_symbol"],
+        "resolved_symbol": bse_res.get("resolved_symbol") or resolved_sym,
+        "nse_symbol": bse_res.get("nse_symbol"),
+        "bse_code": bse_res.get("bse_code"),
+        "exchange": bse_res.get("exchange") or ident.get("exchange"),
+        "alias_from": bse_res.get("alias_from"),
+        "company": company_name,
+        "filing_kind": bse_res.get("filing_kind") or "financial_results",
+        "headline": headline,
+        "announced_date": bse_res.get("announced_date") or "",
+        "pdf_url": bse_res.get("pdf_url") or "",
+        "num_pages": parsed.num_pages,
+        "num_chunks": len(parsed.chunks),
+        "parser": parsed.parser,
+    }
+    _LIVE_FILINGS_META[live_filing_id] = meta
+    _LIVE_FILINGS_META.move_to_end(live_filing_id)
+    _evict_live_filings_lru()
+    return meta
+
+
 
 @app.get("/api/filings/{filing_id}/page/{page_num}")
 async def get_filing_page(filing_id: str, page_num: int) -> dict[str, Any]:
@@ -921,8 +1114,8 @@ async def get_filing_page_image(filing_id: str, page_num: int) -> FileResponse:
             status_code=404,
             detail=f"Page {page_num} out of range (1..{idx.filing.num_pages}) for '{filing_id}'.",
         )
-    pdf_path = SAMPLE_FILINGS_DIR / f"{filing_id}.pdf"
-    if not pdf_path.exists():
+    pdf_path = _resolve_filing_pdf_path(filing_id)
+    if pdf_path is None:
         raise HTTPException(status_code=404, detail=f"PDF source for '{filing_id}' not found.")
     out_png = PAGE_IMAGES_DIR / f"{filing_id}_p{page_num}.png"
     try:
@@ -942,6 +1135,8 @@ class PageVisualRequest(BaseModel):
 def _resolve_filing_id_for_company(company: str) -> str:
     """Map a filing_id ('hdfc_bank_q2_fy27') or company name ('HDFC Bank') to a filing_id."""
     raw = (company or "").strip()
+    if raw in _LIVE_FILINGS_META or raw in _INDEX_CACHE:
+        return raw
     available = [f["filing_id"] for f in list_available_filings()]
     if raw in available:
         return raw
@@ -974,8 +1169,8 @@ async def page_visual_endpoint(request: Request, req: PageVisualRequest) -> dict
             status_code=404,
             detail=f"Page {page_num} out of range (1..{idx.filing.num_pages}) for '{filing_id}'.",
         )
-    pdf_path = SAMPLE_FILINGS_DIR / f"{filing_id}.pdf"
-    if not pdf_path.exists():
+    pdf_path = _resolve_filing_pdf_path(filing_id)
+    if pdf_path is None:
         raise HTTPException(status_code=404, detail=f"PDF source for '{filing_id}' not found.")
     client = _get_sarvam_client()
     if not client.is_configured:

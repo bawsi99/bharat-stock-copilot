@@ -5102,3 +5102,92 @@ body.view-workspace {
   left: auto;
   right: 0;
 }
+
+/* Bhav v11.6: Unified Live-Stock Header inside KPI Ledger (non-curated NSE/BSE stocks) */
+.kpi-ledger.is-live-stock {
+  grid-template-columns: minmax(230px, 300px) 1fr;
+}
+
+.kpi-live-filing-cell {
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.kpi-live-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: var(--text-alabaster);
+  line-height: 1.4;
+}
+
+.kpi-live-status.is-loading,
+.kpi-live-status.is-empty {
+  color: var(--text-ash);
+}
+
+.kpi-live-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border: 1px solid rgba(216, 179, 106, 0.45);
+  color: var(--gold);
+  background: rgba(216, 179, 106, 0.08);
+  white-space: nowrap;
+}
+
+.kpi-live-headline {
+  font-weight: 500;
+  color: var(--text-alabaster);
+}
+
+.kpi-live-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-ash);
+}
+
+.kpi-live-pdf-link {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--gold);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(216, 179, 106, 0.4);
+  white-space: nowrap;
+}
+
+.kpi-live-pdf-link:hover {
+  border-bottom-color: var(--gold);
+}
+
+.kpi-live-upload-btn {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 4px 10px;
+  border: 1px solid rgba(216, 179, 106, 0.5);
+  background: rgba(216, 179, 106, 0.1);
+  color: var(--gold);
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .kpi-ledger.is-live-stock {
+    display: grid !important;
+    grid-template-columns: 1fr;
+    overflow-x: visible;
+  }
+  .kpi-ledger.is-live-stock .kpi-entity-cell {
+    border-right: none;
+    padding: 10px 14px;
+  }
+  .kpi-live-filing-cell {
+    padding: 10px 14px;
+    border-top: 1px solid var(--border-hairline);
+  }
+}

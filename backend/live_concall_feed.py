@@ -1588,3 +1588,186 @@ async def fetch_live_announcements(symbol: str, limit: int = 5) -> dict[str, Any
     """Fetch the latest official BSE corporate announcements for any NSE/BSE stock."""
     normalize_concall_symbol(symbol)
     return await asyncio.to_thread(_fetch_live_announcements_sync, symbol, limit)
+
+
+def _is_presentation_announcement(row: dict[str, Any]) -> bool:
+    blob = " ".join(
+        str(row.get(k) or "")
+        for k in ("SUBCATNAME", "CATEGORYNAME", "NEWSSUB", "HEADLINE", "MORE")
+    ).lower()
+    return any(
+        kw in blob
+        for kw in ("investor presentation", "earnings presentation", "analyst presentation", "presentation")
+    )
+
+
+def _is_substantive_bse_pdf(pdf_bytes: bytes, *, kind: str) -> tuple[bool, int]:
+    """Verify a downloaded BSE PDF has readable text and is not a 1-page cover letter."""
+    pages = _pdf_page_texts(pdf_bytes, max_pages=5)
+    if not pages:
+        return False, 0
+    is_cover, _ = is_cover_letter_only_transcript(pdf_bytes)
+    if is_cover:
+        return False, len(pages)
+    total_chars = sum(len(p.strip()) for p in pages)
+    if total_chars < 180:
+        return False, len(pages)
+    # Count full pages quickly via pymupdf for metadata
+    try:
+        import pymupdf
+        doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+        full_count = len(doc)
+        doc.close()
+    except Exception:
+        full_count = len(pages)
+    if kind == "financial_results" and full_count == 1 and total_chars < 450:
+        # 1-page bare intimation / cover note with no actual financial tables
+        return False, full_count
+    return True, full_count
+
+
+def _resolve_live_filing_identity(raw_symbol: str) -> dict[str, Any]:
+    """Resolve any NSE symbol, BSE code, .BO/.NS ticker, alias, or company name via the unified master."""
+    cleaned = str(raw_symbol or "").strip()
+    rec = _master_lookup(cleaned)
+    input_sym, resolved_sym = normalize_concall_symbol(cleaned)
+    alias_from = rec.get("alias_from") if rec else (input_sym if input_sym != resolved_sym else None)
+
+    nse_symbol = (rec or {}).get("nse_symbol") or None
+    bse_symbol = (rec or {}).get("bse_symbol") or None
+    bse_code = (rec or {}).get("bse_code") or None
+    company = (rec or {}).get("name") or resolved_sym
+    isin = (rec or {}).get("isin") or None
+    exchanges = list((rec or {}).get("exchanges") or [])
+    if not exchanges:
+        if nse_symbol and bse_code:
+            exchanges = ["NSE", "BSE"]
+        elif bse_code and not nse_symbol:
+            exchanges = ["BSE"]
+        else:
+            exchanges = ["NSE"]
+    exchange = " + ".join(exchanges)
+
+    canonical_sym = nse_symbol or bse_symbol or (f"BSE_{bse_code}" if bse_code else resolved_sym)
+    return {
+        "input_symbol": input_sym,
+        "resolved_symbol": canonical_sym,
+        "company": company,
+        "nse_symbol": nse_symbol,
+        "bse_symbol": bse_symbol,
+        "bse_code": bse_code,
+        "exchange": exchange,
+        "isin": isin,
+        "alias_from": alias_from,
+    }
+
+
+def fetch_latest_bse_filing_pdf(raw_symbol: str) -> dict[str, Any]:
+    """Fetch the latest substantive BSE quarterly results or concall transcript PDF for any NSE/BSE stock.
+
+    Skips 1-page cover letters and bare intimations. Never raises on BSE network/empty errors;
+    returns {"found": False, "status": "no_filing_found", ...} cleanly.
+    """
+    ident = _resolve_live_filing_identity(raw_symbol)
+    scrip_code = ident.get("bse_code")
+    company_name = ident.get("company") or ident["resolved_symbol"]
+
+    def _not_found(reason: str | None = None) -> dict[str, Any]:
+        return {
+            "found": False,
+            "status": "no_filing_found",
+            **ident,
+            "company": company_name,
+            "bse_code": scrip_code,
+            "message": reason
+            or (
+                f"No recent BSE results or transcript PDF found for {company_name} "
+                "— you can still upload any PDF below or check live BSE announcements."
+            ),
+        }
+
+    try:
+        if not scrip_code:
+            resolved = _resolve_bse_scrip(ident["resolved_symbol"])
+            if resolved:
+                scrip_code, resolved_company = resolved
+                if not ident.get("company") or ident["company"] == ident["resolved_symbol"]:
+                    company_name = resolved_company
+        if not scrip_code:
+            return _not_found()
+
+        rows = _bse_announcement_rows(scrip_code)
+        if not rows:
+            return _not_found()
+    except Exception:
+        return _not_found()
+
+    rows = [r for r in rows if isinstance(r, dict)]
+    rows.sort(key=lambda r: str(r.get("NEWS_DT") or r.get("DT_TM") or ""), reverse=True)
+
+    # Build ordered candidate list:
+    # 1) Financial Results (prefer SUBCATNAME containing 'Financial Result')
+    results_rows = [r for r in rows if _is_financial_results_announcement(r)]
+    primary_results = [r for r in results_rows if "financial result" in str(r.get("SUBCATNAME") or "").lower()]
+    other_results = [r for r in results_rows if r not in primary_results]
+    ordered_results = (primary_results + other_results)[:3]
+
+    # 2) Earnings Call Transcripts
+    transcript_rows = [r for r in rows if _is_transcript_announcement(r)][:3]
+
+    # 3) Investor Presentations (only if neither results nor transcript PDFs are substantive)
+    pres_rows = [
+        r for r in rows
+        if _is_presentation_announcement(r) and r not in ordered_results and r not in transcript_rows
+    ][:2]
+
+    candidates: list[tuple[str, dict[str, Any]]] = (
+        [("financial_results", r) for r in ordered_results]
+        + [("concall_transcript", r) for r in transcript_rows]
+        + [("investor_presentation", r) for r in pres_rows]
+    )
+
+    for kind, row in candidates:
+        att_name = str(row.get("ATTACHMENTNAME") or "").strip()
+        if not att_name or not att_name.lower().endswith(".pdf"):
+            continue
+        try:
+            downloaded = _download_bse_pdf(att_name)
+        except Exception:
+            downloaded = None
+        if not downloaded:
+            continue
+        pdf_bytes, pdf_url = downloaded
+        ok, page_count = _is_substantive_bse_pdf(pdf_bytes, kind=kind)
+        if not ok:
+            continue
+        bse_company = _clean_bse_text(row.get("SLONGNAME")) or company_name
+        headline = _announcement_headline(row)
+        if len(headline) < 14 or headline.lower().strip(" .:-") in {"enclosed", "attached", "please find enclosed", "as attached"}:
+            subcat = _clean_bse_text(row.get("SUBCATNAME")) or _clean_bse_text(row.get("CATEGORYNAME"))
+            headline = subcat or (
+                "Financial Results" if kind == "financial_results"
+                else ("Earnings Call Transcript" if kind == "concall_transcript" else "Investor Presentation")
+            )
+        announced_date = _format_bse_date_ist(row.get("NEWS_DT") or row.get("DT_TM"))
+        return {
+            "found": True,
+            "status": "indexed",
+            **ident,
+            "company": bse_company,
+            "bse_code": scrip_code,
+            "filing_kind": kind,
+            "headline": headline,
+            "announced_date": announced_date,
+            "pdf_url": pdf_url,
+            "page_count": page_count,
+            "pdf_bytes": pdf_bytes,
+        }
+
+    return _not_found()
+
+
+async def fetch_latest_bse_filing_pdf_async(symbol: str) -> dict[str, Any]:
+    """Async wrapper for fetch_latest_bse_filing_pdf."""
+    normalize_concall_symbol(symbol)
+    return await asyncio.to_thread(fetch_latest_bse_filing_pdf, symbol)

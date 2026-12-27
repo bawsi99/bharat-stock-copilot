@@ -490,10 +490,128 @@
     });
   }
 
+  const CURATED_SYMBOL_TO_FILING = {
+    HDFCBANK: "hdfc_bank_q2_fy27",
+    HDFC: "hdfc_bank_q2_fy27",
+    "500180": "hdfc_bank_q2_fy27",
+    RELIANCE: "reliance_q2_fy27",
+    "500325": "reliance_q2_fy27",
+    ICICIBANK: "icici_bank_q2_fy27",
+    "532174": "icici_bank_q2_fy27",
+    BHARTIARTL: "bharti_airtel_q2_fy27",
+    "532454": "bharti_airtel_q2_fy27",
+    WIPRO: "wipro_q2_fy27",
+    "507685": "wipro_q2_fy27",
+  };
+
+  const FILING_TO_CONCALL_SYMBOL = {
+    hdfc_bank_q2_fy27: "HDFCBANK",
+    reliance_q2_fy27: "RELIANCE",
+    icici_bank_q2_fy27: "ICICIBANK",
+    bharti_airtel_q2_fy27: "BHARTIARTL",
+    wipro_q2_fy27: "WIPRO",
+  };
+
+  let liveStockSeq = 0;
+
+  function _matchCuratedFiling(rawSymbol) {
+    const cleaned = String(rawSymbol || "").trim().toUpperCase().replace(/\.(NS|BO)$/, "");
+    return CURATED_SYMBOL_TO_FILING[cleaned] || null;
+  }
+
+  function _setDynamicFilingOption(value, fullLabel, shortLabel) {
+    const sel = $("filingSelect");
+    if (!sel) return;
+    let opt = sel.querySelector('option[data-live-option="1"]');
+    if (!opt) {
+      opt = document.createElement("option");
+      opt.dataset.liveOption = "1";
+      sel.insertBefore(opt, sel.firstChild);
+    }
+    opt.value = value;
+    opt.dataset.full = fullLabel;
+    opt.dataset.short = shortLabel || fullLabel;
+    opt.textContent = isMobileWorkspace() ? opt.dataset.short : opt.dataset.full;
+    sel.value = value;
+  }
+
+  function _clearDynamicFilingOption() {
+    const sel = $("filingSelect");
+    if (!sel) return;
+    const opt = sel.querySelector('option[data-live-option="1"]');
+    if (opt) opt.remove();
+  }
+
+  function _activeCompanyLabel(filingId) {
+    if (state.activeLiveStock && (!filingId || filingId === state.activeLiveStock.filingId || filingId === "__live__")) {
+      return state.activeLiveStock.company || state.activeLiveStock.resolvedSymbol || state.activeLiveStock.symbol || "this stock";
+    }
+    const filing = (state.filings || []).find((f) => f.filing_id === (filingId || state.activeFilingId));
+    return filing ? (filing.company || filing.title) : "the active filing";
+  }
+
   function renderKpiLedger() {
     const strip = $("kpiLedger");
+    if (!strip) return;
+    if (state.activeLiveStock) {
+      const st = state.activeLiveStock;
+      strip.classList.add("is-live-stock");
+      const symLabel = st.nseSymbol
+        ? "NSE: " + st.nseSymbol + (st.bseCode ? " · BSE: " + st.bseCode : "")
+        : (st.bseCode ? "BSE: " + st.bseCode : (st.resolvedSymbol || st.symbol || "LIVE STOCK"));
+      const aliasNote = st.aliasFrom && st.resolvedSymbol && st.aliasFrom !== st.resolvedSymbol
+        ? " · renamed from " + st.aliasFrom
+        : "";
+      let statusHtml = "";
+      if (st.status === "loading") {
+        statusHtml =
+          '<div class="kpi-live-status is-loading"><span class="spinner"></span> ' +
+          "<span>Indexing latest official BSE filing PDF for " + escapeHtml(st.company || st.symbol) + "…</span></div>";
+      } else if (st.status === "indexed") {
+        const kindLabel = st.filingKind === "concall_transcript"
+          ? "BSE CONCALL TRANSCRIPT"
+          : (st.filingKind === "investor_presentation" ? "BSE INVESTOR PRESENTATION" : "BSE FINANCIAL RESULTS");
+        const metaParts = [
+          st.announcedDate,
+          st.numPages ? st.numPages + " pages indexed" : "",
+          "Cited Q&A ready",
+        ].filter(Boolean);
+        statusHtml =
+          '<div class="kpi-live-status is-ready">' +
+          '<span class="kpi-live-badge">' + escapeHtml(kindLabel) + "</span>" +
+          '<span class="kpi-live-headline">' + escapeHtml(st.headline || "Latest BSE Filing") + "</span>" +
+          '<span class="kpi-live-meta">' + escapeHtml(metaParts.join(" · ")) + "</span>" +
+          (st.pdfUrl
+            ? ' <a class="kpi-live-pdf-link" href="' + escapeHtml(st.pdfUrl) + '" target="_blank" rel="noopener noreferrer">BSE PDF ↗</a>'
+            : "") +
+          "</div>";
+      } else {
+        statusHtml =
+          '<div class="kpi-live-status is-empty">' +
+          "<span>" + escapeHtml(st.message || ("No recent BSE results or transcript PDF found for " + (st.company || st.symbol) + ".")) + "</span>" +
+          ' <button type="button" class="kpi-live-upload-btn" id="liveLedgerUploadBtn">+ Upload PDF</button>' +
+          "</div>";
+      }
+      strip.innerHTML =
+        '<div class="kpi-entity-cell">' +
+        '<span class="kpi-entity-ticker">' + escapeHtml(symLabel + aliasNote) + "</span>" +
+        '<span class="kpi-entity-name">' + escapeHtml(st.company || st.symbol) + "</span>" +
+        '<span class="kpi-entity-sub">' + escapeHtml((st.exchange || "NSE / BSE") + " · On-Demand BSE Filing") + "</span>" +
+        "</div>" +
+        '<div class="kpi-live-filing-cell">' + statusHtml + "</div>";
+      const upBtn = $("liveLedgerUploadBtn");
+      if (upBtn) {
+        upBtn.addEventListener("click", () => {
+          const openBtn = $("openUploadBtn");
+          if (openBtn) openBtn.click();
+        });
+      }
+      return;
+    }
+
+    strip.classList.remove("is-live-stock");
     const filing = state.filings.find((f) => f.filing_id === state.activeFilingId);
-    if (!strip || !filing) return;
+    if (!filing) return;
     const kpis = (filing.kpis || []).slice(0, 5);
     let html =
       '<div class="kpi-entity-cell">' +
@@ -583,8 +701,7 @@
   }
 
   function resetFilingPanels(filingId) {
-    const filing = (state.filings || []).find((f) => f.filing_id === filingId);
-    const label = filing ? (filing.company || filing.title) : "the active filing";
+    const label = _activeCompanyLabel(filingId);
     state.chatHistory = [];
     const chatFeed = $("chatFeed");
     if (chatFeed) {
@@ -606,11 +723,39 @@
     }
   }
 
+  function _setInspectorMessage(title, badge, bodyHtml) {
+    inspectorLoadSeq++;
+    state.inspectorFilingId = null;
+    state.inspectorData = null;
+    if ($("inspectorTitle")) $("inspectorTitle").textContent = title;
+    if ($("inspectorParser")) $("inspectorParser").textContent = badge || "BSE Live";
+    if ($("pageCounter")) $("pageCounter").textContent = "—";
+    if ($("prevPageBtn")) $("prevPageBtn").disabled = true;
+    if ($("nextPageBtn")) $("nextPageBtn").disabled = true;
+    const body = $("inspectorBody");
+    if (body) body.innerHTML = bodyHtml;
+  }
+
+  function _syncConcallSymbolInput(sym) {
+    const inp = $("liveConcallSymbolInput");
+    if (inp && sym) inp.value = sym;
+  }
+
   function selectActiveFiling(filingId) {
-    const changed = state.activeFilingId && state.activeFilingId !== filingId;
+    if (!filingId || filingId === "__live__") return;
+    if (state.activeLiveStock && filingId === state.activeLiveStock.filingId) return;
+    const wasLive = Boolean(state.activeLiveStock);
+    const changed = wasLive || (state.activeFilingId && state.activeFilingId !== filingId);
+    liveStockSeq++;
+    state.activeLiveStock = null;
+    _clearDynamicFilingOption();
     state.activeFilingId = filingId;
     const sel = $("filingSelect");
     if (sel) sel.value = filingId;
+    const tickerInp = $("marketTickerInput");
+    if (tickerInp) tickerInp.value = "";
+    const concallSym = FILING_TO_CONCALL_SYMBOL[filingId];
+    if (concallSym) _syncConcallSymbolInput(concallSym);
     if (changed) {
       state.lastMoneyCheckKey = null;
       resetFilingPanels(filingId);
@@ -622,6 +767,167 @@
     if (changed && document.body.classList.contains("view-workspace")) {
       runMoneyCheckScorecard({ auto: true });
     }
+  }
+
+  async function selectLiveStock(rawSymbol) {
+    const val = String(rawSymbol || "").trim();
+    if (!val) return;
+
+    // If this maps directly to one of the 5 curated filings, switch the entire workspace cleanly.
+    const curatedFid = _matchCuratedFiling(val);
+    if (curatedFid) {
+      selectActiveFiling(curatedFid);
+      return;
+    }
+
+    const seq = ++liveStockSeq;
+    const upper = val.toUpperCase();
+
+    // Immediately clear stale curated stock state so HDFC Bank KPIs/PDF NEVER remain on screen.
+    state.activeFilingId = null;
+    state.lastMoneyCheckKey = null;
+    state.activeLiveStock = {
+      rawSymbol: val,
+      symbol: upper,
+      resolvedSymbol: upper,
+      company: upper,
+      exchange: "NSE / BSE",
+      status: "loading",
+      filingId: null,
+    };
+
+    _setDynamicFilingOption("__live__", upper + " (Indexing live BSE PDF…)", upper + " (Live)");
+    renderKpiLedger();
+    resetFilingPanels("__live__");
+    renderSamplePrompts();
+    _syncConcallSymbolInput(upper);
+    _setInspectorMessage(
+      upper + " · Fetching latest BSE filing…",
+      "BSE Live",
+      '<div class="empty-state"><span class="spinner"></span><h3>Indexing latest BSE filing for ' +
+        escapeHtml(upper) +
+        "</h3><p>Pulling the latest official quarterly results or concall transcript PDF from BSE India…</p></div>"
+    );
+
+    renderMarketStrip(null);
+    state.marketStripKey = upper;
+    loadLiveBseUpdates(val);
+
+    // Fetch live quote & on-demand BSE filing index in parallel
+    const quotePromise = fetchMarketQuote(val).then((q) => {
+      if (seq !== liveStockSeq) return;
+      if (state.marketStripKey === upper) renderMarketStrip(q);
+      if (state.activeLiveStock && q) {
+        if (q.company && state.activeLiveStock.company === upper) {
+          state.activeLiveStock.company = q.company;
+        }
+        if (q.bse_code && !state.activeLiveStock.bseCode) state.activeLiveStock.bseCode = q.bse_code;
+        if (q.exchange && state.activeLiveStock.exchange === "NSE / BSE") state.activeLiveStock.exchange = q.exchange;
+        if (state.activeLiveStock.status === "loading") {
+          renderKpiLedger();
+        }
+      }
+    });
+
+    try {
+      const res = await fetch("/api/filings/index-live/" + encodeURIComponent(val), { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (seq !== liveStockSeq) return;
+
+      if (!res.ok) {
+        throw new Error(data.detail || "HTTP " + res.status);
+      }
+
+      if (data.is_curated && data.filing_id) {
+        selectActiveFiling(data.filing_id);
+        return;
+      }
+
+      const comp = data.company || (state.activeLiveStock && state.activeLiveStock.company) || upper;
+      const resSym = data.resolved_symbol || upper;
+      _syncConcallSymbolInput(resSym);
+
+      if (data.status === "indexed" && data.filing_id) {
+        state.activeFilingId = data.filing_id;
+        state.activeLiveStock = {
+          rawSymbol: val,
+          symbol: data.symbol || upper,
+          resolvedSymbol: resSym,
+          nseSymbol: data.nse_symbol || null,
+          bseCode: data.bse_code || null,
+          exchange: data.exchange || "NSE / BSE",
+          aliasFrom: data.alias_from || null,
+          company: comp,
+          status: "indexed",
+          filingId: data.filing_id,
+          filingKind: data.filing_kind || "financial_results",
+          headline: data.headline || "Latest BSE Filing",
+          announcedDate: data.announced_date || "",
+          pdfUrl: data.pdf_url || "",
+          numPages: data.num_pages || 1,
+        };
+        const pagesTag = data.num_pages ? " · " + data.num_pages + "p" : "";
+        _setDynamicFilingOption(data.filing_id, comp + " (Live BSE" + pagesTag + ")", comp);
+        renderKpiLedger();
+        resetFilingPanels(data.filing_id);
+        renderSamplePrompts();
+        loadInspectorPage(data.filing_id, 1, false);
+      } else {
+        const msg =
+          data.message ||
+          ("No recent BSE results or transcript PDF found for " + comp + " — you can still upload any PDF below or check live BSE announcements.");
+        state.activeFilingId = null;
+        state.activeLiveStock = {
+          rawSymbol: val,
+          symbol: data.symbol || upper,
+          resolvedSymbol: resSym,
+          nseSymbol: data.nse_symbol || null,
+          bseCode: data.bse_code || null,
+          exchange: data.exchange || "NSE / BSE",
+          aliasFrom: data.alias_from || null,
+          company: comp,
+          status: "no_filing_found",
+          filingId: null,
+          message: msg,
+        };
+        _setDynamicFilingOption("__live__", comp + " (No BSE PDF)", comp);
+        renderKpiLedger();
+        _setInspectorMessage(
+          comp + " · No BSE PDF found",
+          "BSE Live",
+          '<div class="empty-state"><h3>No recent BSE filing PDF for ' +
+            escapeHtml(comp) +
+            "</h3><p>" +
+            escapeHtml(msg) +
+            '</p><button type="button" class="btn-action" id="inspectorUploadBtn">+ Upload PDF</button></div>'
+        );
+        const insUp = $("inspectorUploadBtn");
+        if (insUp) insUp.addEventListener("click", () => { const b = $("openUploadBtn"); if (b) b.click(); });
+        const chatFeed = $("chatFeed");
+        if (chatFeed) {
+          chatFeed.innerHTML =
+            '<div class="empty-state"><h3>' + escapeHtml(comp) + "</h3><p>" + escapeHtml(msg) + "</p></div>";
+        }
+      }
+    } catch (err) {
+      if (seq !== liveStockSeq) return;
+      const comp = (state.activeLiveStock && state.activeLiveStock.company) || upper;
+      const msg = "Could not fetch a live BSE filing for " + comp + " (" + (err && err.message ? err.message : "network error") + "). You can still upload any PDF above or check live BSE announcements.";
+      state.activeFilingId = null;
+      state.activeLiveStock = Object.assign({}, state.activeLiveStock, {
+        status: "no_filing_found",
+        filingId: null,
+        message: msg,
+      });
+      _setDynamicFilingOption("__live__", comp + " (No BSE PDF)", comp);
+      renderKpiLedger();
+      _setInspectorMessage(
+        comp + " · BSE filing unavailable",
+        "BSE Live",
+        '<div class="empty-state"><h3>BSE filing unavailable</h3><p>' + escapeHtml(msg) + "</p></div>"
+      );
+    }
+    await quotePromise;
   }
 
   async function refreshFilings(preferredId) {
@@ -979,6 +1285,13 @@
     if (!q) return;
     const lang = $("langSelect").value;
     const fid = state.activeFilingId;
+    if (!fid) {
+      const msg = state.activeLiveStock && state.activeLiveStock.status === "loading"
+        ? "Still indexing the latest BSE filing PDF for " + (state.activeLiveStock.company || state.activeLiveStock.symbol) + " — please wait a second and ask again."
+        : "No BSE filing PDF is indexed for this stock yet. Upload a PDF using '+ Upload PDF' above to ask cited questions.";
+      appendChatMessage("assistant", "<p>" + escapeHtml(msg) + "</p>");
+      return;
+    }
     $("questionInput").value = "";
     appendChatMessage("user", q, { isVoice: Boolean(options.isVoice), lang: options.detectedLang || lang });
     const loadingMsg = options.speak
@@ -2191,7 +2504,6 @@
         '<button type="button" class="btn-card-action" id="mcCopyBtn">Copy verdict</button>' +
         "</div>" +
         '<div class="hear-summary-note" id="mcHearNote" aria-live="polite"></div>' +
-        '<div class="mc-market-snapshot" id="mcMarketSnapshot">' + buildScorecardMarketHtml(state.marketQuotes && state.marketQuotes[fid]) + "</div>" +
         '<div class="mc-grid">' + tilesHtml + "</div>" +
         '<div class="mc-invest-box">' +
         '<div class="mc-invest-row">' +
@@ -2212,9 +2524,7 @@
         const cleaned = Number(String(rawVal || "").replace(/[^0-9.]/g, ""));
         if (amtOut) amtOut.innerHTML = buildInvestWatchoutHtml(cleaned, data, fid, state.marketQuotes && state.marketQuotes[fid]);
       };
-      fetchMarketQuote(fid).then((q) => {
-        const snapEl = card.querySelector("#mcMarketSnapshot");
-        if (snapEl) snapEl.innerHTML = buildScorecardMarketHtml(q);
+      fetchMarketQuote(fid).then(() => {
         if (amtInput) updateAmt(amtInput.value);
       });
       if (amtInput) {
@@ -3077,12 +3387,10 @@
   }
 
   function _applyScorecardQuote(fid, q) {
-    document.querySelectorAll("#mcMarketSnapshot").forEach((snapEl) => {
-      const card = snapEl.closest(".msg-card") || snapEl.parentElement;
-      snapEl.innerHTML = buildScorecardMarketHtml(q, fid);
-      const amtInput = card && card.querySelector("#mcInvestAmount");
+    document.querySelectorAll("#mcInvestAmount").forEach((amtInput) => {
+      const card = amtInput.closest(".msg-card") || amtInput.parentElement;
       const amtOut = card && card.querySelector("#mcInvestOutput");
-      if (amtInput && amtOut) {
+      if (amtOut) {
         const cleaned = Number(String(amtInput.value || "").replace(/[^0-9.]/g, ""));
         const data = state.lastMoneyCheckData && state.lastMoneyCheckData[fid];
         if (data) amtOut.innerHTML = buildInvestWatchoutHtml(cleaned, data, fid, q);
@@ -3680,11 +3988,7 @@
         const inp = $("marketTickerInput");
         const val = (inp && inp.value || "").trim();
         if (!val) return;
-        renderMarketStrip(null);
-        state.marketStripKey = val.toUpperCase();
-        const q = await fetchMarketQuote(val);
-        if (state.marketStripKey === val.toUpperCase()) renderMarketStrip(q);
-        loadLiveBseUpdates(val);
+        selectLiveStock(val);
       });
     }
 
