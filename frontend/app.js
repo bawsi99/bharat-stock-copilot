@@ -138,6 +138,126 @@
     return label || "";
   }
 
+  // ---------------------------------------------------------------------------
+  // Bhav v12.2 batch 2 (#3, #4): client-side localization helpers for dynamic UI.
+  // ---------------------------------------------------------------------------
+  function uiLangCode() {
+    if (window.BhavI18n && typeof window.BhavI18n.getLanguage === "function") return window.BhavI18n.getLanguage();
+    return ($("langSelect") && $("langSelect").value) || "en-IN";
+  }
+
+  function uiLangNativeName(code) {
+    const list = (window.BhavI18n && window.BhavI18n.SUPPORTED_LANGUAGES) || [];
+    const hit = list.find((l) => l.code === code);
+    return hit ? hit.native : code;
+  }
+
+  const SECTOR_I18N_KEYS = {
+    "telecom · digital · africa": "sector.telecom",
+    "private sector banking": "sector.privateBank",
+    "it services": "sector.it",
+    "conglomerate · o2c · retail · digital": "sector.conglomerate",
+    "corporate filing": "sector.corporate",
+  };
+
+  function translateSector(sector) {
+    const raw = String(sector || "").trim();
+    const key = SECTOR_I18N_KEYS[raw.toLowerCase()];
+    return key ? i18nT(key, raw) : raw;
+  }
+
+  // KPI deltas / values such as "57.9% Margin", "3.32% on IEA", "vs 4.30% YoY", "Adv ₹…", "₹19,510 cr".
+  function localizeKpiText(text) {
+    let s = String(text || "");
+    if (!s || uiLangCode() === "en-IN") return s;
+    const rep = (re, key, fb) => { s = s.replace(re, i18nT(key, fb)); };
+    rep(/\bMargin\b/g, "delta.margin", "Margin");
+    rep(/\bYoY\b/g, "delta.yoy", "YoY");
+    rep(/\bQoQ\b/g, "delta.qoq", "QoQ");
+    rep(/\bon IEA\b/g, "delta.onIea", "on IEA");
+    rep(/\bvs\b/g, "delta.vs", "vs");
+    rep(/\bAdv\b/g, "delta.adv", "Adv");
+    rep(/\bCash\b/g, "delta.cash", "Cash");
+    rep(/\bIndia\b/g, "delta.india", "India");
+    rep(/\bAfrica\b/g, "delta.africa", "Africa");
+    rep(/\bLarge Deals\b/g, "delta.largeDeals", "Large Deals");
+    rep(/\bGuide\b/g, "delta.guide", "Guide");
+    s = s.replace(/(\d)\s*(cr|Cr)\b/g, (m, d) => d + " " + i18nT("unit.cr", "Cr"));
+    s = s.replace(/(\d)B\b/g, (m, d) => d + " " + i18nT("unit.bn", "B"));
+    s = s.replace(/(\d)\s*(Mn|M)\b/g, (m, d) => d + " " + i18nT("unit.mn", "Mn"));
+    return s;
+  }
+
+  const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MONTHS_BY_LANG = {
+    "hi-IN": ["जन", "फ़र", "मार्च", "अप्रैल", "मई", "जून", "जुल", "अग", "सित", "दिस", "नव", "दिस"],
+    "mr-IN": ["जाने", "फेब्रु", "मार्च", "एप्रि", "मे", "जून", "जुलै", "ऑग", "सप्टें", "ऑक्टो", "नोव्हें", "डिसें"],
+    "ta-IN": ["ஜன", "பிப்", "மார்", "ஏப்", "மே", "ஜூன்", "ஜூலை", "ஆக", "செப்", "அக்", "நவ", "டிச"],
+    "te-IN": ["జన", "ఫిబ్ర", "మార్చి", "ఏప్రి", "మే", "జూన్", "జూలై", "ఆగ", "సెప్టెం", "అక్టో", "నవం", "డిసెం"],
+    "kn-IN": ["ಜನ", "ಫೆಬ್ರ", "ಮಾರ್ಚ್", "ಏಪ್ರಿ", "ಮೇ", "ಜೂನ್", "ಜುಲೈ", "ಆಗ", "ಸೆಪ್ಟೆಂ", "ಅಕ್ಟೋ", "ನವೆಂ", "ಡಿಸೆಂ"],
+    "bn-IN": ["জানু", "ফেব্রু", "মার্চ", "এপ্রি", "মে", "জুন", "জুল", "আগ", "সেপ্টে", "অক্টো", "নভে", "ডিসে"],
+    "gu-IN": ["જાન્યુ", "ફેબ્રુ", "માર્ચ", "એપ્રિ", "મે", "જૂન", "જુલાઈ", "ઑગ", "સપ્ટે", "ઑક્ટો", "નવે", "ડિસે"],
+    "ml-IN": ["ജനു", "ഫെബ്രു", "മാർ", "ഏപ്രി", "മേയ്", "ജൂൺ", "ജൂലൈ", "ഓഗ", "സെപ്റ്റം", "ഒക്ടോ", "നവം", "ഡിസം"],
+    "pa-IN": ["ਜਨ", "ਫ਼ਰ", "ਮਾਰਚ", "ਅਪ੍ਰੈ", "ਮਈ", "ਜੂਨ", "ਜੁਲਾ", "ਅਗ", "ਸਤੰ", "ਅਕਤੂ", "ਨਵੰ", "ਦਸੰ"],
+    "od-IN": ["ଜାନୁ", "ଫେବୃ", "ମାର୍ଚ୍ଚ", "ଏପ୍ରି", "ମେ", "ଜୁନ", "ଜୁଲା", "ଅଗ", "ସେପ୍ଟେ", "ଅକ୍ଟୋ", "ନଭେ", "ଡିସେ"],
+  };
+  // fix Hindi months properly (Aug/Oct/Nov/Dec)
+  MONTHS_BY_LANG["hi-IN"] = ["जन", "फ़र", "मार्च", "अप्रैल", "मई", "जून", "जुल", "अग", "सित", "अक्टू", "नव", "दिस"];
+
+  function localizeDateText(text) {
+    let s = String(text || "");
+    const lang = uiLangCode();
+    if (!s || lang === "en-IN") return s;
+    const months = MONTHS_BY_LANG[lang];
+    if (months) {
+      s = s.replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (m) => months[EN_MONTHS.indexOf(m)] || m);
+    }
+    s = s.replace(/\bAM\b/g, i18nT("time.am", "AM")).replace(/\bPM\b/g, i18nT("time.pm", "PM"));
+    return s;
+  }
+
+  function localizeFreshnessLabel(label) {
+    const raw = String(label || "");
+    if (!raw || uiLangCode() === "en-IN") return raw;
+    let m;
+    if ((m = raw.match(/^(NSE|BSE) \(Last close · (.+)\)$/))) {
+      return i18nT("market.lastClose", raw, { exch: m[1], day: localizeDateText(m[2]) });
+    }
+    if ((m = raw.match(/^(NSE|BSE) \(Last close\)$/))) return i18nT("market.lastClosePlain", raw, { exch: m[1] });
+    if ((m = raw.match(/^(NSE|BSE) \(~15m delayed\)$/))) return i18nT("market.delayed", raw, { exch: m[1] });
+    if ((m = raw.match(/^(NSE|BSE) \(Market closed\)$/))) return i18nT("market.closed", raw, { exch: m[1] });
+    if ((m = raw.match(/^Live (NSE|BSE)(?: \((.+)\))?$/))) {
+      return i18nT("market.live", raw, { exch: m[1] }) + (m[2] ? " (" + m[2] + ")" : "");
+    }
+    if ((m = raw.match(/^(NSE|BSE) quote unavailable$/))) return i18nT("market.unavailable", raw, { exch: m[1] });
+    return raw;
+  }
+
+  // Translate backend / network error text on the client so non-English users never see raw English errors.
+  function localizeErrorMessage(msg) {
+    const raw = String(msg || "").trim();
+    if (!raw || uiLangCode() === "en-IN") return raw;
+    if (/Invalid NSE\/BSE ticker/i.test(raw)) return i18nT("err.invalidTicker", raw);
+    if (/^Symbol is required/i.test(raw)) return i18nT("err.symbolRequired", raw);
+    if (/Ticker not found/i.test(raw)) return i18nT("err.tickerNotFound", raw);
+    if (/reached the live demo limit/i.test(raw)) return i18nT("err.rateLimit", raw);
+    if (/temporarily unavailable|is offline right now|unavailable right now/i.test(raw)) return i18nT("err.serviceUnavailable", raw);
+    if (/Filing '.*' not found|No filing found for company|PDF source for/i.test(raw)) return i18nT("err.filingNotFound", raw);
+    if (/Failed to fetch|NetworkError|network error|Load failed/i.test(raw)) return i18nT("err.network", raw);
+    if (/[\u0900-\u0D7F]/.test(raw) && !/[A-Za-z]{4,}/.test(raw)) return raw;
+    if (/[A-Za-z]{3,}/.test(raw)) return i18nT("err.generic", raw);
+    return raw;
+  }
+
+  function inspectorPageCounterText(page, total) {
+    if (isMobileWorkspace()) return page + "/" + total;
+    return i18nT("inspector.pagePrefix", "Page") + " " + page + " / " + total;
+  }
+
+  function inspectorTitleText(title, page) {
+    return title + " · " + i18nT("inspector.pageWord", "Page") + " " + page;
+  }
+
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -239,19 +359,303 @@
     }
   }
 
+  // v12.2 (#6): sequence tokens so fast mid-session language switches never race.
+  let briefLangSeq = 0;
+  let qaLangSeq = 0;
+
+  function stopBriefAudio() {
+    const briefOut = $("briefOutput");
+    if (briefOut) {
+      briefOut.querySelectorAll(".audio-studio").forEach((wrap) => {
+        const a = wrap._bhavAudio;
+        if (a) { try { a.pause(); } catch (_) {} }
+      });
+    }
+    if (typeof _stopVerdictAudio === "function") {
+      try { _stopVerdictAudio(); } catch (_) {}
+    }
+  }
+
+  function briefPanelHasGeneratedBrief(fid) {
+    const briefOut = $("briefOutput");
+    if (!briefOut) return false;
+    const cached = fid ? state.lastBriefByFiling[fid] : null;
+    if (cached && cached.text) return true;
+    if (briefOut.dataset.briefLoadingFid && briefOut.dataset.briefLoadingFid === fid) return true;
+    return Boolean(briefOut.querySelector(".msg-card:not(.dub-card)"));
+  }
+
   function syncBriefPanelLanguage() {
     const lang = ($("langSelect") && $("langSelect").value) || "en-IN";
     const fid = state.activeFilingId;
-    const cached = fid ? state.lastBriefByFiling[fid] : null;
-    if (cached && cached.lang && cached.lang !== lang) {
-      delete state.lastBriefByFiling[fid];
-      const briefOut = $("briefOutput");
-      if (briefOut) {
-        briefOut.innerHTML =
-          '<div class="empty-state"><h3>' + escapeHtml(i18nT("brief.emptyTitle", "60-Second Earnings Brief")) + "</h3>" +
-          "<p>" + escapeHtml(i18nT("brief.emptyDesc", "Covers headline revenue, profit, margin trajectory, key growth drivers, and watch-outs with playable audio and a downloadable WAV file.")) + "</p></div>";
+    if (!fid) return;
+    if (!briefPanelHasGeneratedBrief(fid)) return;
+    const cached = state.lastBriefByFiling[fid];
+    const briefOut = $("briefOutput");
+    const loadingSameLang = briefOut && briefOut.dataset.briefLoadingFid === fid && briefOut.dataset.briefLoadingLang === lang;
+    if (cached && cached.lang === lang && briefOut && briefOut.querySelector(".msg-card:not(.dub-card)")) return;
+    if (loadingSameLang) return;
+    regenerateBriefForLanguage(fid, lang);
+  }
+
+  async function regenerateBriefForLanguage(fid, lang) {
+    const seq = ++briefLangSeq;
+    const out = $("briefOutput");
+    if (!out) return;
+    stopBriefAudio();
+    out.dataset.briefLoadingFid = fid;
+    out.dataset.briefLoadingLang = lang;
+    out.innerHTML =
+      '<div class="empty-state brief-lang-updating"><span class="spinner"></span> ' +
+      escapeHtml(i18nT("brief.updating", "Updating audio brief in {language}…", { language: uiLangNativeName(lang) })) +
+      "</div>";
+    const btn = $("genBriefBtn");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch("/api/audio-brief", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filing_id: fid, language_code: lang }),
+      });
+      if (!res.ok) { const errBody = await res.json().catch(() => ({})); throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status); }
+      const data = await res.json();
+      if (seq !== briefLangSeq || state.activeFilingId !== fid || (($("langSelect") && $("langSelect").value) || "en-IN") !== lang) return;
+      delete out.dataset.briefLoadingFid;
+      delete out.dataset.briefLoadingLang;
+      renderBriefCard(data, fid, lang);
+    } catch (err) {
+      if (seq !== briefLangSeq) return;
+      delete out.dataset.briefLoadingFid;
+      delete out.dataset.briefLoadingLang;
+      out.innerHTML = '<div class="empty-state"><h3>' + escapeHtml(i18nT("brief.failed", "Brief failed")) + "</h3><p>" + escapeHtml(localizeErrorMessage(err.message)) + "</p></div>";
+    } finally {
+      if (seq === briefLangSeq && btn) btn.disabled = false;
+    }
+  }
+
+  function visibleQaAnswerCards() {
+    const feed = $("chatFeed");
+    if (!feed) return [];
+    return Array.from(feed.querySelectorAll(".msg-card.assistant[data-qa-question]"));
+  }
+
+  function qaCardSourcesHtml(card, meta, fid) {
+    const bodyHtml = card.querySelector(".msg-body") ? card.querySelector(".msg-body").innerHTML : "";
+    const inlineKeys = inlineCitedKeys(bodyHtml);
+    const missing = [];
+    const seen = new Set();
+    ((meta && meta.citations) || []).forEach((c) => {
+      if (seen.has(c.page)) return;
+      seen.add(c.page);
+      if (!inlineKeys.has("page:" + c.page)) missing.push({ fid: fid, page: c.page, label: "p." + c.page });
+    });
+    return sourcesRow(missing);
+  }
+
+  function relocalizeChatChrome() {
+    const feed = $("chatFeed");
+    if (!feed) return;
+    feed.querySelectorAll(".msg-card.user").forEach((card) => {
+      const span = card.querySelector(".msg-meta span");
+      if (!span) return;
+      const kind = card.dataset.qKind || "question";
+      span.textContent = kind === "dictation" ? i18nT("qa.dictatedQuestion", "Dictated question") : kind === "voice" ? i18nT("qa.voiceQuestion", "Voice question") : i18nT("qa.question", "Question");
+    });
+    feed.querySelectorAll(".msg-card.assistant").forEach((card) => {
+      if (card.classList.contains("money-check-card")) return;
+      const span = card.querySelector(".msg-meta > span");
+      if (span && card.dataset.qaQuestion) span.textContent = i18nT("qa.answer", "Answer");
+      const listen = card.querySelector(".listen-answer-btn");
+      if (listen && !listen.classList.contains("is-playing")) {
+        listen.textContent = i18nT("qa.listen", "Listen");
+        listen.title = i18nT("qa.listenTitle", "Hear this answer read aloud (Bulbul)");
       }
-      refreshDubTargets();
+      const tr = card.querySelector(".translate-answer-btn");
+      if (tr && !tr.disabled) tr.textContent = i18nT("qa.translate", "Translate");
+      const to = card.querySelector(".translate-to");
+      if (to && to.firstChild && to.firstChild.nodeType === 3) to.firstChild.nodeValue = i18nT("qa.to", "to") + " ";
+      const sel = card.querySelector(".translate-target");
+      if (sel) sel.setAttribute("aria-label", i18nT("qa.translateInto", "Translate into"));
+    });
+  }
+
+  async function translateQaText(text, sourceLang, targetLang) {
+    const res = await fetch("/api/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: String(text || "").slice(0, 1900), source_language_code: sourceLang, target_language_code: targetLang }),
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    return String(data.translated_text || "").trim();
+  }
+
+  // v12.2 (#6): refresh visible Q&A answers into the newly selected language.
+  async function refreshVisibleQaForLanguage(lang) {
+    const cards = visibleQaAnswerCards();
+    relocalizeChatChrome();
+    if (!cards.length) return;
+    const seq = ++qaLangSeq;
+    const feed = $("chatFeed");
+    let banner = feed.querySelector(".qa-lang-updating");
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.className = "qa-lang-updating meta-note";
+      banner.setAttribute("aria-live", "polite");
+      feed.insertBefore(banner, feed.firstChild);
+    }
+    banner.innerHTML = '<span class="spinner"></span> ' + escapeHtml(i18nT("qa.updating", "Updating answers in {language}…", { language: uiLangNativeName(lang) }));
+    await Promise.all(cards.map(async (card) => {
+      if ((card.dataset.qaLang || "") === lang) return;
+      const fid = card.dataset.qaFid || state.activeFilingId;
+      const question = card.dataset.qaQuestion || "";
+      const sourceLang = card.dataset.qaLang || "en-IN";
+      card.classList.add("is-lang-updating");
+      let newMd = "";
+      let newMeta = card._qaMeta || {};
+      let newLang = lang;
+      try {
+        const res = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filing_id: fid, question: question, language_code: lang, top_k: 4, history: [], speak: false }),
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        newMd = String(data.answer || "");
+        newLang = data.language_code || lang;
+        newMeta = {
+          grounding: data.grounding,
+          latencyMs: data.latency_ms,
+          citations: data.citations,
+          abstained: data.abstained,
+          pipelineTrace: data.pipeline_trace || [],
+        };
+      } catch (_) {
+        try {
+          newMd = await translateQaText(card._qaAnswerMd || answerTextForTranslation(card), sourceLang, lang);
+        } catch (__) {
+          newMd = "";
+        }
+      }
+      if (seq !== qaLangSeq || (($("langSelect") && $("langSelect").value) || "en-IN") !== lang) return;
+      card.classList.remove("is-lang-updating");
+      if (!newMd) return;
+      const body = card.querySelector(".msg-body");
+      if (body) body.innerHTML = renderRichMarkdown(newMd, fid);
+      card._qaAnswerMd = newMd;
+      card._qaMeta = newMeta;
+      card.dataset.qaLang = newLang;
+      const oldSources = card.querySelector(".sources-row");
+      if (oldSources) oldSources.remove();
+      const srcHtml = qaCardSourcesHtml(card, newMeta, fid);
+      if (srcHtml && body) body.insertAdjacentHTML("afterend", srcHtml);
+      const caption = card.querySelector(".meta-caption");
+      const newCaption = metaCaption(newMeta.grounding, [], { abstained: newMeta.abstained });
+      if (caption) {
+        if (newCaption) caption.outerHTML = newCaption;
+      }
+      const badgeRow = card.querySelector(".verify-badge-row");
+      if (badgeRow && newMeta.pipelineTrace) badgeRow.outerHTML = renderPipelineTrace(newMeta.pipelineTrace, { abstained: Boolean(newMeta.abstained) });
+      card.querySelectorAll(".mayura-translation").forEach((el) => el.remove());
+      // The previous answer's spoken audio is in the old language; drop it.
+      card.querySelectorAll(".audio-studio").forEach((el) => { if (el._bhavAudio) { try { el._bhavAudio.pause(); } catch (_) {} } el.remove(); });
+      const prevUser = card.previousElementSibling;
+      if (prevUser && prevUser.classList.contains("user")) {
+        const badge = prevUser.querySelector(".msg-lang");
+        if (badge) badge.textContent = lang;
+      }
+    }));
+    if (seq !== qaLangSeq) return;
+    if (banner && banner.parentNode) banner.remove();
+    relocalizeChatChrome();
+  }
+
+
+  function relocalizeLiveStockState(live) {
+    const upper = String(live.resolvedSymbol || live.symbol || "").toUpperCase();
+    const comp = live.company || upper;
+    if (live.status === "loading") {
+      _setInspectorMessage(
+        upper + " · " + i18nT("err.fetchingFiling", "Fetching latest BSE filing…"),
+        i18nT("inspector.bseLive", "BSE Live"),
+        '<div class="empty-state"><span class="spinner"></span><h3>' +
+          escapeHtml(i18nT("err.indexingFiling", "Indexing latest BSE filing for {symbol}", { symbol: upper })) +
+          "</h3><p>" + escapeHtml(i18nT("err.indexingFilingDesc", "Pulling the latest official quarterly results or concall transcript PDF from BSE India…")) + "</p></div>"
+      );
+      return;
+    }
+    let msg;
+    if (live.failKind === "fetch") {
+      msg = uiLangCode() === "en-IN"
+        ? "Could not fetch a live BSE filing for " + comp + " (" + (live.rawMessage || "network error") + "). You can still upload any PDF above or check live BSE announcements."
+        : i18nT("err.couldNotFetch", "Could not fetch a live BSE filing for {company} ({reason}).", { company: comp, reason: localizeErrorMessage(live.rawMessage || "network error") });
+      live.message = msg;
+      _setInspectorMessage(
+        comp + " · " + i18nT("err.bseUnavailable", "BSE filing unavailable"),
+        i18nT("inspector.bseLive", "BSE Live"),
+        '<div class="empty-state"><h3>' + escapeHtml(i18nT("err.bseUnavailable", "BSE filing unavailable")) + '</h3><p>' + escapeHtml(msg) + "</p></div>"
+      );
+      return;
+    }
+    msg = live.rawMessage
+      ? localizeErrorMessage(live.rawMessage)
+      : (uiLangCode() === "en-IN"
+        ? "No recent BSE results or transcript PDF found for " + comp + " — you can still upload any PDF below or check live BSE announcements."
+        : i18nT("err.noRecentPdf", "No recent BSE filing PDF for {company}", { company: comp }) + ". " + i18nT("err.noFilingIndexed", "Upload a PDF."));
+    live.message = msg;
+    _setInspectorMessage(
+      comp + " · " + i18nT("err.noPdfFound", "No BSE PDF found"),
+      i18nT("inspector.bseLive", "BSE Live"),
+      '<div class="empty-state"><h3>' +
+        escapeHtml(i18nT("err.noRecentPdf", "No recent BSE filing PDF for {company}", { company: comp })) +
+        "</h3><p>" +
+        escapeHtml(msg) +
+        '</p><button type="button" class="btn-action" id="inspectorUploadBtn">' + escapeHtml(i18nT("live.upload", "+ Upload PDF")) + '</button></div>'
+    );
+    const insUp = $("inspectorUploadBtn");
+    if (insUp) insUp.addEventListener("click", () => { const b = $("openUploadBtn"); if (b) b.click(); });
+    const chatFeed = $("chatFeed");
+    if (chatFeed && !chatFeed.querySelector(".msg-card")) {
+      chatFeed.innerHTML = '<div class="empty-state"><h3>' + escapeHtml(comp) + "</h3><p>" + escapeHtml(msg) + "</p></div>";
+    }
+  }
+
+  function refreshLocalizedDynamicPanels() {
+    if (state.inspectorData && $("inspectorTitle")) {
+      $("inspectorTitle").textContent = inspectorTitleText(state.inspectorData.title, state.inspectorData.page);
+    }
+    const mk = state.marketStripKey;
+    const live = state.activeLiveStock;
+    if (live && live.status === "unknown_ticker") {
+      showUnknownTickerState(live.rawSymbol || live.symbol, stockSwitchSeq);
+      return;
+    }
+    if (live && (live.status === "loading" || live.status === "no_filing_found")) {
+      relocalizeLiveStockState(live);
+    }
+    if (mk) {
+      renderMarketStrip(state.marketQuotes[mk] || null);
+    }
+    if (!state.activeFilingId && !live) {
+      // home view: nothing dynamic to refresh
+    } else if ($("chatFeed") && $("chatFeed").querySelector(".empty-state") && !$("chatFeed").querySelector(".msg-card")) {
+      const label = _activeCompanyLabel(state.activeFilingId || "__live__");
+      if (!(live && live.status === "no_filing_found")) {
+        $("chatFeed").innerHTML =
+          '<div class="empty-state"><h3>' + escapeHtml(i18nT("qa.askAbout", "Ask about {company}", { company: label })) + "</h3>" +
+          "<p>" + i18nT("qa.askEmptyDesc", "Ask any question in 10 Indian languages + English, click <strong>Before you buy</strong> above, or pick a sample query. Every figure links to its exact PDF page.") + "</p></div>";
+      }
+    }
+    const briefOut = $("briefOutput");
+    if (briefOut && briefOut.querySelector(".empty-state") && !briefOut.querySelector(".msg-card") && !briefOut.dataset.briefLoadingFid && !(live && (live.status === "no_filing_found" || live.status === "loading"))) {
+      const label = _activeCompanyLabel(state.activeFilingId || "__live__");
+      briefOut.innerHTML =
+        '<div class="empty-state"><h3>' + escapeHtml(i18nT("brief.resetTitle", "60-Second Vernacular Earnings Brief")) + "</h3>" +
+        "<p>" + i18nT("brief.resetDesc", "Click <strong>Generate Brief</strong> for {company} to get a grounded 60-second briefing with playable WAV audio.", { company: escapeHtml(label) }) + "</p></div>";
+    }
+    if (state.lastLiveBseRender && $("liveBseUpdatesList")) {
+      renderLiveBseUpdates(state.lastLiveBseRender.sym, state.lastLiveBseRender.data);
     }
   }
 
@@ -423,16 +827,17 @@
     wrap.className = "audio-studio";
     const srcUrl = "data:" + (mimeType || "audio/wav") + ";base64," + base64Audio;
     const audio = new Audio(srcUrl);
+    wrap._bhavAudio = audio;
 
     wrap.innerHTML =
-      '<div class="audio-deck-label"><span>Audio · WAV</span></div>' +
+      '<div class="audio-deck-label"><span>' + escapeHtml(i18nT("audio.label", "Audio · WAV")) + '</span></div>' +
       '<div class="audio-controls-row">' +
       '<button type="button" class="play-btn" title="' + escapeHtml(i18nT("brief.play", "Play") + " / " + i18nT("brief.pause", "Pause")) + '">▶</button>' +
       '<canvas class="wave-canvas" width="420" height="36"></canvas>' +
       '<span class="audio-time">0:00 / 0:00</span>' +
       "</div>" +
       '<div class="audio-tools-row">' +
-      '<div class="speed-group"><span style="margin-right:4px;">SPEED</span>' +
+      '<div class="speed-group"><span style="margin-right:4px;">' + escapeHtml(i18nT("audio.speed", "SPEED")) + '</span>' +
       '<button type="button" class="speed-btn active" data-rate="1">1.0x</button>' +
       '<button type="button" class="speed-btn" data-rate="1.25">1.25x</button>' +
       '<button type="button" class="speed-btn" data-rate="1.5">1.5x</button></div>' +
@@ -528,17 +933,17 @@
       const metricsHtml = kpis.map((k) =>
         '<div class="flc-metric-row">' +
         '<span class="flc-metric-label">' + escapeHtml(translateKpiLabel(k.label)) + "</span>" +
-        '<span><span class="flc-metric-val">' + escapeHtml(k.value) + '</span><span class="flc-metric-delta">' + escapeHtml(k.delta || "") + "</span></span>" +
+        '<span><span class="flc-metric-val">' + escapeHtml(localizeKpiText(k.value)) + '</span><span class="flc-metric-delta">' + escapeHtml(localizeKpiText(k.delta || "")) + "</span></span>" +
         "</div>"
       ).join("");
       card.innerHTML =
         "<div>" +
         '<div class="flc-top"><span class="flc-ticker">' + escapeHtml(f.ticker || "NSE") + '</span><span class="flc-period">' + escapeHtml(f.period || "Q2 FY27") + "</span></div>" +
         '<div class="flc-company">' + escapeHtml(f.company || f.title) + "</div>" +
-        '<div class="flc-sector">' + escapeHtml(f.sector || "Corporate Filing") + "</div>" +
+        '<div class="flc-sector">' + escapeHtml(translateSector(f.sector || "Corporate Filing")) + "</div>" +
         '<div class="flc-metrics">' + metricsHtml + "</div>" +
         "</div>" +
-        '<div class="flc-footer"><span>' + (f.num_pages ? (f.num_pages + " PAGES") : (f.size_kb ? (Math.round(f.size_kb) + " KB PDF") : "INDEXED")) + " · SARVAM VISION</span><span>OPEN FILING →</span></div>";
+        '<div class="flc-footer"><span>' + (f.num_pages ? i18nT("home.pages", "{n} PAGES", { n: f.num_pages }) : (f.size_kb ? i18nT("home.kbPdf", "{n} KB PDF", { n: Math.round(f.size_kb) }) : i18nT("home.indexed", "INDEXED"))) + " · " + escapeHtml(i18nT("home.vision", "SARVAM VISION")) + "</span><span>" + escapeHtml(i18nT("home.openFiling", "OPEN FILING →")) + "</span></div>";
       card.addEventListener("click", () => {
         selectActiveFiling(f.filing_id);
         switchView("workspace");
@@ -685,26 +1090,26 @@
         ? "NSE: " + st.nseSymbol + (st.bseCode ? " · BSE: " + st.bseCode : "")
         : (st.bseCode ? "BSE: " + st.bseCode : (st.resolvedSymbol || st.symbol || "LIVE STOCK"));
       const aliasNote = st.aliasFrom && st.resolvedSymbol && st.aliasFrom !== st.resolvedSymbol
-        ? " · renamed from " + st.aliasFrom
+        ? " · " + i18nT("live.renamed", "renamed from {symbol}", { symbol: st.aliasFrom })
         : "";
       let statusHtml = "";
       if (st.status === "loading") {
         statusHtml =
           '<div class="kpi-live-status is-loading"><span class="spinner"></span> ' +
-          "<span>Indexing latest official BSE filing PDF for " + escapeHtml(st.company || st.symbol) + "…</span></div>";
+          "<span>" + escapeHtml(i18nT("live.indexing", "Indexing latest official BSE filing PDF for {company}…", { company: st.company || st.symbol })) + "</span></div>";
       } else if (st.status === "indexed") {
         const kindLabel = st.filingKind === "concall_transcript"
-          ? "BSE CONCALL TRANSCRIPT"
-          : (st.filingKind === "investor_presentation" ? "BSE INVESTOR PRESENTATION" : "BSE FINANCIAL RESULTS");
+          ? i18nT("live.concall", "BSE CONCALL TRANSCRIPT")
+          : (st.filingKind === "investor_presentation" ? i18nT("live.presentation", "BSE INVESTOR PRESENTATION") : i18nT("live.results", "BSE FINANCIAL RESULTS"));
         const metaParts = [
-          st.announcedDate,
-          st.numPages ? st.numPages + " pages indexed" : "",
-          "Cited Q&A ready",
+          localizeDateText(st.announcedDate || ""),
+          st.numPages ? i18nT("live.pagesIndexed", "{n} pages indexed", { n: st.numPages }) : "",
+          i18nT("live.citedReady", "Cited Q&A ready"),
         ].filter(Boolean);
         statusHtml =
           '<div class="kpi-live-status is-ready">' +
           '<span class="kpi-live-badge">' + escapeHtml(kindLabel) + "</span>" +
-          '<span class="kpi-live-headline">' + escapeHtml(st.headline || "Latest BSE Filing") + "</span>" +
+          '<span class="kpi-live-headline">' + escapeHtml(st.headline && st.headline !== "Latest BSE Filing" ? st.headline : i18nT("live.latestFiling", "Latest BSE Filing")) + "</span>" +
           '<span class="kpi-live-meta">' + escapeHtml(metaParts.join(" · ")) + "</span>" +
           (st.pdfUrl
             ? ' <a class="kpi-live-pdf-link" href="' + escapeHtml(st.pdfUrl) + '" target="_blank" rel="noopener noreferrer">BSE PDF ↗</a>'
@@ -713,15 +1118,15 @@
       } else {
         statusHtml =
           '<div class="kpi-live-status is-empty">' +
-          "<span>" + escapeHtml(st.message || ("No recent BSE results or transcript PDF found for " + (st.company || st.symbol) + ".")) + "</span>" +
-          ' <button type="button" class="kpi-live-upload-btn" id="liveLedgerUploadBtn">+ Upload PDF</button>' +
+          "<span>" + escapeHtml(st.message ? localizeErrorMessage(st.message) : i18nT("err.noRecentPdf", "No recent BSE filing PDF for {company}", { company: st.company || st.symbol })) + "</span>" +
+          ' <button type="button" class="kpi-live-upload-btn" id="liveLedgerUploadBtn">' + escapeHtml(i18nT("live.upload", "+ Upload PDF")) + '</button>' +
           "</div>";
       }
       strip.innerHTML =
         '<div class="kpi-entity-cell">' +
         '<span class="kpi-entity-ticker">' + escapeHtml(symLabel + aliasNote) + "</span>" +
         '<span class="kpi-entity-name">' + escapeHtml(st.company || st.symbol) + "</span>" +
-        '<span class="kpi-entity-sub">' + escapeHtml((st.exchange || "NSE / BSE") + " · On-Demand BSE Filing") + "</span>" +
+        '<span class="kpi-entity-sub">' + escapeHtml((st.exchange || "NSE / BSE") + " · " + i18nT("live.onDemand", "On-Demand BSE Filing")) + "</span>" +
         "</div>" +
         '<div class="kpi-live-filing-cell">' + statusHtml + "</div>";
       const upBtn = $("liveLedgerUploadBtn");
@@ -742,14 +1147,14 @@
       '<div class="kpi-entity-cell">' +
       '<span class="kpi-entity-ticker">' + escapeHtml(filing.ticker || "FILING") + " · " + escapeHtml(filing.period || "Q2 FY27") + "</span>" +
       '<span class="kpi-entity-name">' + escapeHtml(filing.company || filing.title) + "</span>" +
-      '<span class="kpi-entity-sub">' + escapeHtml(filing.sector || "") + "</span>" +
+      '<span class="kpi-entity-sub">' + escapeHtml(translateSector(filing.sector || "")) + "</span>" +
       "</div>";
     kpis.forEach((k) => {
       html +=
         '<button type="button" class="kpi-cell" data-fid="' + escapeHtml(filing.filing_id) + '" data-page="' + (k.page || 1) + '">' +
         '<div class="kpi-cell-top"><span class="kpi-cell-label">' + escapeHtml(translateKpiLabel(k.label)) + '</span><span class="kpi-cell-page">p.' + (k.page || 1) + "</span></div>" +
-        '<div class="kpi-cell-value">' + escapeHtml(k.value) + "</div>" +
-        '<div class="kpi-cell-delta ' + escapeHtml(k.tone || "neutral") + '">' + escapeHtml(k.delta || "") + "</div>" +
+        '<div class="kpi-cell-value">' + escapeHtml(localizeKpiText(k.value)) + "</div>" +
+        '<div class="kpi-cell-delta ' + escapeHtml(k.tone || "neutral") + '">' + escapeHtml(localizeKpiText(k.delta || "")) + "</div>" +
         "</button>";
     });
     strip.innerHTML = html;
@@ -778,7 +1183,7 @@
       .join("");
     container.insertAdjacentHTML(
       "beforeend",
-      '<button type="button" class="prompt-chip dictate-chip" id="dictateChip" title="Dictate a question with Sarvam Dictate: formatted numbers and financial terms, placed in the box so you can review it before asking">' + escapeHtml(i18nT("ask.dictate", "Dictate a question")) + '</button>'
+      '<button type="button" class="prompt-chip dictate-chip" id="dictateChip" title="' + escapeHtml(i18nT("title.dictateQuestion", "Dictate a question with Sarvam Dictate")) + '">' + escapeHtml(i18nT("ask.dictate", "Dictate a question")) + '</button>'
     );
     renderClaimPresets();
     container.querySelectorAll(".prompt-chip:not(.dictate-chip)").forEach((btn) => {
@@ -950,14 +1355,14 @@
     const chatFeed = $("chatFeed");
     if (chatFeed) {
       chatFeed.innerHTML =
-        '<div class="empty-state"><h3>Ask about ' + escapeHtml(label) + "</h3>" +
-        "<p>Ask any question in 10 Indian languages + English, click <strong>Before you buy</strong> above, or pick a sample query. Every figure links to its exact PDF page.</p></div>";
+        '<div class="empty-state"><h3>' + escapeHtml(i18nT("qa.askAbout", "Ask about {company}", { company: label })) + "</h3>" +
+        "<p>" + i18nT("qa.askEmptyDesc", "Ask any question in 10 Indian languages + English, click <strong>Before you buy</strong> above, or pick a sample query. Every figure links to its exact PDF page.") + "</p></div>";
     }
     const briefOut = $("briefOutput");
     if (briefOut) {
       briefOut.innerHTML =
-        '<div class="empty-state"><h3>60-Second Vernacular Earnings Brief</h3>' +
-        "<p>Click <strong>Generate Brief</strong> for " + escapeHtml(label) + " to get a grounded 60-second briefing with playable WAV audio.</p></div>";
+        '<div class="empty-state"><h3>' + escapeHtml(i18nT("brief.resetTitle", "60-Second Vernacular Earnings Brief")) + "</h3>" +
+        "<p>" + i18nT("brief.resetDesc", "Click <strong>Generate Brief</strong> for {company} to get a grounded 60-second briefing with playable WAV audio.", { company: escapeHtml(label) }) + "</p></div>";
     }
     const flagsOut = $("flagsOutput");
     if (flagsOut) {
@@ -972,7 +1377,7 @@
     state.inspectorFilingId = null;
     state.inspectorData = null;
     if ($("inspectorTitle")) $("inspectorTitle").textContent = title;
-    if ($("inspectorParser")) $("inspectorParser").textContent = badge || "BSE Live";
+    if ($("inspectorParser")) $("inspectorParser").textContent = badge || i18nT("inspector.bseLive", "BSE Live");
     if ($("pageCounter")) $("pageCounter").textContent = "—";
     if ($("prevPageBtn")) $("prevPageBtn").disabled = true;
     if ($("nextPageBtn")) $("nextPageBtn").disabled = true;
@@ -1041,18 +1446,18 @@
       filingId: null,
     };
 
-    _setDynamicFilingOption("__live__", upper + " (Indexing live BSE PDF…)", upper + " (Live)");
+    _setDynamicFilingOption("__live__", upper + " " + i18nT("err.indexingSuffix", "(Indexing live BSE PDF…)"), upper + " (Live)");
     _syncTickerInputToSymbol(upper);
     renderKpiLedger();
     resetFilingPanels("__live__");
     renderSamplePrompts();
     _syncConcallSymbolInput(upper);
     _setInspectorMessage(
-      upper + " · Fetching latest BSE filing…",
-      "BSE Live",
-      '<div class="empty-state"><span class="spinner"></span><h3>Indexing latest BSE filing for ' +
-        escapeHtml(upper) +
-        "</h3><p>Pulling the latest official quarterly results or concall transcript PDF from BSE India…</p></div>"
+      upper + " · " + i18nT("err.fetchingFiling", "Fetching latest BSE filing…"),
+      i18nT("inspector.bseLive", "BSE Live"),
+      '<div class="empty-state"><span class="spinner"></span><h3>' +
+        escapeHtml(i18nT("err.indexingFiling", "Indexing latest BSE filing for {symbol}", { symbol: upper })) +
+        "</h3><p>" + escapeHtml(i18nT("err.indexingFilingDesc", "Pulling the latest official quarterly results or concall transcript PDF from BSE India…")) + "</p></div>"
     );
 
     renderMarketStrip(null);
@@ -1121,8 +1526,11 @@
         loadInspectorPage(data.filing_id, 1, false);
       } else {
         const msg =
-          data.message ||
-          ("No recent BSE results or transcript PDF found for " + comp + " — you can still upload any PDF below or check live BSE announcements.");
+          data.message
+            ? localizeErrorMessage(data.message)
+            : (uiLangCode() === "en-IN"
+              ? "No recent BSE results or transcript PDF found for " + comp + " — you can still upload any PDF below or check live BSE announcements."
+              : i18nT("err.noRecentPdf", "No recent BSE filing PDF for {company}", { company: comp }) + ". " + i18nT("err.noFilingIndexed", "Upload a PDF."));
         state.activeFilingId = null;
         state.activeLiveStock = {
           rawSymbol: val,
@@ -1136,17 +1544,19 @@
           status: "no_filing_found",
           filingId: null,
           message: msg,
+          rawMessage: data.message || "",
+          failKind: "none",
         };
-        _setDynamicFilingOption("__live__", comp + " (No BSE PDF)", comp);
+        _setDynamicFilingOption("__live__", comp + " " + i18nT("err.noPdfSuffix", "(No BSE PDF)"), comp);
         renderKpiLedger();
         _setInspectorMessage(
-          comp + " · No BSE PDF found",
-          "BSE Live",
-          '<div class="empty-state"><h3>No recent BSE filing PDF for ' +
-            escapeHtml(comp) +
+          comp + " · " + i18nT("err.noPdfFound", "No BSE PDF found"),
+          i18nT("inspector.bseLive", "BSE Live"),
+          '<div class="empty-state"><h3>' +
+            escapeHtml(i18nT("err.noRecentPdf", "No recent BSE filing PDF for {company}", { company: comp })) +
             "</h3><p>" +
             escapeHtml(msg) +
-            '</p><button type="button" class="btn-action" id="inspectorUploadBtn">+ Upload PDF</button></div>'
+            '</p><button type="button" class="btn-action" id="inspectorUploadBtn">' + escapeHtml(i18nT("live.upload", "+ Upload PDF")) + '</button></div>'
         );
         const insUp = $("inspectorUploadBtn");
         if (insUp) insUp.addEventListener("click", () => { const b = $("openUploadBtn"); if (b) b.click(); });
@@ -1159,19 +1569,23 @@
     } catch (err) {
       if (isStaleStockSwitch(seq) || _isAbortError(err)) return;
       const comp = (state.activeLiveStock && state.activeLiveStock.company) || upper;
-      const msg = "Could not fetch a live BSE filing for " + comp + " (" + (err && err.message ? err.message : "network error") + "). You can still upload any PDF above or check live BSE announcements.";
+      const msg = uiLangCode() === "en-IN"
+        ? "Could not fetch a live BSE filing for " + comp + " (" + (err && err.message ? err.message : "network error") + "). You can still upload any PDF above or check live BSE announcements."
+        : i18nT("err.couldNotFetch", "Could not fetch a live BSE filing for {company} ({reason}).", { company: comp, reason: localizeErrorMessage(err && err.message ? err.message : "network error") });
       state.activeFilingId = null;
       state.activeLiveStock = Object.assign({}, state.activeLiveStock, {
         status: "no_filing_found",
         filingId: null,
         message: msg,
+        rawMessage: err && err.message ? err.message : "network error",
+        failKind: "fetch",
       });
-      _setDynamicFilingOption("__live__", comp + " (No BSE PDF)", comp);
+      _setDynamicFilingOption("__live__", comp + " " + i18nT("err.noPdfSuffix", "(No BSE PDF)"), comp);
       renderKpiLedger();
       _setInspectorMessage(
-        comp + " · BSE filing unavailable",
-        "BSE Live",
-        '<div class="empty-state"><h3>BSE filing unavailable</h3><p>' + escapeHtml(msg) + "</p></div>"
+        comp + " · " + i18nT("err.bseUnavailable", "BSE filing unavailable"),
+        i18nT("inspector.bseLive", "BSE Live"),
+        '<div class="empty-state"><h3>' + escapeHtml(i18nT("err.bseUnavailable", "BSE filing unavailable")) + '</h3><p>' + escapeHtml(msg) + "</p></div>"
       );
     }
     await quotePromise;
@@ -1195,7 +1609,7 @@
     applyCompactSelectLabels();
     const countEl = $("homeFilingsCount");
     if (countEl) {
-      countEl.textContent = "Q2 FY27 · " + state.filings.length + " Nifty 50 filings";
+      countEl.textContent = i18nT("home.filingsCount", "Q2 FY27 · 5 Nifty 50 filings").replace("5", String(state.filings.length));
     }
     renderHomeFilings();
     renderCompareCheckboxes();
@@ -1238,7 +1652,7 @@
     state.inspectorFilingId = filingId;
     state.inspectorPage = nextPage;
     const body = $("inspectorBody");
-    body.innerHTML = '<div class="empty-state"><span class="spinner"></span> Rendering page…</div>';
+    body.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("inspector.rendering", "Rendering page…")) + '</div>';
     try {
       const res = await fetch("/api/filings/" + encodeURIComponent(filingId) + "/page/" + state.inspectorPage);
       if (!res.ok) { const errBody = await res.json().catch(() => ({})); throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status); }
@@ -1246,11 +1660,11 @@
       if (seq !== inspectorLoadSeq) return;
       state.inspectorData = data;
       state.inspectorNumPages = data.num_pages || 1;
-      $("inspectorTitle").textContent = data.title + " · Page " + data.page;
+      $("inspectorTitle").textContent = inspectorTitleText(data.title, data.page);
       $("inspectorParser").textContent = data.parser === "sarvam-vision" ? "Sarvam Vision" : data.parser;
       $("pageCounter").textContent = isMobileWorkspace()
         ? data.page + "/" + state.inspectorNumPages
-        : "Page " + data.page + " / " + state.inspectorNumPages;
+        : inspectorPageCounterText(data.page, state.inspectorNumPages);
       updatePanePageLabel();
       $("prevPageBtn").disabled = data.page <= 1;
       $("nextPageBtn").disabled = data.page >= state.inspectorNumPages;
@@ -1267,7 +1681,7 @@
       if (img && !img.complete) img.addEventListener("load", () => { if (seq === inspectorLoadSeq) resetInspectorScroll(); }, { once: true });
     } catch (err) {
       if (seq !== inspectorLoadSeq) return;
-      body.innerHTML = '<div class="empty-state"><h3>Could not load page</h3><p>' + escapeHtml(err.message) + "</p></div>";
+      body.innerHTML = '<div class="empty-state"><h3>' + escapeHtml(i18nT("inspector.loadFailed", "Could not load page")) + '</h3><p>' + escapeHtml(localizeErrorMessage(err.message)) + "</p></div>";
     }
   }
 
@@ -1284,7 +1698,7 @@
       stage.className = "pdf-stage";
       const img = document.createElement("img");
       img.src = data.image_url;
-      img.alt = data.title + " Page " + data.page;
+      img.alt = inspectorTitleText(data.title, data.page);
       img.style.width = state.zoomPct + "%";
       img.style.height = "auto";
       // Fit the whole page width at or below 100% zoom; allow overflow only when zoomed in.
@@ -1329,8 +1743,8 @@
       }
       panel.innerHTML =
         tablesHtml +
-        '<h4 class="vision-text-pill" style="margin-top:' + (tablesHtml ? "14px" : "0") + '">Sarvam Vision Page Text · Page ' + data.page + "</h4>" +
-        '<div class="vision-text">' + escapeHtml(data.text || "No text extracted on this page.") + "</div>";
+        '<h4 class="vision-text-pill" style="margin-top:' + (tablesHtml ? "14px" : "0") + '">' + escapeHtml(i18nT("inspector.visionPage", "Sarvam Vision Page Text · Page {page}", { page: data.page })) + "</h4>" +
+        '<div class="vision-text">' + escapeHtml(data.text || i18nT("inspector.noText", "No text extracted on this page.")) + "</div>";
       return panel;
     };
 
@@ -1438,12 +1852,12 @@
     opts = opts || {};
     const parts = [];
     if (opts.abstained) {
-      parts.push('<span class="meta-note">Not in this filing</span>');
+      parts.push('<span class="meta-note">' + escapeHtml(i18nT("meta.notInFiling", "Not in this filing")) + '</span>');
     } else if (grounding && grounding.hallucination_free) {
       const n = grounding.checked_count || 0;
-      parts.push('<span class="meta-verified">✓ Verified' + (n && !opts.hideCount ? " · " + n + (n === 1 ? " figure" : " figures") : "") + "</span>");
+      parts.push('<span class="meta-verified">✓ ' + escapeHtml(i18nT("meta.verified", "Verified")) + (n && !opts.hideCount ? " · " + n + " " + escapeHtml(i18nT(n === 1 ? "meta.figure" : "meta.figures", n === 1 ? "figure" : "figures")) : "") + "</span>");
     } else if (grounding) {
-      parts.push('<span class="meta-note">Check figures</span>');
+      parts.push('<span class="meta-note">' + escapeHtml(i18nT("meta.checkFigures", "Check figures")) + '</span>');
     }
     (latencyParts || []).forEach((t) => { if (t) parts.push(escapeHtml(t)); });
     return parts.length ? '<span class="meta-caption">' + parts.join('<span class="meta-dot">·</span>') + "</span>" : "";
@@ -1465,7 +1879,7 @@
   function sourcesRow(items) {
     if (!items.length) return "";
     return (
-      '<div class="sources-row"><span class="sources-label">Sources</span>' +
+      '<div class="sources-row"><span class="sources-label">' + escapeHtml(i18nT("meta.sources", "Sources")) + '</span>' +
       items
         .map((it) => '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(it.fid) + '" data-page="' + it.page + '">' + escapeHtml(it.label) + "</button>")
         .join("") +
@@ -1480,14 +1894,15 @@
     if (opts && opts.abstained) {
       return (
         '<div class="verify-badge-row">' +
-        '<span class="verify-badge verify-badge-neutral" title="Bhav could not find this information on the retrieved filing pages and did not guess.">Not disclosed in retrieved pages</span>' +
+        '<span class="verify-badge verify-badge-neutral" title="' + escapeHtml(i18nT("badge.notDisclosedTitle", "Bhav could not find this information on the retrieved filing pages and did not guess.")) + '">' + escapeHtml(i18nT("badge.notDisclosed", "Not disclosed in retrieved pages")) + '</span>' +
         "</div>"
       );
     }
     const label = (opts && opts.label) || "Grounded in BSE filing";
+    const shownLabel = label === "Grounded in BSE filing" ? i18nT("badge.grounded", label) : label === "Company transcript" ? i18nT("badge.transcript", label) : label;
     return (
       '<div class="verify-badge-row">' +
-      '<span class="verify-badge" title="Every number must appear on the cited page, or Bhav refuses.">✓ ' + escapeHtml(label) + "</span>" +
+      '<span class="verify-badge" title="' + escapeHtml(i18nT("badge.groundedTitle", "Every number must appear on the cited page, or Bhav refuses.")) + '">✓ ' + escapeHtml(shownLabel) + "</span>" +
       "</div>"
     );
   }
@@ -1502,8 +1917,9 @@
     card.className = "msg-card " + role;
 
     if (role === "user") {
+      card.dataset.qKind = meta.isDictation ? "dictation" : meta.isVoice ? "voice" : "question";
       card.innerHTML =
-        '<div class="msg-meta"><span>' + (meta.isDictation ? "Dictated question" : meta.isVoice ? "Voice question" : "Question") + '</span><span class="mono msg-lang">' + escapeHtml(meta.lang || "") + "</span></div>" +
+        '<div class="msg-meta"><span>' + escapeHtml(meta.isDictation ? i18nT("qa.dictatedQuestion", "Dictated question") : meta.isVoice ? i18nT("qa.voiceQuestion", "Voice question") : i18nT("qa.question", "Question")) + '</span><span class="mono msg-lang">' + escapeHtml(meta.lang || "") + "</span></div>" +
         '<div class="msg-body">' + escapeHtml(contentHtml) + "</div>";
     } else {
       const caption = metaCaption(meta.grounding, [typeof meta.latencyMs === "number" ? fmtSecs(meta.latencyMs) : ""], { abstained: meta.abstained });
@@ -1519,7 +1935,7 @@
       });
 
       card.innerHTML =
-        '<div class="msg-meta"><span>Answer</span>' + caption + "</div>" +
+        '<div class="msg-meta"><span>' + escapeHtml(i18nT("qa.answer", "Answer")) + '</span>' + caption + "</div>" +
         '<div class="msg-body">' + contentHtml + "</div>" +
         sourcesRow(missing) +
         renderPipelineTrace(meta.pipelineTrace, { abstained: Boolean(meta.abstained) }) +
@@ -1550,16 +1966,16 @@
     const fid = state.activeFilingId;
     if (!fid) {
       const msg = state.activeLiveStock && state.activeLiveStock.status === "loading"
-        ? "Still indexing the latest BSE filing PDF for " + (state.activeLiveStock.company || state.activeLiveStock.symbol) + " — please wait a second and ask again."
-        : "No BSE filing PDF is indexed for this stock yet. Upload a PDF using '+ Upload PDF' above to ask cited questions.";
+        ? i18nT("err.stillIndexing", "Still indexing the latest BSE filing PDF for {company} — please wait a second and ask again.", { company: state.activeLiveStock.company || state.activeLiveStock.symbol })
+        : i18nT("err.noFilingIndexed", "No BSE filing PDF is indexed for this stock yet. Upload a PDF using '+ Upload PDF' above to ask cited questions.");
       appendChatMessage("assistant", "<p>" + escapeHtml(msg) + "</p>");
       return;
     }
     $("questionInput").value = "";
     appendChatMessage("user", q, { isVoice: Boolean(options.isVoice), lang: options.detectedLang || lang });
     const loadingMsg = options.speak
-      ? '<span class="spinner"></span> Querying Sarvam Vision index &amp; Sarvam 105B → Bulbul voice reply…'
-      : '<span class="spinner"></span> Querying Sarvam Vision index &amp; Sarvam 105B…';
+      ? '<span class="spinner"></span> ' + escapeHtml(i18nT("qa.loadingVoice", "Querying Sarvam Vision index & Sarvam 105B → Bulbul voice reply…"))
+      : '<span class="spinner"></span> ' + escapeHtml(i18nT("qa.loading", "Querying Sarvam Vision index & Sarvam 105B…"));
     const loading = appendChatMessage("assistant", loadingMsg);
     const priorHistory = (state.chatHistoryByFiling[fid] || []).slice(-6);
     try {
@@ -1612,10 +2028,23 @@
       if (data.citations && data.citations.length) {
         loadInspectorPage(fid, data.citations[0].page, true);
       }
+      if (answerCard) {
+        answerCard.dataset.qaQuestion = q;
+        answerCard.dataset.qaFid = fid;
+        answerCard.dataset.qaLang = data.language_code || lang;
+        answerCard._qaAnswerMd = String(data.answer || "");
+        answerCard._qaMeta = {
+          grounding: data.grounding,
+          latencyMs: options.isVoice ? totalMs : data.latency_ms,
+          citations: data.citations,
+          abstained: data.abstained,
+          pipelineTrace: data.pipeline_trace || [],
+        };
+      }
       scrollAnswerIntoViewOnMobile(answerCard);
     } catch (err) {
       loading.remove();
-      appendChatMessage("assistant", '<span style="color:var(--tone-danger)">Query failed: ' + escapeHtml(err.message) + "</span>");
+      appendChatMessage("assistant", '<span style="color:var(--tone-danger)">' + escapeHtml(i18nT("qa.failed", "Query failed")) + ': ' + escapeHtml(localizeErrorMessage(err.message)) + "</span>");
     }
   }
 
@@ -1832,7 +2261,7 @@
         detectedLang: data.detected_language || lang,
       });
     } catch (err) {
-      appendChatMessage("assistant", '<span style="color:var(--tone-danger)">Voice transcription error: ' + escapeHtml(err.message) + "</span>");
+      appendChatMessage("assistant", '<span style="color:var(--tone-danger)">' + escapeHtml(i18nT("err.voiceTranscription", "Voice transcription error")) + ': ' + escapeHtml(localizeErrorMessage(err.message)) + "</span>");
     } finally {
       if (micBtn) {
         micBtn.disabled = false;
@@ -1847,6 +2276,9 @@
     const lang = $("langSelect").value;
     const out = $("briefOutput");
     $("genBriefBtn").disabled = true;
+    const briefSeq = ++briefLangSeq;
+    out.dataset.briefLoadingFid = fid;
+    out.dataset.briefLoadingLang = lang;
     out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("brief.loading", "Writing the 60-second brief and voicing it in your language…")) + '</div>';
     try {
       const res = await fetch("/api/audio-brief", {
@@ -1856,6 +2288,9 @@
       });
       if (!res.ok) { const errBody = await res.json().catch(() => ({})); throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status); }
       const data = await res.json();
+      if (briefSeq !== briefLangSeq) return;
+      delete out.dataset.briefLoadingFid;
+      delete out.dataset.briefLoadingLang;
       renderBriefCard(data, fid, lang);
       updateTelemetry({
         llmMs: data.brief.latency_ms,
@@ -1863,9 +2298,12 @@
         actionLabel: i18nT("card.audioBrief", "Audio Brief") + " (" + lang + ") · " + Math.round(data.brief.latency_ms || 0) + " ms",
       });
     } catch (err) {
-      out.innerHTML = '<div class="empty-state"><h3>Brief failed</h3><p>' + escapeHtml(err.message) + "</p></div>";
+      if (briefSeq !== briefLangSeq) return;
+      delete out.dataset.briefLoadingFid;
+      delete out.dataset.briefLoadingLang;
+      out.innerHTML = '<div class="empty-state"><h3>' + escapeHtml(i18nT("brief.failed", "Brief failed")) + '</h3><p>' + escapeHtml(localizeErrorMessage(err.message)) + "</p></div>";
     } finally {
-      $("genBriefBtn").disabled = false;
+      if (briefSeq === briefLangSeq) $("genBriefBtn").disabled = false;
     }
   }
 
@@ -1883,7 +2321,7 @@
       card.className = "msg-card";
       const caption = metaCaption(qa.grounding, [
         typeof qa.latency_ms === "number" ? fmtSecs(qa.latency_ms) : "",
-        data.tts_latency_ms ? "voice " + fmtSecs(data.tts_latency_ms) : "",
+        data.tts_latency_ms ? i18nT("meta.voice", "voice") + " " + fmtSecs(data.tts_latency_ms) : "",
       ]);
       const bodyHtml = renderRichMarkdown(qa.answer, fid);
       const inlineKeys = inlineCitedKeys(bodyHtml);
@@ -2061,7 +2499,7 @@
   async function doUploadPdf() {
     if (!state.selectedUploadFile) return;
     $("submitUploadBtn").disabled = true;
-    $("uploadStatus").innerHTML = '<span class="spinner"></span> Ingesting via Sarvam Vision…';
+    $("uploadStatus").innerHTML = '<span class="spinner"></span> ' + escapeHtml(i18nT("upload.ingesting", "Ingesting via Sarvam Vision…"));
     try {
       const fd = new FormData();
       fd.append("file", state.selectedUploadFile);
@@ -2076,7 +2514,7 @@
       await refreshFilings(data.filing_id);
       switchView("workspace");
     } catch (err) {
-      $("uploadStatus").textContent = "Upload failed: " + err.message;
+      $("uploadStatus").textContent = i18nT("err.uploadFailed", "Upload failed") + ": " + localizeErrorMessage(err.message);
       $("submitUploadBtn").disabled = false;
     }
   }
@@ -2088,13 +2526,13 @@
     let target = selected !== source ? selected : source === "en-IN" ? "hi-IN" : "en-IN";
     const options = Object.keys(LANG_NAMES)
       .filter((code) => code !== source)
-      .map((code) => '<option value="' + code + '"' + (code === target ? " selected" : "") + ">" + LANG_NAMES[code] + "</option>")
+      .map((code) => '<option value="' + code + '"' + (code === target ? " selected" : "") + ">" + escapeHtml(uiLangNativeName(code)) + "</option>")
       .join("");
     return (
       '<div class="msg-actions translate-actions">' +
-      '<button type="button" class="ws-upload-btn listen-answer-btn" title="Hear this answer read aloud (Bulbul)">Listen</button>' +
-      '<button type="button" class="ws-upload-btn translate-answer-btn">Translate</button>' +
-      '<label class="translate-to">to <select class="translate-target" aria-label="Translate into">' + options + "</select></label>" +
+      '<button type="button" class="ws-upload-btn listen-answer-btn" title="' + escapeHtml(i18nT("qa.listenTitle", "Hear this answer read aloud (Bulbul)")) + '">' + escapeHtml(i18nT("qa.listen", "Listen")) + '</button>' +
+      '<button type="button" class="ws-upload-btn translate-answer-btn">' + escapeHtml(i18nT("qa.translate", "Translate")) + '</button>' +
+      '<label class="translate-to">' + escapeHtml(i18nT("qa.to", "to")) + ' <select class="translate-target" aria-label="' + escapeHtml(i18nT("qa.translateInto", "Translate into")) + '">' + options + "</select></label>" +
       '<span class="translate-credit">Mayura</span>' +
       "</div>"
     );
@@ -2112,7 +2550,7 @@
     const sel = e.target.closest && e.target.closest(".translate-target");
     if (!sel) return;
     const btn = sel.closest(".translate-actions").querySelector(".translate-answer-btn");
-    if (btn) btn.textContent = "Translate";
+    if (btn) btn.textContent = i18nT("qa.translate", "Translate");
   });
 
   document.addEventListener("click", async (e) => {
@@ -2126,7 +2564,7 @@
         text = tr.textContent.trim();
         lang = detectAnswerLanguage(text, lang);
       }
-      await playSpokenSummary(lBtn, text, null, { defaultLabel: "Listen", languageCode: lang });
+      await playSpokenSummary(lBtn, text, null, { defaultLabel: i18nT("qa.listen", "Listen"), languageCode: lang });
       return;
     }
     const tBtn = e.target.closest(".translate-answer-btn");
@@ -2139,7 +2577,7 @@
       const targetLang = (targetSel && targetSel.value) || "hi-IN";
       const sourceLang = detectAnswerLanguage(text, "en-IN");
       tBtn.disabled = true;
-      tBtn.textContent = "Translating…";
+      tBtn.textContent = i18nT("qa.translating", "Translating…");
       try {
         const res = await fetch("/api/translate", {
           method: "POST",
@@ -2158,19 +2596,19 @@
           actions.insertAdjacentElement("afterend", trBox);
         }
         trBox.innerHTML =
-          '<div class="mayura-translation-label">' + escapeHtml(LANG_NAMES[targetLang] || targetLang) + " · translated from " + escapeHtml(LANG_NAMES[sourceLang] || sourceLang) + " with Mayura</div>" +
+          '<div class="mayura-translation-label">' + escapeHtml(i18nT("qa.translatedFrom", "{target} · translated from {source} with Mayura", { target: LANG_NAMES[targetLang] || targetLang, source: LANG_NAMES[sourceLang] || sourceLang })) + "</div>" +
           '<div class="mayura-translation-text">' + escapeHtml(data.translated_text || "") + "</div>" +
-          '<div class="mayura-translation-note">Page citations stay on the original answer above.</div>';
-        tBtn.textContent = "Translated";
+          '<div class="mayura-translation-note">' + escapeHtml(i18nT("qa.citationsStay", "Page citations stay on the original answer above.")) + '</div>';
+        tBtn.textContent = i18nT("qa.translated", "Translated");
       } catch (err) {
-        tBtn.textContent = "Translate";
+        tBtn.textContent = i18nT("qa.translate", "Translate");
         let trBox = card.querySelector(".mayura-translation");
         if (!trBox) {
           trBox = document.createElement("div");
           trBox.className = "mayura-translation";
           actions.insertAdjacentElement("afterend", trBox);
         }
-        trBox.innerHTML = '<div class="mayura-translation-note" style="color:var(--tone-watch)">Translation is unavailable right now. ' + escapeHtml(err.message || "") + "</div>";
+        trBox.innerHTML = '<div class="mayura-translation-note" style="color:var(--tone-watch)">' + escapeHtml(i18nT("qa.translateUnavailable", "Translation is unavailable right now.")) + ' ' + escapeHtml(localizeErrorMessage(err.message || "")) + "</div>";
       } finally {
         tBtn.disabled = false;
       }
@@ -2304,7 +2742,7 @@
   function buildInvestWatchoutHtml(amountNum, data, fid, marketQuote) {
     const fmt = formatInrAmount(amountNum);
     if (!fmt) {
-      return "Enter any rupee amount (e.g. ₹1,00,000) to see filing-grounded watch-outs and estimated NSE shares.";
+      return escapeHtml(i18nT("invest.enterAmount", "Enter any rupee amount (e.g. ₹1,00,000) to see filing-grounded watch-outs and estimated NSE shares."));
     }
     const items = data.items || [];
     const watch = items.find((i) => i.key === "watch_out") || items[items.length - 1] || {};
@@ -2317,17 +2755,29 @@
       const price = Number(q.price_inr);
       const shares = Math.max(0, Math.round(Number(amountNum) / price));
       const priceFmt = "₹" + price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      sharePhrase =
-        "<strong>~" + escapeHtml(shares.toLocaleString("en-IN")) + " shares</strong> at " +
-        escapeHtml(priceFmt) + " NSE (" + escapeHtml(q.symbol || "NSE") + "). ";
+      sharePhrase = i18nT("invest.shares", "<strong>~{shares} shares</strong> at {price} NSE ({symbol}). ", {
+        shares: escapeHtml(shares.toLocaleString("en-IN")),
+        price: escapeHtml(priceFmt),
+        symbol: escapeHtml(q.symbol || "NSE"),
+      });
     }
+    const cite = '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">p.' + pg + "</button>";
+    const marginHtml = margin.metric
+      ? i18nT("invest.margin", " and margin trend (<strong>{margin}</strong>)", { margin: escapeHtml(margin.metric) })
+      : "";
     return (
       sharePhrase +
-      "<strong>Before putting " + escapeHtml(fmt) + " into " + escapeHtml(company) + ":</strong> " +
-      "check <strong>" + escapeHtml(watch.metric || "the main watch-out") + "</strong> " +
-      '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">p.' + pg + "</button>" +
-      (margin.metric ? " and margin trend (<strong>" + escapeHtml(margin.metric) + "</strong>)" : "") +
-      ". Staggering or verifying the cited page first helps avoid chasing headlines on a " + escapeHtml(fmt) + " ticket."
+      i18nT(
+        "invest.before",
+        "<strong>Before putting {amount} into {company}:</strong> check <strong>{watch}</strong> {cite}{margin}. Staggering or verifying the cited page first helps avoid chasing headlines on a {amount} ticket.",
+        {
+          amount: escapeHtml(fmt),
+          company: escapeHtml(company),
+          watch: escapeHtml(watch.metric || i18nT("invest.watchFallback", "the main watch-out")),
+          cite: cite,
+          margin: marginHtml,
+        }
+      )
     );
   }
 
@@ -2651,7 +3101,7 @@
       _activeVerdictAudio = audio;
       _activeVerdictBtn = btn;
       btn.disabled = false;
-      btn.textContent = "Stop";
+      btn.textContent = i18nT("qa.stop", "Stop");
       btn.classList.add("is-playing");
       updateTelemetry({ ttsMs: data.latency_ms, actionLabel: "Spoken summary · " + Math.round(data.latency_ms || 0) + " ms" });
       audio.addEventListener("ended", _stopVerdictAudio);
@@ -2832,7 +3282,7 @@
         '<div class="mc-invest-box">' +
         '<div class="mc-invest-row">' +
         '<label class="mc-invest-label" for="mcInvestAmount">' + escapeHtml(i18nT("card.planToInvest", "I plan to invest")) + "</label>" +
-        '<span class="mc-invest-input-wrap"><span class="mc-invest-rupee">₹</span><input type="text" id="mcInvestAmount" class="mc-invest-input" inputmode="numeric" placeholder="1,00,000" value="1,00,000" aria-label="Planned investment amount in rupees" /></span>' +
+        '<span class="mc-invest-input-wrap"><span class="mc-invest-rupee">₹</span><input type="text" id="mcInvestAmount" class="mc-invest-input" inputmode="numeric" placeholder="1,00,000" value="1,00,000" aria-label="' + escapeHtml(i18nT("invest.amountAria", "Planned investment amount in rupees")) + '" /></span>' +
         '<button type="button" class="mc-invest-chip" data-amt="25000">₹25,000</button>' +
         '<button type="button" class="mc-invest-chip" data-amt="50000">₹50,000</button>' +
         '<button type="button" class="mc-invest-chip" data-amt="100000">₹1,00,000</button>' +
@@ -3210,7 +3660,7 @@
     const preferred = prev && prev !== sourceLang ? prev : sourceLang === "hi-IN" ? "ta-IN" : "hi-IN";
     sel.innerHTML = Object.keys(LANG_NAMES)
       .filter((code) => code !== sourceLang)
-      .map((code) => '<option value="' + code + '"' + (code === preferred ? " selected" : "") + ">" + LANG_NAMES[code] + "</option>")
+      .map((code) => '<option value="' + code + '"' + (code === preferred ? " selected" : "") + ">" + escapeHtml(uiLangNativeName(code)) + "</option>")
       .join("");
   }
 
@@ -3578,7 +4028,7 @@
       if (state.inspectorData) {
         $("pageCounter").textContent = isMobileWorkspace()
           ? state.inspectorData.page + "/" + state.inspectorNumPages
-          : "Page " + state.inspectorData.page + " / " + state.inspectorNumPages;
+          : inspectorPageCounterText(state.inspectorData.page, state.inspectorNumPages);
         renderInspectorView();
       }
     };
@@ -3675,6 +4125,8 @@
       renderHomeFilings();
       syncVisualButton();
       syncBriefPanelLanguage();
+      refreshVisibleQaForLanguage(lang);
+      refreshLocalizedDynamicPanels();
       applyCompactSelectLabels();
       if (document.body.classList.contains("view-workspace") && state.activeFilingId) {
         const mcKey = state.activeFilingId + "|" + lang;
@@ -3690,7 +4142,7 @@
       if (state.inspectorData && state.inspectorNumPages && $("pageCounter")) {
         $("pageCounter").textContent = isMobileWorkspace()
           ? state.inspectorData.page + "/" + state.inspectorNumPages
-          : i18nT("inspector.pagePrefix", "Page") + " " + state.inspectorData.page + " / " + state.inspectorNumPages;
+          : inspectorPageCounterText(state.inspectorData.page, state.inspectorNumPages);
       }
     });
 
@@ -3749,8 +4201,8 @@
     const rt = !!(q && q.is_realtime);
     return (
       '<span class="market-freshness-badge ' + (rt ? "is-realtime" : "is-delayed") + '" title="' +
-      escapeHtml(rt ? "Real-time NSE quote from broker feed" : "Public NSE quote (Yahoo Finance, ~15 min delayed in market hours)") +
-      '">' + escapeHtml(_marketFreshnessLabel(q)) + "</span>"
+      escapeHtml(rt ? i18nT("title.marketRealtime", "Real-time NSE quote from broker feed") : i18nT("title.marketDelayed", "Public NSE quote (Yahoo Finance, ~15 min delayed in market hours)")) +
+      '">' + escapeHtml(localizeFreshnessLabel(_marketFreshnessLabel(q))) + "</span>"
     );
   }
 
@@ -3765,12 +4217,12 @@
   function buildScorecardMarketHtml(q, fid) {
     fid = fid || (q && q.filing_id) || state.activeFilingId || "";
     if (!q) {
-      return '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span><span class="market-strip-loading">Fetching live NSE quote…</span></span>' + _marketRefreshBtnHtml(fid);
+      return '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span><span class="market-strip-loading">' + escapeHtml(i18nT("market.fetching", "Fetching live NSE quote…")) + '</span></span>' + _marketRefreshBtnHtml(fid);
     }
     if (!_quoteHasPrice(q)) {
       return (
         '<span class="mc-ms-left"><span class="market-strip-kicker">NSE</span>' +
-        '<span class="market-strip-meta">' + escapeHtml(q.note || "Live NSE quote temporarily unavailable") + "</span></span>" +
+        '<span class="market-strip-meta">' + escapeHtml(q.note ? localizeErrorMessage(q.note) : i18nT("market.quoteUnavailable", "Live NSE quote temporarily unavailable")) + "</span></span>" +
         _marketRefreshBtnHtml(fid)
       );
     }
@@ -3786,7 +4238,7 @@
       '<span class="market-strip-chg ' + chgCls + '">' + escapeHtml(_fmtChangeText(q.change_inr, q.change_pct)) + "</span>" +
       "</span>" +
       '<span class="mc-ms-right">' +
-      escapeHtml([w52, q.as_of_ist].filter(Boolean).join(" · ")) +
+      escapeHtml([w52, localizeDateText(q.as_of_ist)].filter(Boolean).join(" · ")) +
       "</span>" +
       _marketRefreshBtnHtml(fid)
     );
@@ -3796,7 +4248,7 @@
     return (
       '<button type="button" class="market-refresh-btn market-refresh-btn-inline" data-market-refresh="' +
       escapeHtml(key || "") +
-      '" title="Refresh live NSE price" aria-label="Refresh live NSE price">↻ Refresh</button>'
+      '" title="' + escapeHtml(i18nT("market.refreshTitle", "Refresh live NSE price")) + '" aria-label="' + escapeHtml(i18nT("market.refreshTitle", "Refresh live NSE price")) + '">↻ ' + escapeHtml(String(i18nT("market.refresh", "Refresh")).replace(/^↻\s*/, "")) + '</button>'
     );
   }
 
@@ -3804,21 +4256,21 @@
     const main = $("marketStripMain");
     if (!main) return;
     if (!q) {
-      main.innerHTML = '<span class="market-strip-kicker">NSE SNAPSHOT</span><span class="market-strip-loading">Loading latest NSE quote…</span>';
+      main.innerHTML = '<span class="market-strip-kicker">' + escapeHtml(i18nT("market.snapshot", "NSE SNAPSHOT")) + '</span><span class="market-strip-loading">' + escapeHtml(i18nT("market.loading", "Loading latest NSE quote…")) + '</span>';
       return;
     }
     if (!_quoteHasPrice(q)) {
       main.innerHTML =
-        '<span class="market-strip-kicker">NSE SNAPSHOT</span>' +
+        '<span class="market-strip-kicker">' + escapeHtml(i18nT("market.snapshot", "NSE SNAPSHOT")) + '</span>' +
         '<span class="market-strip-symbol">' + escapeHtml(q.symbol || "") + "</span>" +
-        '<span class="market-strip-meta">' + escapeHtml(q.note || "Live NSE quote temporarily unavailable") + "</span>";
+        '<span class="market-strip-meta">' + escapeHtml(q.note ? localizeErrorMessage(q.note) : i18nT("market.quoteUnavailable", "Live NSE quote temporarily unavailable")) + "</span>";
       return;
     }
     const chgCls = _fmtChangeClass(q.change_inr);
     const w52 = (q.week52_low_inr && q.week52_high_inr)
       ? "52W: " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
       : "";
-    const metaParts = [q.company, w52, q.as_of_ist].filter(Boolean);
+    const metaParts = [q.company, w52, localizeDateText(q.as_of_ist)].filter(Boolean);
     main.innerHTML =
       _marketFreshnessBadgeHtml(q) +
       '<span class="market-strip-symbol">' + escapeHtml(q.symbol || "") + "</span>" +
@@ -3842,7 +4294,7 @@
       const res = await fetch("/api/market/" + encodeURIComponent(key) + (refresh ? "?refresh=1" : ""));
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        return { live: false, symbol: key.toUpperCase(), note: err.detail || "Unable to fetch quote for " + key };
+        return { live: false, symbol: key.toUpperCase(), note: err.detail ? localizeErrorMessage(err.detail) : i18nT("market.quoteUnavailable", "Unable to fetch quote") };
       }
       const data = await res.json();
       state.marketQuotes[key] = data;
@@ -3850,7 +4302,7 @@
       if (data.filing_id) state.marketQuotes[data.filing_id] = data;
       return data;
     } catch {
-      return { live: false, symbol: key.toUpperCase(), note: "Live NSE quote temporarily unavailable" };
+      return { live: false, symbol: key.toUpperCase(), note: i18nT("market.quoteUnavailable", "Live NSE quote temporarily unavailable") };
     }
   }
 
@@ -3928,13 +4380,13 @@
 
   function _concallQuoteHtml(sym, q) {
     if (!q) {
-      return '<span class="market-strip-kicker">NSE</span><span class="market-strip-loading">Fetching live NSE price…</span>';
+      return '<span class="market-strip-kicker">NSE</span><span class="market-strip-loading">' + escapeHtml(i18nT("market.fetching", "Fetching live NSE price…")) + '</span>';
     }
     if (!_quoteHasPrice(q)) {
       return (
         '<span class="market-strip-kicker">NSE</span>' +
         '<span class="market-strip-symbol">' + escapeHtml(q.symbol || sym) + "</span>" +
-        '<span class="market-strip-meta">' + escapeHtml(q.note || "Live NSE quote temporarily unavailable") + "</span>"
+        '<span class="market-strip-meta">' + escapeHtml(q.note ? localizeErrorMessage(q.note) : i18nT("market.quoteUnavailable", "Live NSE quote temporarily unavailable")) + "</span>"
       );
     }
     const pct = q.change_pct;
@@ -3946,7 +4398,7 @@
       '<span class="market-strip-symbol">' + escapeHtml(q.symbol || sym) + "</span>" +
       '<span class="market-strip-price">' + escapeHtml(_fmtInrPrice(q.price_inr)) + "</span>" +
       '<span class="market-strip-chg ' + _fmtChangeClass(q.change_inr) + '">' + escapeHtml(pctText) + "</span>" +
-      (q.as_of_ist ? '<span class="market-strip-meta">' + escapeHtml(q.as_of_ist) + "</span>" : "")
+      (q.as_of_ist ? '<span class="market-strip-meta">' + escapeHtml(localizeDateText(q.as_of_ist)) + "</span>" : "")
     );
   }
 
@@ -3980,44 +4432,45 @@
   }
 
   function renderLiveBseUpdates(sym, data) {
+    state.lastLiveBseRender = { sym: sym, data: data };
     const symEl = $("liveBseUpdatesSymbol");
     const sumEl = $("liveBseUpdatesSummary");
     const listEl = $("liveBseUpdatesList");
     if (!listEl) return;
     if (symEl) symEl.textContent = sym || "";
     if (!data) {
-      if (sumEl) sumEl.textContent = "Checking latest official exchange filings…";
-      listEl.innerHTML = '<div class="live-bse-empty">Loading latest BSE announcements…</div>';
+      if (sumEl) sumEl.textContent = i18nT("bse.checking", "Checking latest official exchange filings…");
+      listEl.innerHTML = '<div class="live-bse-empty">' + escapeHtml(i18nT("bse.loading", "Loading latest BSE announcements…")) + '</div>';
       return;
     }
     const items = Array.isArray(data.items) ? data.items.slice(0, 5) : [];
     if (!data.live) {
-      if (sumEl) sumEl.textContent = data.note || "Live BSE announcements temporarily unavailable";
-      listEl.innerHTML = '<div class="live-bse-empty">' + escapeHtml(data.note || "Live BSE announcements temporarily unavailable") + "</div>";
+      if (sumEl) sumEl.textContent = data.note ? localizeErrorMessage(data.note) : i18nT("bse.unavailable", "Live BSE announcements temporarily unavailable");
+      listEl.innerHTML = '<div class="live-bse-empty">' + escapeHtml(data.note ? localizeErrorMessage(data.note) : i18nT("bse.unavailable", "Live BSE announcements temporarily unavailable")) + "</div>";
       return;
     }
     if (!items.length) {
-      if (sumEl) sumEl.textContent = "No BSE announcements in the last 3 months";
-      listEl.innerHTML = '<div class="live-bse-empty">No BSE announcements found for ' + escapeHtml(sym) + " in the last 3 months.</div>";
+      if (sumEl) sumEl.textContent = i18nT("bse.none", "No BSE announcements in the last 3 months");
+      listEl.innerHTML = '<div class="live-bse-empty">' + escapeHtml(i18nT("bse.noneFor", "No BSE announcements found for {symbol} in the last 3 months.", { symbol: sym })) + "</div>";
       return;
     }
     const newest = items[0] || {};
     if (sumEl) {
-      sumEl.textContent = items.length + " latest · " + (newest.headline || "") +
-        (newest.announced_date_ist ? " · " + newest.announced_date_ist : "");
+      sumEl.textContent = i18nT("bse.latest", "{n} latest", { n: items.length }) + " · " + (newest.headline || "") +
+        (newest.announced_date_ist ? " · " + localizeDateText(newest.announced_date_ist) : "");
     }
     const alias = data.resolved_symbol && data.symbol && data.resolved_symbol !== data.symbol
       ? " (" + data.symbol + " → " + data.resolved_symbol + ")"
       : "";
     listEl.innerHTML =
-      '<div class="live-bse-list-head">' + escapeHtml((data.company || sym) + alias) + " · Source: " + escapeHtml(data.source || "BSE India") + "</div>" +
+      '<div class="live-bse-list-head">' + escapeHtml((data.company || sym) + alias) + " · " + escapeHtml(i18nT("bse.source", "Source")) + ": " + escapeHtml(data.source || "BSE India") + "</div>" +
       '<ul class="live-bse-items">' +
       items.map((it) => {
         const href = _safeHttpUrl(it.pdf_url);
         return (
           '<li class="live-bse-item">' +
-          '<span class="live-bse-date">' + escapeHtml(it.announced_date_ist || "") + "</span>" +
-          '<span class="live-bse-cat">' + escapeHtml(it.category || "Update") + "</span>" +
+          '<span class="live-bse-date">' + escapeHtml(localizeDateText(it.announced_date_ist || "")) + "</span>" +
+          '<span class="live-bse-cat">' + escapeHtml(it.category || i18nT("bse.update", "Update")) + "</span>" +
           '<span class="live-bse-headline">' + escapeHtml(it.headline || "") + "</span>" +
           (href
             ? '<a class="live-bse-pdf" href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer">PDF ↗</a>'
@@ -4047,7 +4500,7 @@
       let data;
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        data = { live: false, items: [], note: typeof err.detail === "string" ? err.detail : "Live BSE announcements temporarily unavailable" };
+        data = { live: false, items: [], note: typeof err.detail === "string" ? err.detail : i18nT("bse.unavailable", "Live BSE announcements temporarily unavailable") };
       } else {
         data = await res.json();
       }
@@ -4534,6 +4987,7 @@
   }
 
   const TICKER_NOT_FOUND_TEXT = "Ticker not found in NSE/BSE master";
+  const tickerNotFoundText = () => i18nT("err.tickerNotFound", TICKER_NOT_FOUND_TEXT);
 
   function showUnknownTickerState(val, switchSeq) {
     if (switchSeq !== undefined && switchSeq !== null && isStaleStockSwitch(switchSeq)) return;
@@ -4549,53 +5003,52 @@
       exchange: "NSE / BSE",
       status: "unknown_ticker",
       filingId: null,
-      message: TICKER_NOT_FOUND_TEXT + ": " + sym + ". Check the spelling or search by company name.",
+      message: tickerNotFoundText() + ": " + sym + ". " + i18nT("search.notFoundHint", "Check the spelling or search by company name."),
     };
-    _setDynamicFilingOption("__live__", sym + " (Not found)", sym);
+    _setDynamicFilingOption("__live__", sym + " " + i18nT("err.notFoundSuffix", "(Not found)"), sym);
     renderKpiLedger();
     resetFilingPanels("__live__");
     const chatFeed = $("chatFeed");
     if (chatFeed) {
       chatFeed.innerHTML =
-        '<div class="empty-state ticker-not-found"><h3>' + escapeHtml(TICKER_NOT_FOUND_TEXT) + "</h3><p>“" +
-        escapeHtml(sym) + '” is not an NSE symbol, BSE symbol, BSE scrip code or listed company name. Check the spelling or search by company name (e.g. Infosys, 500180).</p></div>';
+        '<div class="empty-state ticker-not-found"><h3>' + escapeHtml(tickerNotFoundText()) + "</h3><p>" +
+        escapeHtml(i18nT("err.tickerNotFoundBody", "“{symbol}” is not an NSE symbol, BSE symbol, BSE scrip code or listed company name. Check the spelling or search by company name (e.g. Infosys, 500180).", { symbol: sym })) + "</p></div>";
     }
     state.marketStripKey = sym;
     const main = $("marketStripMain");
     if (main) {
       main.innerHTML =
-        '<span class="market-strip-kicker">NSE SNAPSHOT</span>' +
+        '<span class="market-strip-kicker">' + escapeHtml(i18nT("market.snapshot", "NSE SNAPSHOT")) + '</span>' +
         '<span class="market-strip-symbol">' + escapeHtml(sym) + "</span>" +
-        '<span class="market-strip-meta">' + escapeHtml(TICKER_NOT_FOUND_TEXT) + "</span>";
+        '<span class="market-strip-meta">' + escapeHtml(tickerNotFoundText()) + "</span>";
     }
     const bse = $("liveBseUpdates");
     if (bse) {
       state.liveBseUpdatesKey = sym;
       _liveBseSeq++;
       if ($("liveBseUpdatesSymbol")) $("liveBseUpdatesSymbol").textContent = sym;
-      if ($("liveBseUpdatesSummary")) $("liveBseUpdatesSummary").textContent = TICKER_NOT_FOUND_TEXT;
+      if ($("liveBseUpdatesSummary")) $("liveBseUpdatesSummary").textContent = tickerNotFoundText();
       const listEl = $("liveBseUpdatesList");
-      if (listEl) listEl.innerHTML = '<div class="live-bse-empty">' + escapeHtml(TICKER_NOT_FOUND_TEXT) + ": " + escapeHtml(sym) + "</div>";
+      if (listEl) listEl.innerHTML = '<div class="live-bse-empty">' + escapeHtml(tickerNotFoundText()) + ": " + escapeHtml(sym) + "</div>";
     }
     _setInspectorMessage(
-      sym + " · " + TICKER_NOT_FOUND_TEXT,
+      sym + " · " + tickerNotFoundText(),
       "NSE/BSE Master",
-      '<div class="empty-state ticker-not-found"><h3>' + escapeHtml(TICKER_NOT_FOUND_TEXT) + "</h3><p>No filing can be loaded for “" +
-        escapeHtml(sym) + "” because it is not a listed NSE/BSE company.</p></div>"
+      '<div class="empty-state ticker-not-found"><h3>' + escapeHtml(tickerNotFoundText()) + "</h3><p>" + (uiLangCode() === "en-IN" ? "No filing can be loaded for “" +
+        escapeHtml(sym) + "” because it is not a listed NSE/BSE company." : escapeHtml(i18nT("err.tickerNotFoundBody", "", { symbol: sym }))) + "</p></div>"
     );
     showTickerNotice(
-      "<strong>" + escapeHtml(TICKER_NOT_FOUND_TEXT) + "</strong>: “" + escapeHtml(sym) + "”. Check the spelling or search by company name."
+      "<strong>" + escapeHtml(tickerNotFoundText()) + "</strong>: “" + escapeHtml(sym) + "”. " + escapeHtml(i18nT("search.notFoundHint", "Check the spelling or search by company name."))
     );
   }
 
   function showDidYouMean(val, results) {
     const chips = results.slice(0, 3).map((r) => {
       const sym = r.symbol || r.nse_symbol || r.bse_symbol || r.bse_code || "";
-      return '<button type="button" class="did-you-mean-chip" data-sym="' + escapeHtml(sym) + '">Did you mean ' +
-        escapeHtml(sym) + "?" + (r.name ? ' <span class="did-you-mean-name">' + escapeHtml(r.name) + "</span>" : "") + "</button>";
+      return '<button type="button" class="did-you-mean-chip" data-sym="' + escapeHtml(sym) + '">' + escapeHtml(i18nT("search.didYouMean", "Did you mean {symbol}?", { symbol: sym })) + "" + (r.name ? ' <span class="did-you-mean-name">' + escapeHtml(r.name) + "</span>" : "") + "</button>";
     }).join("");
     const box = showTickerNotice(
-      '<span class="ticker-notice-label">No exact match for “' + escapeHtml(val) + '”.</span> ' + chips
+      '<span class="ticker-notice-label">' + escapeHtml(i18nT("search.noExact", "No exact match for “{query}”.", { query: val })) + '</span> ' + chips
     );
     if (!box) return;
     box.querySelectorAll(".did-you-mean-chip").forEach((chip) => {
@@ -4854,14 +5307,14 @@
             escapeHtml(f.filing_id) + '" data-sym="' + escapeHtml(sym) + '">' +
             '<span class="instant-filing-name">' + escapeHtml(f.company || f.title) + "</span>" +
             '<span class="instant-filing-sym">' + escapeHtml(sym) + "</span>" +
-            '<span class="instant-filing-tag">' + (current ? "Current" : "Instant") + "</span>" +
+            '<span class="instant-filing-tag">' + (current ? i18nT("search.current", "Current") : i18nT("search.instant", "Instant")) + "</span>" +
             "</button>";
         }).join("");
         list.innerHTML =
           '<div class="instant-filing-menu">' +
-          '<div class="instant-filing-heading">Instant Nifty 50 Filings (Q2 FY27)</div>' +
+          '<div class="instant-filing-heading">' + escapeHtml(i18nT("search.instantHeading", "Instant Nifty 50 Filings (Q2 FY27)")) + '</div>' +
           rows +
-          '<div class="instant-filing-hint">Or type any of 5,738 NSE / BSE stocks, company names, or BSE codes (e.g. Zomato, INFY, 500180)</div>' +
+          '<div class="instant-filing-hint">' + escapeHtml(i18nT("search.instantHint", "Or type any of 5,738 NSE / BSE stocks, company names, or BSE codes (e.g. Zomato, INFY, 500180)")) + '</div>' +
           "</div>";
         items = [];
         active = -1;

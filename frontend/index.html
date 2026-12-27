@@ -33,14 +33,14 @@
     </nav>
 
     <section class="hero-stage">
-      <canvas id="hero3dCanvas" aria-label="Interactive 3D Financial Filing Sculpture"></canvas>
+      <canvas id="hero3dCanvas" data-i18n-aria="aria.hero3d" aria-label="Interactive 3D Financial Filing Sculpture"></canvas>
       <div class="hero-vignette"></div>
 
       <div class="hero-inner">
         <div class="hero-editorial">
-          <div class="home-lang-picker" id="homeLangPicker" role="region" aria-label="Choose language">
+          <div class="home-lang-picker" id="homeLangPicker" role="region" data-i18n-aria="aria.chooseLanguage" aria-label="Choose language">
             <span class="home-lang-label" data-i18n="home.langLabel">Choose your language</span>
-            <div class="home-lang-pills" role="group" aria-label="11 Indian languages">
+            <div class="home-lang-pills" role="group" data-i18n-aria="aria.languages11" aria-label="11 Indian languages">
               <button type="button" class="home-lang-pill active" data-lang="en-IN" aria-pressed="true">English</button>
               <button type="button" class="home-lang-pill" data-lang="hi-IN" aria-pressed="false">हिन्दी</button>
               <button type="button" class="home-lang-pill" data-lang="ta-IN" aria-pressed="false">தமிழ்</button>
@@ -212,16 +212,16 @@
         <div class="ws-status">
           <span id="apiStatusText">CONNECTING…</span>
         </div>
-        <button type="button" id="openUploadBtn" class="ws-upload-btn" aria-label="Upload PDF"><span class="lbl-full" data-i18n="header.uploadFull">+ Upload PDF</span><span class="lbl-short" data-i18n="header.uploadShort" aria-hidden="true">+ PDF</span></button>
+        <button type="button" id="openUploadBtn" class="ws-upload-btn" data-i18n-aria="aria.upload" aria-label="Upload PDF"><span class="lbl-full" data-i18n="header.uploadFull">+ Upload PDF</span><span class="lbl-short" data-i18n="header.uploadShort" aria-hidden="true">+ PDF</span></button>
       </div>
 
       <div class="ws-controls">
-        <select id="filingSelect" class="ws-select unified-hidden-select" aria-label="Select Filing" aria-hidden="true" tabindex="-1" hidden></select>
+        <select id="filingSelect" class="ws-select unified-hidden-select" data-i18n-aria="aria.selectFiling" aria-label="Select Filing" aria-hidden="true" tabindex="-1" hidden></select>
         <form id="marketTickerForm" class="market-ticker-form unified-stock-search" role="search" autocomplete="off">
-          <input type="text" id="marketTickerInput" data-i18n-placeholder="header.searchPlaceholder" class="market-ticker-input" placeholder="Search any of 5,738 NSE / BSE stocks (e.g. INFY, Zomato, 500180)" maxlength="60" aria-label="Search any of 5,738 NSE or BSE stocks" aria-controls="unifiedStockMenu" />
+          <input type="text" id="marketTickerInput" data-i18n-placeholder="header.searchPlaceholder" class="market-ticker-input" placeholder="Search any of 5,738 NSE / BSE stocks (e.g. INFY, Zomato, 500180)" maxlength="60" data-i18n-aria="aria.search" aria-label="Search any of 5,738 NSE or BSE stocks" aria-controls="unifiedStockMenu" />
           <button type="submit" data-i18n="header.searchBtn" class="market-ticker-btn">Search</button>
         </form>
-        <select id="langSelect" class="ws-select" aria-label="Select Language">
+        <select id="langSelect" class="ws-select" data-i18n-aria="aria.language" aria-label="Select Language">
           <option value="en-IN">English</option>
           <option value="hi-IN">हिन्दी · Hindi</option>
           <option value="ta-IN">தமிழ் · Tamil</option>
@@ -238,11 +238,11 @@
     </header>
 
     <!-- 90s Guided Tour Stepper Banner -->
-    <section id="judgeTourBanner" class="judge-tour-banner" aria-label="Guided walkthrough" hidden>
+    <section id="judgeTourBanner" class="judge-tour-banner" data-i18n-aria="aria.walkthrough" aria-label="Guided walkthrough" hidden>
       <div class="jt-head">
         <span class="jt-pill" id="jtStepBadge">WALKTHROUGH · STEP 1 / 4</span>
         <strong class="jt-title" id="jtStepTitle">Before you buy</strong>
-        <button type="button" id="jtCloseBtn" class="jt-close" aria-label="Exit Tour">✕ Exit</button>
+        <button type="button" id="jtCloseBtn" class="jt-close" data-i18n-aria="aria.exitTour" aria-label="Exit Tour">✕ Exit</button>
       </div>
       <p class="jt-desc" id="jtStepDesc">Runs the 4-point Before you buy check on HDFC Bank Q2 FY27 with Sarvam Prism and clickable page citations.</p>
       <div class="jt-actions">
@@ -252,17 +252,17 @@
       </div>
     </section>
 
-    <section id="kpiLedger" class="kpi-ledger" aria-label="Headline Filing KPIs"></section>
-    <section id="marketStrip" class="market-strip" aria-label="Live NSE Market Snapshot">
+    <section id="kpiLedger" class="kpi-ledger" data-i18n-aria="aria.kpis" aria-label="Headline Filing KPIs"></section>
+    <section id="marketStrip" class="market-strip" data-i18n-aria="aria.marketSnapshot" aria-label="Live NSE Market Snapshot">
       <div class="market-strip-main" id="marketStripMain">
         <span class="market-strip-kicker" data-i18n="market.kicker">NSE SNAPSHOT</span>
         <span class="market-strip-loading" data-i18n="market.loading">Loading latest NSE quote…</span>
       </div>
-      <button type="button" id="marketRefreshBtn" data-i18n="market.refresh" class="market-refresh-btn" title="Refresh live NSE price" aria-label="Refresh live NSE price">↻ Refresh</button>
+      <button type="button" id="marketRefreshBtn" data-i18n="market.refresh" class="market-refresh-btn" data-i18n-title="market.refreshTitle" data-i18n-aria="market.refreshTitle" title="Refresh live NSE price" aria-label="Refresh live NSE price">↻ Refresh</button>
     </section>
 
     <!-- Bhav v11.2: Live BSE corporate announcements feed (collapsed by default). -->
-    <section id="liveBseUpdates" class="live-bse-updates" aria-label="Live BSE Updates">
+    <section id="liveBseUpdates" class="live-bse-updates" data-i18n-aria="aria.bseUpdates" aria-label="Live BSE Updates">
       <button type="button" id="liveBseUpdatesToggle" class="live-bse-toggle" aria-expanded="false" aria-controls="liveBseUpdatesList">
         <span class="live-bse-kicker" data-i18n="bse.kicker">Live BSE Updates</span>
         <span class="live-bse-symbol" id="liveBseUpdatesSymbol"></span>
@@ -273,7 +273,7 @@
     </section>
 
     <!-- Sarvam Voice Agents (Samvaad): compact live earnings voice bar. -->
-    <section id="voiceAgentBar" class="voice-agent-bar" aria-label="Talk to Bhav live earnings voice analyst" hidden>
+    <section id="voiceAgentBar" class="voice-agent-bar" data-i18n-aria="aria.voiceAgent" aria-label="Talk to Bhav live earnings voice analyst" hidden>
       <div class="voice-agent-copy">
         <span class="voice-agent-dot" aria-hidden="true"></span>
         <h2 class="voice-agent-title" data-i18n-title-pair="voice.titleLead|voice.titleEm">Talk to Bhav · <em>Live Earnings Call</em></h2>
@@ -287,7 +287,7 @@
 
     <!-- Mobile-only pane switcher (Research | PDF Inspector) -->
     <div class="mobile-pane-bar" id="mobilePaneBar">
-      <div class="mobile-pane-seg" role="tablist" aria-label="Workspace pane">
+      <div class="mobile-pane-seg" role="tablist" data-i18n-aria="aria.workspacePane" aria-label="Workspace pane">
         <button type="button" class="mobile-pane-btn active" data-pane="research" id="paneResearchBtn" data-i18n="pane.research" role="tab" aria-selected="true">Research</button>
         <button type="button" class="mobile-pane-btn" data-pane="inspector" id="paneInspectorBtn" role="tab" aria-selected="false"><span data-i18n="pane.pdf">PDF Page</span> · p.<span id="paneInspectorPage">1</span></button>
       </div>
@@ -306,12 +306,12 @@
 
         <div id="tab-ask" class="tab-panel active">
           <div id="samplePrompts" class="prompt-strip"></div>
-          <div class="judge-try-row" id="judgeTryRow" aria-label="Quick checks">
+          <div class="judge-try-row" id="judgeTryRow" data-i18n-aria="aria.quickChecks" aria-label="Quick checks">
             <span class="judge-try-label" data-i18n="ask.quickChecks">Quick checks</span>
-            <button type="button" class="judge-try-btn money-check-cta" id="moneyCheckBtn" data-i18n="ask.beforeYouBuy" title="Run a 4-point Before you buy check (Growth, Margins, Balance Sheet, Watch-Out)">Before you buy</button>
-            <button type="button" class="judge-try-btn" id="judgeVisualBtn" data-i18n="ask.readCharts" title="Read the cited filing page and explain its charts and tables">Read page charts</button>
-            <button type="button" class="judge-try-btn" id="judgeConcallBtn" data-i18n="ask.concallLive" title="Translate &amp; fact-check a Q2 FY27 earnings call in 10 Indian languages">Concall Live</button>
-            <button type="button" class="judge-try-btn" id="judgeTalkBtn" data-i18n="ask.liveVoice" title="Jump to the Talk to Bhav live voice call">Live voice call</button>
+            <button type="button" class="judge-try-btn money-check-cta" id="moneyCheckBtn" data-i18n="ask.beforeYouBuy" data-i18n-title="title.beforeYouBuy" title="Run a 4-point Before you buy check (Growth, Margins, Balance Sheet, Watch-Out)">Before you buy</button>
+            <button type="button" class="judge-try-btn" id="judgeVisualBtn" data-i18n="ask.readCharts" data-i18n-title="title.readCharts" title="Read the cited filing page and explain its charts and tables">Read page charts</button>
+            <button type="button" class="judge-try-btn" id="judgeConcallBtn" data-i18n="ask.concallLive" data-i18n-title="title.concallLive" title="Translate &amp; fact-check a Q2 FY27 earnings call in 10 Indian languages">Concall Live</button>
+            <button type="button" class="judge-try-btn" id="judgeTalkBtn" data-i18n="ask.liveVoice" data-i18n-title="title.liveVoice" title="Jump to the Talk to Bhav live voice call">Live voice call</button>
           </div>
           <div id="chatFeed" class="scroll-feed">
             <div class="empty-state">
@@ -320,7 +320,7 @@
             </div>
           </div>
           <form id="askForm" class="composer-bar">
-            <button type="button" id="micBtn" class="mic-btn" aria-label="Record voice query" title="Ask by voice: Saaras transcribes your question and Bhav answers aloud">
+            <button type="button" id="micBtn" class="mic-btn" data-i18n-aria="aria.recordVoice" aria-label="Record voice query" data-i18n-title="title.mic" title="Ask by voice: Saaras transcribes your question and Bhav answers aloud">
               <svg class="mic-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
               <span class="mic-label" data-i18n="ask.record">Record</span>
             </button>
@@ -341,7 +341,7 @@
             <h3 class="claim-panel-title" data-i18n="claim.title">Check a stock tip or WhatsApp forward</h3>
             <p class="claim-panel-sub" data-i18n="claim.sub">Paste or dictate any stock tip, YouTube claim, or headline. We check it against the actual filing and stamp <strong>TRUE / FALSE / MISLEADING / NOT STATED</strong> with the exact PDF page.</p>
           </div>
-          <div class="claim-presets" id="claimPresets" aria-label="Sample stock tips">
+          <div class="claim-presets" id="claimPresets" data-i18n-aria="aria.sampleTips" aria-label="Sample stock tips">
             <button type="button" class="claim-preset-chip" data-fid="hdfc_bank_q2_fy27" data-claim="WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27">WhatsApp tip: HDFC PAT +20%?</button>
             <button type="button" class="claim-preset-chip" data-fid="bharti_airtel_q2_fy27" data-claim="Tip: Bharti Airtel net debt-to-EBITDA got worse this quarter">Tip: Airtel debt got worse?</button>
             <button type="button" class="claim-preset-chip" data-fid="icici_bank_q2_fy27" data-claim="Claim: ICICI Bank Gross NPA is above 2%">Claim: ICICI Gross NPA &gt; 2%?</button>
@@ -350,7 +350,7 @@
           <form id="claimForm" class="claim-form">
             <textarea id="claimInput" class="claim-textarea" rows="2" data-i18n-placeholder="claim.placeholder" placeholder="Paste a WhatsApp forward, stock tip, or headline to check against the active filing…"></textarea>
             <div class="claim-form-actions">
-              <button type="button" id="claimDictateBtn" data-i18n="claim.speakBtn" class="btn-architectural" title="Speak a stock tip using Sarvam Dictate">Speak Tip</button>
+              <button type="button" id="claimDictateBtn" data-i18n="claim.speakBtn" class="btn-architectural" data-i18n-title="title.dictateTip" title="Speak a stock tip using Sarvam Dictate">Speak Tip</button>
               <button type="submit" id="claimSubmitBtn" data-i18n="claim.submitBtn" class="btn-action">Check against filing</button>
             </div>
           </form>
@@ -375,7 +375,7 @@
           </div>
 
           <div class="concall-controls" id="concallControls">
-            <div class="live-concall-bar" aria-label="Fetch live latest concall for any NSE or BSE stock">
+            <div class="live-concall-bar" data-i18n-aria="aria.liveConcall" aria-label="Fetch live latest concall for any NSE or BSE stock">
               <div class="live-concall-head">
                 <span class="concall-samples-label" data-i18n="concall.liveLabel">Fetch live latest concall (any NSE/BSE stock)</span>
                 <span class="live-concall-meta">BSE India · Screener.in fallback</span>
@@ -389,11 +389,11 @@
                   maxlength="24"
                   autocomplete="off"
                   spellcheck="false"
-                  aria-label="NSE or BSE stock symbol"
+                  data-i18n-aria="aria.stockSymbol" aria-label="NSE or BSE stock symbol"
                 />
                 <button type="submit" id="liveConcallFetchBtn" data-i18n="concall.fetchBtn" class="btn-action live-concall-btn">Fetch &amp; Translate</button>
               </form>
-              <div class="live-concall-chips" aria-label="Quick live concall symbols">
+              <div class="live-concall-chips" data-i18n-aria="aria.concallChips" aria-label="Quick live concall symbols">
                 <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="TCS">TCS</button>
                 <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="INFY">INFY</button>
                 <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="ETERNAL">ETERNAL</button>
@@ -402,7 +402,7 @@
               </div>
             </div>
 
-            <div class="concall-samples-row" id="concallSamplesRow" aria-label="Sample Q2 FY27 concall excerpts">
+            <div class="concall-samples-row" id="concallSamplesRow" data-i18n-aria="aria.concallSamples" aria-label="Sample Q2 FY27 concall excerpts">
               <span class="concall-samples-label" data-i18n="concall.samplesLabel">1-Click Q2 FY27 Samples</span>
               <button type="button" class="concall-sample-btn" data-sample-id="hdfc_q2_concall" data-fid="hdfc_bank_q2_fy27">HDFC Bank Q2</button>
               <button type="button" class="concall-sample-btn" data-sample-id="reliance_q2_concall" data-fid="reliance_q2_fy27">Reliance Q2</button>
@@ -412,7 +412,7 @@
             <div class="concall-toolbar">
               <label class="concall-lang-wrap">
                 <span data-i18n="concall.translateTo">Translate to</span>
-                <select id="concallLangSelect" class="ws-select concall-lang-select" aria-label="Concall target language">
+                <select id="concallLangSelect" class="ws-select concall-lang-select" data-i18n-aria="aria.concallLang" aria-label="Concall target language">
                   <option value="hi-IN" selected>Hindi (hi-IN)</option>
                   <option value="ta-IN">Tamil (ta-IN)</option>
                   <option value="te-IN">Telugu (te-IN)</option>
@@ -428,8 +428,8 @@
               </label>
 
               <div class="concall-audio-actions">
-                <button type="button" id="concallMicBtn" data-i18n="concall.recordMic" class="btn-architectural concall-mic-btn" title="Record live concall audio via microphone">Record live mic</button>
-                <label class="btn-architectural concall-upload-label" for="concallAudioInput" title="Upload .wav, .mp3, .webm, .m4a, or .ogg (max 10 MB)">
+                <button type="button" id="concallMicBtn" data-i18n="concall.recordMic" class="btn-architectural concall-mic-btn" data-i18n-title="title.concallMic" title="Record live concall audio via microphone">Record live mic</button>
+                <label class="btn-architectural concall-upload-label" for="concallAudioInput" data-i18n-title="title.concallUpload" title="Upload .wav, .mp3, .webm, .m4a, or .ogg (max 10 MB)">
                   <span data-i18n="concall.uploadAudio">Upload audio</span>
                   <input type="file" id="concallAudioInput" accept=".wav,.mp3,.webm,.m4a,.ogg,audio/*" style="display:none;" />
                 </label>
@@ -456,7 +456,7 @@
         <div id="tab-brief" class="tab-panel">
           <div class="panel-action-bar">
             <div class="panel-action-desc" data-i18n="brief.desc">A 60-second earnings brief read aloud by Bulbul in your selected language. Dub it into another Indian language with Content Studio.</div>
-            <div class="panel-action-buttons"><button type="button" id="genBriefBtn" data-i18n="brief.genBtn" class="btn-action">Generate Brief</button><label class="translate-to dub-to"><span data-i18n="brief.into">into</span> <select id="dubTargetSelect" class="translate-target" aria-label="Dub into language"></select></label><button type="button" id="dubBriefBtn" data-i18n="brief.dubBtn" class="ws-upload-btn" title="Dub this earnings brief into another Indian language with Sarvam Content Studio">Dub Brief</button></div>
+            <div class="panel-action-buttons"><button type="button" id="genBriefBtn" data-i18n="brief.genBtn" class="btn-action">Generate Brief</button><label class="translate-to dub-to"><span data-i18n="brief.into">into</span> <select id="dubTargetSelect" class="translate-target" data-i18n-aria="aria.dubInto" aria-label="Dub into language"></select></label><button type="button" id="dubBriefBtn" data-i18n="brief.dubBtn" class="ws-upload-btn" data-i18n-title="title.dub" title="Dub this earnings brief into another Indian language with Sarvam Content Studio">Dub Brief</button></div>
           </div>
           <div id="briefOutput" class="scroll-feed">
             <div class="empty-state">
@@ -469,7 +469,7 @@
         <div id="tab-flags" class="tab-panel">
           <div class="panel-action-bar">
             <div class="panel-action-desc" data-i18n="flags.desc">Check the active filing for margin pressure, debt shifts, asset-quality stress, attrition, and guidance risks.</div>
-            <div class="panel-action-buttons"><button type="button" id="scanFlagsBtn" data-i18n="flags.scanBtn" class="btn-action">Run Audit Scan</button><button type="button" id="prismTriageBtn" data-i18n="flags.preBuyBtn" class="ws-upload-btn" title="Fast pre-buy read of tone, risk level, and caution, scored by Sarvam Prism">Pre-Buy Check</button><button type="button" id="coworkMemoBtn" data-i18n="flags.fullBriefBtn" class="ws-upload-btn" title="Generate a multi-angle Full Brief with thesis, bull/bear risks, financial highlights, and next-quarter watchpoints">Full Brief</button></div>
+            <div class="panel-action-buttons"><button type="button" id="scanFlagsBtn" data-i18n="flags.scanBtn" class="btn-action">Run Audit Scan</button><button type="button" id="prismTriageBtn" data-i18n="flags.preBuyBtn" class="ws-upload-btn" data-i18n-title="title.prism" title="Fast pre-buy read of tone, risk level, and caution, scored by Sarvam Prism">Pre-Buy Check</button><button type="button" id="coworkMemoBtn" data-i18n="flags.fullBriefBtn" class="ws-upload-btn" data-i18n-title="title.cowork" title="Generate a multi-angle Full Brief with thesis, bull/bear risks, financial highlights, and next-quarter watchpoints">Full Brief</button></div>
           </div>
           <div id="flagsOutput" class="scroll-feed">
             <div class="empty-state">
@@ -523,16 +523,16 @@
             <button type="button" class="seg-btn" data-view="markdown" data-i18n="inspector.viewMd">Vision MD</button>
           </div>
           <div class="tool-ctrl-group">
-            <button type="button" id="zoomOutBtn" class="icon-btn" title="Zoom Out">−</button>
+            <button type="button" id="zoomOutBtn" class="icon-btn" data-i18n-title="aria.zoomOut" title="Zoom Out">−</button>
             <span id="zoomLabel">100%</span>
-            <button type="button" id="zoomInBtn" class="icon-btn" title="Zoom In">+</button>
+            <button type="button" id="zoomInBtn" class="icon-btn" data-i18n-title="aria.zoomIn" title="Zoom In">+</button>
           </div>
           <div class="tool-ctrl-group">
-            <button type="button" id="prevPageBtn" class="icon-btn" title="Previous Page">←</button>
+            <button type="button" id="prevPageBtn" class="icon-btn" data-i18n-title="aria.prevPage" title="Previous Page">←</button>
             <span id="pageCounter">Page 1 / 1</span>
-            <button type="button" id="nextPageBtn" class="icon-btn" title="Next Page">→</button>
+            <button type="button" id="nextPageBtn" class="icon-btn" data-i18n-title="aria.nextPage" title="Next Page">→</button>
           </div>
-          <button type="button" id="analyzeVisualsBtn" class="visual-pill-btn" title="Token Factory · Gemma 4 reads this page image and explains its charts and tables" disabled>
+          <button type="button" id="analyzeVisualsBtn" class="visual-pill-btn" data-i18n-title="title.visuals" title="Token Factory · Gemma 4 reads this page image and explains its charts and tables" disabled>
             <span class="visual-pill-dot" aria-hidden="true"></span><span class="visual-pill-label" data-i18n="inspector.analyzeVisuals">Analyze Visuals · Gemma 4</span>
           </button>
         </div>
@@ -585,7 +585,7 @@
           <div class="micro-label" style="color:var(--gold);margin-bottom:2px;">MEASURED QUALITY &amp; LIMITS</div>
           <h3 id="benchmarksModalTitle">Benchmarks</h3>
         </div>
-        <button type="button" id="closeBenchmarksBtn" class="icon-btn" aria-label="Close Benchmarks">✕</button>
+        <button type="button" id="closeBenchmarksBtn" class="icon-btn" data-i18n-aria="aria.closeBenchmarks" aria-label="Close Benchmarks">✕</button>
       </div>
       <div id="benchmarksBody" class="benchmarks-body">
         <div class="empty-state"><span class="spinner"></span> Loading measured benchmarks…</div>

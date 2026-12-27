@@ -127,7 +127,7 @@ def test_compare_does_not_jump_inspector_to_other_company():
 def test_answer_cards_have_listen_button():
     js = _js()
     assert "listen-answer-btn" in js
-    assert 'defaultLabel: "Listen"' in js
+    assert 'defaultLabel: i18nT("qa.listen", "Listen")' in js
     assert "Loading audio…" in js
 
 
