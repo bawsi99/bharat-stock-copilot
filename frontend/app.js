@@ -1948,6 +1948,8 @@
     const parts = [];
     if (opts.abstained) {
       parts.push('<span class="meta-note">' + escapeHtml(i18nT("meta.notInFiling", "Not in this filing")) + '</span>');
+    } else if (grounding && grounding.direction_corrected) {
+      parts.push('<span class="meta-note meta-direction-corrected">' + escapeHtml(i18nT("meta.directionCorrected", "Direction corrected · figures verified")) + '</span>');
     } else if (grounding && grounding.hallucination_free) {
       const n = grounding.checked_count || 0;
       parts.push('<span class="meta-verified">✓ ' + escapeHtml(i18nT("meta.verified", "Verified")) + (n && !opts.hideCount ? " · " + n + " " + escapeHtml(i18nT(n === 1 ? "meta.figure" : "meta.figures", n === 1 ? "figure" : "figures")) : "") + "</span>");

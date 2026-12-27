@@ -55,6 +55,7 @@ from backend.rag import (
     scan_red_flags,
     detect_question_language,
     verify_red_flags_direction,
+    verify_scorecard_direction,
     score_filing_prism,
     verify_claim_against_filing,
 )
@@ -293,11 +294,11 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
     lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
     hit = demo_cache.get("money-check", req.filing_id, "", lang)
     if hit is not None and is_money_check_localized(hit, lang):
-        hit = repair_money_check_pages(hit)
+        hit = verify_scorecard_direction(repair_money_check_pages(hit))
         return ensure_pipeline_trace(hit, "money-check", cached=True)
     preset = get_preset_money_check(req.filing_id, lang)
     if preset is not None:
-        return preset
+        return verify_scorecard_direction(preset)
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:
@@ -312,6 +313,7 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
         payload = await generate_money_check_scorecard(
             idx, language_code=lang, client=SarvamClient(api_key="")
         )
+    payload = verify_scorecard_direction(payload)
     payload = ensure_pipeline_trace(payload, "money-check", cached=False)
     if _is_live_response(payload) and is_money_check_localized(payload, lang):
         demo_cache.put("money-check", req.filing_id, "", lang, payload)
@@ -475,8 +477,14 @@ if FRONTEND_DIR.exists():
 PAGE_IMAGES_DIR = ROOT_DIR / "data" / "page_images"
 LIVE_FILINGS_DIR = Path(os.environ.get("BHAV_LIVE_FILINGS_DIR", str(ROOT_DIR / "data" / "live_filings_cache")))
 LIVE_FILINGS_MAX_ITEMS = 20
+# v12.3: schema + TTL so stale pre-v12.2 transcript cache entries refresh to results PDFs.
+LIVE_CACHE_SCHEMA_VERSION = "v12.3"
+LIVE_CACHE_TTL_SECONDS = int(os.environ.get("BHAV_LIVE_CACHE_TTL_SECONDS", str(6 * 3600)))
+LIVE_PDF_EXTRA_PAGES_MAX = int(os.environ.get("BHAV_LIVE_PDF_EXTRA_PAGES_MAX", "8"))
 _LIVE_FILINGS_META: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _LIVE_ENRICH_TASKS: set[asyncio.Task[Any]] = set()
+# original page (1-indexed) -> stored PDF page (1-indexed) for selectively indexed live filings
+_LIVE_PAGE_MAPS: dict[str, dict[int, int]] = {}
 
 # Grounded Q2 FY27 headline KPI cards for instant terminal snapshot (every figure verified with exact page)
 FILING_KPI_SNAPSHOTS: dict[str, dict[str, Any]] = {
@@ -626,7 +634,9 @@ def _evict_live_filings_lru(max_items: int | None = None) -> None:
     while len(_LIVE_FILINGS_META) > cap:
         evicted_id, _ = _LIVE_FILINGS_META.popitem(last=False)
         _INDEX_CACHE.pop(evicted_id, None)
+        _LIVE_PAGE_MAPS.pop(evicted_id, None)
         (LIVE_FILINGS_DIR / f"{evicted_id}.pdf").unlink(missing_ok=True)
+        (LIVE_FILINGS_DIR / f"{evicted_id}.page_map.json").unlink(missing_ok=True)
         for suffix in ("_local.json", "_vision.json", ".json"):
             (CACHE_DIR / f"{evicted_id}{suffix}").unlink(missing_ok=True)
         if PAGE_IMAGES_DIR.exists():
@@ -639,9 +649,12 @@ def clear_live_filings_cache() -> None:
     for fid in list(_LIVE_FILINGS_META.keys()):
         _LIVE_FILINGS_META.pop(fid, None)
         _INDEX_CACHE.pop(fid, None)
+        _LIVE_PAGE_MAPS.pop(fid, None)
     if LIVE_FILINGS_DIR.exists():
         for pdf in LIVE_FILINGS_DIR.glob("live_*.pdf"):
             pdf.unlink(missing_ok=True)
+        for side in LIVE_FILINGS_DIR.glob("live_*.page_map.json"):
+            side.unlink(missing_ok=True)
 
 
 async def _get_index(filing_id: str, use_vision: bool = True) -> FilingIndex:
@@ -656,12 +669,20 @@ async def _get_index(filing_id: str, use_vision: bool = True) -> FilingIndex:
     # local PyMuPDF parser instead of silently paying for a fresh Sarvam Vision job.
     if use_vision and not _vision_on_load_allowed() and not _has_bundled_vision_cache(filing_id):
         use_vision = False
-    parsed = await ingest_pdf(
-        pdf_path,
-        filing_id=filing_id,
-        use_vision=use_vision,
-        client=_get_sarvam_client(),
-    )
+    live_original_pages = _original_pages_from_page_map(filing_id) if filing_id.startswith("live_") else None
+    if live_original_pages:
+        # v12.3: a selectively indexed live PDF (first 60 pages + key later pages) keeps
+        # ORIGINAL page numbers in its chunks; restore them after a restart / cache miss.
+        parsed = await asyncio.to_thread(
+            parse_pdf_local, pdf_path, filing_id, original_page_numbers=live_original_pages
+        )
+    else:
+        parsed = await ingest_pdf(
+            pdf_path,
+            filing_id=filing_id,
+            use_vision=use_vision,
+            client=_get_sarvam_client(),
+        )
     idx = FilingIndex(parsed)
     _INDEX_CACHE[filing_id] = idx
     return idx
@@ -963,24 +984,138 @@ def _curated_filing_for_symbol(resolved_symbol: str | None) -> str | None:
     return entry[0] if entry else None
 
 
-def _cap_live_pdf_pages(pdf_bytes: bytes, max_pages: int = MAX_UPLOAD_PDF_PAGES) -> tuple[bytes, int, int]:
-    """Trim a live BSE PDF to its first `max_pages` pages (same cap as user uploads).
+_LIVE_KEY_PAGE_RE = re.compile(
+    r"("
+    r"standalone\s+(?:financial\s+)?(?:results|statements?|profit\s+and\s+loss|balance\s+sheet)|"
+    r"consolidated\s+(?:financial\s+)?(?:results|statements?|profit\s+and\s+loss|balance\s+sheet)|"
+    r"segment\s+(?:reporting|revenue|results|information)|"
+    r"audited\s+standalone|audited\s+consolidated|"
+    r"statement\s+of\s+profit\s+and\s+loss|"
+    r"notes\s+to\s+(?:the\s+)?(?:standalone|consolidated)\s+financial"
+    r")",
+    re.IGNORECASE,
+)
 
-    Returns (pdf_bytes_to_index, total_pages, indexed_pages). Short PDFs are returned unchanged.
-    Keeps a giant (e.g. 300-page annual report) from exhausting a 1 GB micro container.
+
+def _live_cache_entry_fresh(meta: dict[str, Any] | None) -> bool:
+    """True when a live filing cache entry has the current schema version and is within TTL.
+
+    Entries lacking schema version or timestamp are treated as stale (pre-v12.2).
+    """
+    if not isinstance(meta, dict):
+        return False
+    if str(meta.get("cache_schema_version") or "") != LIVE_CACHE_SCHEMA_VERSION:
+        return False
+    cached_at = meta.get("cached_at")
+    if cached_at is None:
+        return False
+    try:
+        age = time.time() - float(cached_at)
+    except (TypeError, ValueError):
+        return False
+    return 0 <= age <= max(0, LIVE_CACHE_TTL_SECONDS)
+
+
+def _select_live_pdf_pages(
+    doc: Any,
+    max_pages: int = MAX_UPLOAD_PDF_PAGES,
+    extra_max: int | None = None,
+) -> list[int]:
+    """Return 0-indexed page indices: first max_pages plus capped key later pages."""
+    total = int(doc.page_count)
+    keep = list(range(min(total, max_pages)))
+    if total <= max_pages:
+        return keep
+    cap_extra = LIVE_PDF_EXTRA_PAGES_MAX if extra_max is None else max(0, int(extra_max))
+    extras: list[int] = []
+    for i in range(max_pages, total):
+        if len(extras) >= cap_extra:
+            break
+        try:
+            text = doc[i].get_text("text") or ""
+        except Exception:
+            text = ""
+        # Prefer pages whose early text looks like a statement / segment header.
+        head = text[:1200]
+        if _LIVE_KEY_PAGE_RE.search(head):
+            extras.append(i)
+    return keep + extras
+
+
+def _cap_live_pdf_pages(
+    pdf_bytes: bytes,
+    max_pages: int = MAX_UPLOAD_PDF_PAGES,
+    extra_max: int | None = None,
+) -> tuple[bytes, int, int, list[int]]:
+    """Trim a live BSE PDF to first `max_pages` plus a few key later statement pages.
+
+    Returns (pdf_bytes_to_index, total_pages, indexed_pages, original_page_numbers_1indexed).
+    Original page numbers are preserved for citations even though the stored PDF is compacted.
     """
     import pymupdf
 
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
         total = int(doc.page_count)
-        if total <= max_pages:
-            return pdf_bytes, total, total
-        doc.select(list(range(max_pages)))
+        selected = _select_live_pdf_pages(doc, max_pages=max_pages, extra_max=extra_max)
+        original_pages = [i + 1 for i in selected]
+        if total <= max_pages and len(selected) == total:
+            return pdf_bytes, total, total, original_pages
+        doc.select(selected)
         trimmed = doc.tobytes(garbage=1, deflate=True)
     finally:
         doc.close()
-    return trimmed, total, max_pages
+    return trimmed, total, len(original_pages), original_pages
+
+
+def _store_live_page_map(filing_id: str, original_pages: list[int]) -> dict[int, int]:
+    """Map original 1-indexed page -> stored 1-indexed page for rendering."""
+    mapping = {int(orig): i + 1 for i, orig in enumerate(original_pages)}
+    _LIVE_PAGE_MAPS[filing_id] = mapping
+    try:
+        LIVE_FILINGS_DIR.mkdir(parents=True, exist_ok=True)
+        (LIVE_FILINGS_DIR / f"{filing_id}.page_map.json").write_text(
+            json.dumps({str(k): v for k, v in mapping.items()}),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+    return mapping
+
+
+def _load_live_page_map(filing_id: str) -> dict[int, int]:
+    cached = _LIVE_PAGE_MAPS.get(filing_id)
+    if cached:
+        return cached
+    path = LIVE_FILINGS_DIR / f"{filing_id}.page_map.json"
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        mapping = {int(k): int(v) for k, v in raw.items()}
+        _LIVE_PAGE_MAPS[filing_id] = mapping
+        return mapping
+    except Exception:
+        return {}
+
+
+def _original_pages_from_page_map(filing_id: str) -> list[int] | None:
+    """Original page numbers ordered by stored page, or None when the PDF was not compacted."""
+    mapping = _load_live_page_map(filing_id)
+    if not mapping:
+        return None
+    ordered = [orig for orig, _stored in sorted(mapping.items(), key=lambda kv: kv[1])]
+    if ordered == list(range(1, len(ordered) + 1)):
+        return None
+    return ordered
+
+
+def _resolve_stored_page(filing_id: str, page_num: int) -> int | None:
+    """Translate an original citation page number to the stored PDF page index."""
+    mapping = _load_live_page_map(filing_id)
+    if not mapping:
+        return page_num
+    return mapping.get(int(page_num))
 
 
 @app.post("/api/filings/index-live/{symbol:path}")
@@ -1033,14 +1168,20 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
     live_filing_id = f"live_{slug}"
     pdf_dest = LIVE_FILINGS_DIR / f"{live_filing_id}.pdf"
 
-    # Fast path: reuse bounded LRU cache when already indexed on disk
+    # Fast path: reuse bounded LRU cache when fresh (schema version + TTL).
     if not refresh and live_filing_id in _LIVE_FILINGS_META and pdf_dest.exists():
-        _LIVE_FILINGS_META.move_to_end(live_filing_id)
-        meta = dict(_LIVE_FILINGS_META[live_filing_id])
-        meta["cached"] = True
-        meta["symbol"] = ident["input_symbol"]
-        meta["alias_from"] = ident.get("alias_from")
-        return meta
+        cached_meta = _LIVE_FILINGS_META[live_filing_id]
+        if _live_cache_entry_fresh(cached_meta):
+            _LIVE_FILINGS_META.move_to_end(live_filing_id)
+            meta = dict(cached_meta)
+            meta["cached"] = True
+            meta["symbol"] = ident["input_symbol"]
+            meta["alias_from"] = ident.get("alias_from")
+            return meta
+        # Stale pre-v12.2 / expired entry — drop and re-index.
+        _LIVE_FILINGS_META.pop(live_filing_id, None)
+        _INDEX_CACHE.pop(live_filing_id, None)
+        _LIVE_PAGE_MAPS.pop(live_filing_id, None)
 
     bse_res = await fetch_latest_bse_filing_pdf_async(raw)
     if not bse_res.get("found"):
@@ -1066,13 +1207,15 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
         pdf_bytes = b""  # defence in depth: never index an oversized download
     total_pages = 0
     indexed_pages = 0
+    original_pages: list[int] = []
     try:
         if pdf_bytes:
-            pdf_bytes, total_pages, indexed_pages = await asyncio.to_thread(
-                _cap_live_pdf_pages, pdf_bytes, MAX_UPLOAD_PDF_PAGES
+            pdf_bytes, total_pages, indexed_pages, original_pages = await asyncio.to_thread(
+                _cap_live_pdf_pages, pdf_bytes, MAX_UPLOAD_PDF_PAGES, LIVE_PDF_EXTRA_PAGES_MAX
             )
     except Exception:
         pdf_bytes = b""
+        original_pages = []
     if not pdf_bytes:
         return {
             "status": "no_filing_found",
@@ -1102,7 +1245,11 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
         # filled in by a background task after this response is sent.
         t_parse = time.perf_counter()
         parsed = await asyncio.to_thread(
-            parse_pdf_local, pdf_dest, live_filing_id, extract_tables=False
+            parse_pdf_local,
+            pdf_dest,
+            live_filing_id,
+            extract_tables=False,
+            original_page_numbers=original_pages or None,
         )
         parse_ms = round((time.perf_counter() - t_parse) * 1000, 1)
     except Exception:
@@ -1133,8 +1280,12 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
     headline = bse_res.get("headline") or "BSE Filing"
     # The PDF pane title names the company; the raw BSE subject stays in `headline`.
     parsed.title = company_name
+    if original_pages:
+        _store_live_page_map(live_filing_id, original_pages)
     _INDEX_CACHE[live_filing_id] = FilingIndex(parsed)
 
+    indexed_count = len(original_pages) if original_pages else parsed.num_pages
+    pages_capped = bool(total_pages and total_pages > indexed_count)
     meta = {
         "status": "indexed",
         "indexed": True,
@@ -1156,30 +1307,49 @@ async def index_live_bse_filing(symbol: str, refresh: bool = False) -> dict[str,
         "num_chunks": len(parsed.chunks),
         "parser": parsed.parser,
         "total_pages": total_pages or parsed.num_pages,
-        "indexed_pages": parsed.num_pages,
-        "pages_capped": bool(total_pages and total_pages > parsed.num_pages),
+        "indexed_pages": indexed_count,
+        "indexed_original_pages": list(original_pages) if original_pages else list(range(1, parsed.num_pages + 1)),
+        "pages_capped": pages_capped,
+        "cache_schema_version": LIVE_CACHE_SCHEMA_VERSION,
+        "cached_at": time.time(),
     }
     if meta["pages_capped"]:
-        meta["page_cap_note"] = (
-            f"Indexed the first {parsed.num_pages} of {total_pages} pages "
-            f"(live filings are capped at {MAX_UPLOAD_PDF_PAGES} pages)."
-        )
+        extra = max(0, indexed_count - MAX_UPLOAD_PDF_PAGES)
+        if extra:
+            meta["page_cap_note"] = (
+                f"Indexed the first {MAX_UPLOAD_PDF_PAGES} pages plus {extra} key later "
+                f"statement/segment page(s) of {total_pages} "
+                f"(live filings keep original page numbers for citations)."
+            )
+        else:
+            meta["page_cap_note"] = (
+                f"Indexed the first {indexed_count} of {total_pages} pages "
+                f"(live filings are capped at {MAX_UPLOAD_PDF_PAGES} pages)."
+            )
     meta["parse_ms"] = parse_ms
     meta["enrichment"] = "background"
     _LIVE_FILINGS_META[live_filing_id] = meta
     _LIVE_FILINGS_META.move_to_end(live_filing_id)
     _evict_live_filings_lru()
-    _schedule_live_filing_enrichment(live_filing_id, pdf_dest, parsed.title)
+    _schedule_live_filing_enrichment(
+        live_filing_id, pdf_dest, parsed.title, original_pages=original_pages or None
+    )
     return meta
 
 
-def _schedule_live_filing_enrichment(filing_id: str, pdf_path: Path, title: str) -> None:
+def _schedule_live_filing_enrichment(
+    filing_id: str,
+    pdf_path: Path,
+    title: str,
+    *,
+    original_pages: list[int] | None = None,
+) -> None:
     """Fire-and-forget: add PDF tables and warm dense embeddings AFTER the 200 response."""
     if os.getenv("BHAV_DISABLE_LIVE_ENRICHMENT", "").strip() == "1":
         return
     try:
         task = asyncio.get_running_loop().create_task(
-            _enrich_live_filing(filing_id, pdf_path, title)
+            _enrich_live_filing(filing_id, pdf_path, title, original_pages=original_pages)
         )
     except RuntimeError:
         return
@@ -1187,7 +1357,13 @@ def _schedule_live_filing_enrichment(filing_id: str, pdf_path: Path, title: str)
     task.add_done_callback(_LIVE_ENRICH_TASKS.discard)
 
 
-async def _enrich_live_filing(filing_id: str, pdf_path: Path, title: str) -> None:
+async def _enrich_live_filing(
+    filing_id: str,
+    pdf_path: Path,
+    title: str,
+    *,
+    original_pages: list[int] | None = None,
+) -> None:
     """Background upgrade of a freshly indexed live filing. Never raises.
 
     1. Re-parse with PyMuPDF tables (same chunk ids / pages) and swap the index in place.
@@ -1198,7 +1374,15 @@ async def _enrich_live_filing(filing_id: str, pdf_path: Path, title: str) -> Non
         fast_idx = _INDEX_CACHE.get(filing_id)
         if fast_idx is None or not pdf_path.exists():
             return
-        full = await asyncio.to_thread(parse_pdf_local, pdf_path, filing_id)
+        pages = original_pages
+        if not pages:
+            pages = (_LIVE_FILINGS_META.get(filing_id) or {}).get("indexed_original_pages")
+        full = await asyncio.to_thread(
+            parse_pdf_local,
+            pdf_path,
+            filing_id,
+            original_page_numbers=pages,
+        )
         full.title = title
         current = _INDEX_CACHE.get(filing_id)
         if current is not fast_idx or filing_id not in _LIVE_FILINGS_META:
@@ -1236,10 +1420,20 @@ async def _enrich_live_filing(filing_id: str, pdf_path: Path, title: str) -> Non
 
 
 
+def _page_available(filing_id: str, page_num: int, idx: FilingIndex) -> bool:
+    """True when the requested original page exists in the index (and live page map, if any)."""
+    if page_num < 1:
+        return False
+    mapping = _load_live_page_map(filing_id) if filing_id.startswith("live_") else {}
+    if mapping:
+        return page_num in mapping
+    return page_num <= idx.filing.num_pages
+
+
 @app.get("/api/filings/{filing_id}/page/{page_num}")
 async def get_filing_page(filing_id: str, page_num: int) -> dict[str, Any]:
     idx = await _get_index(filing_id)
-    if page_num < 1 or page_num > idx.filing.num_pages:
+    if not _page_available(filing_id, page_num, idx):
         raise HTTPException(
             status_code=404,
             detail=f"Page {page_num} out of range (1..{idx.filing.num_pages}) for '{filing_id}'.",
@@ -1252,7 +1446,7 @@ async def get_filing_page(filing_id: str, page_num: int) -> dict[str, Any]:
 @app.get("/api/filings/{filing_id}/page/{page_num}/image")
 async def get_filing_page_image(filing_id: str, page_num: int) -> FileResponse:
     idx = await _get_index(filing_id)
-    if page_num < 1 or page_num > idx.filing.num_pages:
+    if not _page_available(filing_id, page_num, idx):
         raise HTTPException(
             status_code=404,
             detail=f"Page {page_num} out of range (1..{idx.filing.num_pages}) for '{filing_id}'.",
@@ -1260,9 +1454,15 @@ async def get_filing_page_image(filing_id: str, page_num: int) -> FileResponse:
     pdf_path = _resolve_filing_pdf_path(filing_id)
     if pdf_path is None:
         raise HTTPException(status_code=404, detail=f"PDF source for '{filing_id}' not found.")
+    stored_page = _resolve_stored_page(filing_id, page_num)
+    if stored_page is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Page {page_num} was not indexed for '{filing_id}'.",
+        )
     out_png = PAGE_IMAGES_DIR / f"{filing_id}_p{page_num}.png"
     try:
-        rendered = await asyncio.to_thread(_render_pdf_page_png, pdf_path, page_num, out_png)
+        rendered = await asyncio.to_thread(_render_pdf_page_png, pdf_path, stored_page, out_png)
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Failed to render page image.") from exc
     return FileResponse(rendered, media_type="image/png")
@@ -1597,7 +1797,10 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Please select at least 2 distinct filings to compare.")
     hit = demo_cache.get("compare", unique_ids, req.question, req.language_code)
     if hit is not None:
-        return refine_compare_payload(ensure_pipeline_trace(hit, "compare", cached=True))
+        refined = refine_compare_payload(ensure_pipeline_trace(hit, "compare", cached=True))
+        # v12.3: never serve Compare answers that failed grounding / unit-scale checks.
+        if (refined.get("grounding") or {}).get("hallucination_free") is not False:
+            return refined
     indices: dict[str, FilingIndex] = {}
     for fid in unique_ids:
         indices[fid] = await _get_index(fid)
@@ -1613,7 +1816,8 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
             indices, unique_ids, req.question, language_code=req.language_code, client=SarvamClient(api_key="")
         )
     payload = refine_compare_payload(ensure_pipeline_trace(asdict(res), "compare", cached=False))
-    if _is_live_response(payload):
+    # is_valid_cacheable_response also rejects hallucination_free=false Compare payloads.
+    if _is_live_response(payload) and (payload.get("grounding") or {}).get("hallucination_free") is not False:
         demo_cache.put("compare", unique_ids, req.question, req.language_code, payload)
     return payload
 

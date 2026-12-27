@@ -17,7 +17,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from backend.rag import has_expected_script, looks_like_raw_json
+from backend.rag import COMPARE_CACHE_SCHEMA_VERSION, has_expected_script, looks_like_raw_json
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SEED_CACHE_PATH = ROOT_DIR / "data" / "demo_cache.json"
@@ -40,7 +40,11 @@ def make_key(endpoint: str, filing_ids: list[str] | str, question: str | None, l
         ids = sorted(set(ids))
     lang = normalize_text(language_code) or "en-in"
     q = "" if endpoint in {"red-flags", "audio-brief"} else normalize_text(question)
-    return "|".join([normalize_text(endpoint), "+".join(ids), q, lang])
+    parts = [normalize_text(endpoint), "+".join(ids), q, lang]
+    # v12.3: version Compare cache keys so stale bad Hindi/Indic answers cannot persist.
+    if normalize_text(endpoint) == "compare":
+        parts.append(normalize_text(COMPARE_CACHE_SCHEMA_VERSION))
+    return "|".join(parts)
 
 
 def is_valid_cacheable_response(
@@ -66,6 +70,11 @@ def is_valid_cacheable_response(
             return False
         if not has_expected_script(answer, lang):
             return False
+        # v12.3 Gap 1: never cache/serve Compare answers with failed grounding.
+        if ep == "compare":
+            grounding = response.get("grounding") if isinstance(response.get("grounding"), dict) else {}
+            if grounding.get("hallucination_free") is False:
+                return False
         return True
 
     if ep == "red flags" or ep == "red-flags":

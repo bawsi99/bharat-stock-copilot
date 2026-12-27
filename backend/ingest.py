@@ -179,22 +179,35 @@ def parse_pdf_local(
     filing_id: str | None = None,
     *,
     extract_tables: bool = True,
+    original_page_numbers: list[int] | None = None,
 ) -> ParsedFiling:
     """Fast deterministic local PDF parser using PyMuPDF (offline/unit-test fallback).
 
     extract_tables=False skips PyMuPDF's per-page table finder, which dominates parse time
     (~0.15-0.5s per page on a laptop, several times slower on a 0.25 vCPU host). Chunk ids
     and page text are identical either way, so tables can be filled in later.
+
+    original_page_numbers: optional 1-indexed original PDF page numbers parallel to the
+    stored document's physical pages (used when a live filing keeps first-N pages plus
+    selected later pages without remapping citations).
     """
     path = Path(pdf_path)
     fid = filing_id or path.stem
     doc = pymupdf.open(path)
     chunks: list[DocumentChunk] = []
+    stored_count = len(doc)
     for i, page in enumerate(doc, start=1):
+        if original_page_numbers and 0 < i <= len(original_page_numbers):
+            page_num = int(original_page_numbers[i - 1])
+        else:
+            page_num = i
         text = page.get_text("text")
         tables_md = _extract_tables_markdown(page) if extract_tables else []
-        chunks.extend(_chunk_page_text(fid, i, text, tables_md, parser="pymupdf"))
-    num_pages = len(doc)
+        chunks.extend(_chunk_page_text(fid, page_num, text, tables_md, parser="pymupdf"))
+    if original_page_numbers:
+        num_pages = max(int(p) for p in original_page_numbers) if original_page_numbers else stored_count
+    else:
+        num_pages = stored_count
     doc.close()
     title = fid.replace("_", " ").title()
     return ParsedFiling(

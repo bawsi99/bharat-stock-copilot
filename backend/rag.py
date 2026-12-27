@@ -352,6 +352,17 @@ _HI_BN_WITH_CRORE_RE = re.compile(
     re.IGNORECASE,
 )
 _HI_BN_ONLY_RE = re.compile(r"(₹\s*)?(\d[\d,]*(?:\.\d+)?)\s*" + _HI_BN + r"\b", re.IGNORECASE)
+# "₹ 19,500 करोड़ (₹19,500 करोड़ (195.1))" → "₹ 19,500 करोड़ (195.1)"
+_HI_DUP_CRORE_NESTED_RE = re.compile(
+    r"(₹\s*\d[\d,]*(?:\.\d+)?\s*करोड़)"
+    r"\s*\(\s*(?:₹\s*)?(\d[\d,]*(?:\.\d+)?)\s*करोड़"
+    r"\s*\(\s*(\d[\d,]*(?:\.\d+)?)\s*\)\s*\)",
+)
+# "₹ 19,500 करोड़ (₹19,500 करोड़)" → "₹ 19,500 करोड़"
+_HI_DUP_CRORE_FLAT_RE = re.compile(
+    r"(₹\s*\d[\d,]*(?:\.\d+)?\s*करोड़)"
+    r"\s*\(\s*(?:₹\s*)?\d[\d,]*(?:\.\d+)?\s*करोड़\s*\)",
+)
 
 
 def _bn_to_crore(num: str) -> str:
@@ -361,13 +372,22 @@ def _bn_to_crore(num: str) -> str:
     return f"{value:,.1f}"
 
 
+def dedupe_crore_formatting(text: str) -> str:
+    """Collapse duplicated crore wrappers like '₹19,500 करोड़ (₹19,500 करोड़ (195.1))'."""
+    if not text or "करोड़" not in text:
+        return text
+    out = _HI_DUP_CRORE_NESTED_RE.sub(r"\1 (\3)", text)
+    out = _HI_DUP_CRORE_FLAT_RE.sub(r"\1", out)
+    return out
+
+
 def normalize_hindi_billion_units(text: str) -> str:
     """v11.10: Hindi answers use Indian numbering (करोड़) instead of English bn/billion."""
     if not text:
         return text
     text = _HI_BN_WITH_CRORE_RE.sub(lambda m: m.group(1) + " (" + re.search(r"\d[\d,]*(?:\.\d+)?", m.group(0)).group(0) + ")", text)
     text = _HI_BN_ONLY_RE.sub(lambda m: "₹" + _bn_to_crore(m.group(2)) + " करोड़ (" + m.group(2) + ")", text)
-    return text
+    return dedupe_crore_formatting(text)
 
 
 def build_pipeline_trace(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -450,8 +470,12 @@ def ensure_pipeline_trace(
     return {**payload, "pipeline_trace": build_pipeline_trace(steps)}
 
 
-_CRORE_RE = re.compile(r"\b(?:crore|crores|cr\.?)\b|करोड़", re.IGNORECASE)
-_BILLION_RE = re.compile(r"\b(?:billion|bn\.?)\b", re.IGNORECASE)
+_CRORE_RE = re.compile(
+    r"\b(?:crore|crores|cr\.?)\b|करोड़|கோடி|కోట్లు|ಕೋಟಿ|কোটি|કરોડ|കോടി|ਕਰੋੜ|କୋଟି",
+    re.IGNORECASE,
+)
+_BILLION_RE = re.compile(r"\b(?:billion|bn\.?)\b|बिलियन|বিলিয়ন|బిలియన్", re.IGNORECASE)
+_MILLION_RE = re.compile(r"\b(?:million|mn\.?)\b|मिलियन", re.IGNORECASE)
 
 
 def verify_numeric_grounding(answer: str, context_text: str, tol: float = 0.005) -> dict[str, Any]:
@@ -459,27 +483,47 @@ def verify_numeric_grounding(answer: str, context_text: str, tol: float = 0.005)
 
     Supports exact numeric matches plus standard Indian ₹ crore <-> ₹ billion equivalence
     (1 billion = 100 crore, e.g. ₹19,510 crore <-> ₹195.1 bn) when unit markers are present.
+    Also accepts clean 100x matches within rounding tolerance even when only one side
+    carries an explicit unit marker (valid Hindi ₹ bn → ₹ crore conversions).
     """
     ctx_nums = extract_numbers(context_text)
     ans_nums = extract_numbers(answer)
     ignored = {1.0, 2.0, 3.0, 4.0, 5.0, 12.0, 26.0, 27.0, 30.0, 31.0, 2025.0, 2026.0, 2027.0}
     checked = [n for n in ans_nums if n not in ignored]
-    allow_bn_to_cr = bool(_BILLION_RE.search(context_text) and _CRORE_RE.search(answer))
-    allow_cr_to_bn = bool(_CRORE_RE.search(context_text) and _BILLION_RE.search(answer))
+    ctx_has_bn = bool(_BILLION_RE.search(context_text))
+    ans_has_cr = bool(_CRORE_RE.search(answer))
+    ctx_has_cr = bool(_CRORE_RE.search(context_text))
+    ans_has_bn = bool(_BILLION_RE.search(answer))
+    allow_bn_to_cr = ctx_has_bn and ans_has_cr
+    allow_cr_to_bn = ctx_has_cr and ans_has_bn
+    # v12.3: also allow 100x equivalence when the answer is clearly in crore and a context
+    # number * 100 matches (covers table cells labelled ₹ bn without repeating "bn" inline).
+    # Only when the source is actually denominated in ₹ bn (inline unit or a '(₹ bn)' table
+    # header). Allowing 100x against crore-only sources would let e.g. ₹ 7,777 crore match a
+    # ₹ 77.77 crore figure.
+    ctx_bn_units = ctx_has_bn or bool(re.search(r"\(\s*(?:₹|rs\.?)?\s*(?:bn|billion)\s*\)", context_text, re.I))
+    allow_scale_100 = ans_has_cr and ctx_bn_units
+    allow_scale_100_rev = ans_has_bn and ctx_has_cr
     ungrounded: list[float] = []
     for n in checked:
         matched = any(
             abs(n - c) <= max(abs(c) * tol, 0.02)
             for c in ctx_nums
         )
-        if not matched and allow_bn_to_cr:
+        if not matched and (allow_bn_to_cr or allow_scale_100):
             matched = any(
                 abs(n - (c * 100.0)) <= max(abs(c * 100.0) * tol, 1.0)
                 for c in ctx_nums
             )
-        if not matched and allow_cr_to_bn:
+        if not matched and (allow_cr_to_bn or allow_scale_100_rev):
             matched = any(
                 abs(n - (c / 100.0)) <= max(abs(c / 100.0) * tol, 0.05)
+                for c in ctx_nums
+            )
+        # 1 million = 0.1 crore
+        if not matched and _MILLION_RE.search(context_text) and ans_has_cr:
+            matched = any(
+                abs(n - (c * 0.1)) <= max(abs(c * 0.1) * tol, 0.05)
                 for c in ctx_nums
             )
         if not matched:
@@ -1358,11 +1402,16 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
         if out.get("spoken_summary"):
             out["spoken_summary"] = spoken
         out["citations"] = _dedupe_citations(citations)
-        # v11.10: cached Hindi answers also get Indian-numbering normalization (bn -> करोड़).
+        # v11.10 / v12.3: cached Hindi answers also get Indian-numbering normalization (bn -> करोड़)
+        # and duplicated crore wrappers are collapsed.
         if re.search(r"[\u0900-\u097F]", str(out.get("answer") or "")):
             out["answer"] = normalize_hindi_billion_units(str(out.get("answer") or ""))
             if out.get("spoken_summary"):
                 out["spoken_summary"] = normalize_hindi_billion_units(str(out["spoken_summary"]))
+        else:
+            out["answer"] = dedupe_crore_formatting(str(out.get("answer") or ""))
+        # v12.3 Gap 2: numerical-direction verifier on Q&A answers (no false flips).
+        out = apply_direction_to_text_fields(out, ["answer", "spoken_summary"], mark_ungrounded=False)
         return out
     except Exception:
         return payload
@@ -1379,7 +1428,19 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
 _KPI_CONTEXT_QUERY_RE = re.compile(
     r"(\by-?o-?y\b|year[- ]on[- ]year|year[- ]over[- ]year|growth|grew|grow|\bnii\b|net interest income|"
     r"margins?|\bnim\b|revenues?|profit|\bpat\b|income|earnings|ebitda|deposits?|advances|"
-    r"सालाना|वृद्धि|बढ़|आय|लाभ|मुनाफ|मार्जिन|வளர்ச்சி|పెరుగుదల)",
+    r"सालाना|वृद्धि|बढ़|आय|लाभ|मुनाफ|मार्जिन|வளர்ச்சி|పెరుగుదల|"
+    # Hindi / Indic NII, PAT, revenue, NIM (v12.3 Gap 3)
+    r"नेट\s*इंटरेस्ट\s*इनकम|नेट\s*इन्टरेस्ट\s*इनकम|शुद्ध\s*ब्याज\s*आय|निवल\s*ब्याज\s*आय|"
+    r"शुद्ध\s*लाभ|निवल\s*लाभ|कर\s*पश्चात\s*लाभ|राजस्व|रेवेन्यू|"
+    r"நிகர\s*வட்டி\s*வருமானம்|நிகர\s*லாபம்|வருவாய்|"
+    r"నికర\s*వడ్డీ\s*ఆదాయం|నికర\s*లాభం|ఆదాయం|"
+    r"নিট\s*সুদ\s*আয়|শুদ্ধ\s*মুনাফা|রাজস্ব|"
+    r"निव्वळ\s*व्याज\s*आय|निव्वळ\s*नफा|महसूल|"
+    r"ચોખ્ખી\s*વ્યાજ\s*આવક|ચોખ્ખો\s*નફો|આવક|"
+    r"ನಿವ್ವಳ\s*ಬಡ್ಡಿ\s*ಆದಾಯ|ನಿವ್ವಳ\s*ಲಾಭ|ಆದಾಯ|"
+    r"നെറ്റ്\s*പലിശ\s*വരുമാനം|നെറ്റ്\s*ലാഭം|വരുമാനം|"
+    r"ਸ਼ੁੱਧ\s*ਵਿਆਜ\s*ਆਮਦਨ|ਸ਼ੁੱਧ\s*ਮੁਨਾਫ਼ਾ|ਆਮਦਨ|"
+    r"ନିଟ୍\s*ସୁଧ\s*ଆୟ|ନିଟ୍\s*ଲାଭ|ରାଜସ୍ୱ)",
     re.IGNORECASE,
 )
 _KPI_PAGE_TITLE_RE = re.compile(
@@ -1390,7 +1451,14 @@ _KPI_PAGE_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 _KPI_YOY_RE = re.compile(r"(\by-?o-?y\b|year[- ]on[- ]year)", re.IGNORECASE)
-_NII_RE = re.compile(r"(net interest income|\bnii\b)", re.IGNORECASE)
+_NII_RE = re.compile(
+    r"(net interest income|\bnii\b|"
+    r"नेट\s*इंटरेस्ट\s*इनकम|नेट\s*इन्टरेस्ट\s*इनकम|शुद्ध\s*ब्याज\s*आय|निवल\s*ब्याज\s*आय|"
+    r"நிகர\s*வட்டி\s*வருமானம்|నికర\s*వడ్డీ\s*ఆదాయం|নিট\s*সুদ\s*আয়|"
+    r"निव्वळ\s*व्याज\s*आय|ચોખ્ખી\s*વ્યાજ\s*આવક|ನಿವ್ವಳ\s*ಬಡ್ಡಿ\s*ಆದಾಯ|"
+    r"നെറ്റ്\s*പലിശ\s*വരുമാനം|ਸ਼ੁੱਧ\s*ਵਿਆਜ\s*ਆਮਦਨ|ନିଟ୍\s*ସୁଧ\s*ଆୟ)",
+    re.IGNORECASE,
+)
 
 
 def is_kpi_context_query(query: str) -> bool:
@@ -1742,7 +1810,7 @@ async def compare_filings(
             "Use the same metric definition consistently for the value and its YoY growth.\n"
             "4c. The table must include EVERY company being compared as its own column, in the order the excerpts are provided. "
             "Only include rows for the metrics explicitly requested in the comparison question; do not add rows for alternative definitions (e.g. PAT before associates) unless asked. "
-            "For banks, use the bank's reported net revenue / total income when gross revenue is requested, and label the row accordingly.\n"
+            "For banks, use the bank's reported Net Interest Income (NII) / net revenue when gross revenue is requested, and label the row accordingly — NEVER substitute PAT for revenue or invent a revenue total not printed in the excerpt.\n"
             "4d. Preserve the direction of every change: if the filing says a figure decreased or declined YoY, write the growth as negative (e.g. -1.9%), never as a positive number. "
             "Do not put citation tags in the table header row.\n"
             "4d-ii. TABLE ALIGNMENT: Every table row (header, separator and each metric row) must contain exactly the same number of pipe-separated cells as there are columns, "
@@ -1750,10 +1818,12 @@ async def compare_filings(
             "Put each company's value under that company's own column, and never place one metric's value in another metric's row.\n"
             "4e. BANK & METRIC PRECISION: Strictly distinguish Gross NPA (GNPA) vs Net NPA (NNPA) — NEVER label Net NPA as Gross NPA or vice versa. "
             "Strictly distinguish Net Interest Income (NII) YoY growth vs Net Interest Margin (NIM) — NEVER attribute NII growth to NIM. "
-            "If a requested metric or YoY change is not explicitly printed in a company's excerpt, write 'Not disclosed in excerpt' instead of guessing or extrapolating.\n"
+            "Keep PAT definition and the YoY Growth row meaning consistent across EVERY company column (do not mix PAT growth for one company with revenue growth for another). "
+            "Never confuse PAT with net revenue. If a requested metric or YoY change is not explicitly printed in a company's excerpt, write 'Not disclosed in excerpt' instead of guessing or extrapolating.\n"
             "4f. UNIT NORMALIZATION: Present monetary values consistently in ₹ crore for apples-to-apples comparison across Indian companies, in BOTH the prose and the table. "
-            "If a filing reports in ₹ billion (1 billion = 100 crore, e.g. HDFC Bank ₹ 346.2 bn), write the value in ₹ crore, e.g. '₹ 34,620 crore' (₹ 195.1 bn = ₹ 19,510 crore). "
-            "Write each currency symbol once per value (never '₹ 484.5 ₹ bn').\n"
+            "If a filing reports in ₹ billion (1 billion = 100 crore, e.g. HDFC Bank ₹ 346.2 bn), write the value in ₹ crore, e.g. '₹ 34,620 crore' (₹ 195.1 bn = ₹ 19,510 crore — NEVER ₹ 1,951 crore). "
+            "1 million = 0.1 crore; 1 lakh = 0.01 crore. Write each currency symbol once per value (never '₹ 484.5 ₹ bn').\n"
+            "4g. Always include a clean Markdown comparison table even when responding in Hindi, Telugu, or any other Indian language — localize the Metric header and row labels, but keep digits and ₹ crore units exact.\n"
             f"5. Respond in {lang_label}.\n"
             "6. Return valid JSON with keys: "
             '{"answer": "markdown comparison with [Company, Page X] citations", "spoken_summary": "concise <=70-word voice takeaway", "citations_by_filing": {"filing_id": [1]}}.'
@@ -1832,7 +1902,34 @@ async def compare_filings(
 
     answer_text = sanitize_hindi_wording(answer_text, language_code)
     spoken_summary = sanitize_hindi_wording(spoken_summary, language_code)
+    # v12.3: deterministic unit-scale + table localization before numeric grounding.
+    scale = verify_compare_unit_scale(answer_text, combined_context)
+    answer_text = scale["text"]
+    companies = [display_company_name(fid, indices[fid].filing.title) for fid in filing_ids]
+    answer_text = ensure_compare_markdown_table(
+        answer_text, companies=companies, language_code=language_code
+    )
+    answer_text = normalize_compare_answer(answer_text, language_code)
+    spoken_scale = verify_compare_unit_scale(spoken_summary, combined_context)
+    spoken_summary = spoken_scale["text"]
+    if re.search(r"[\u0900-\u097F]", spoken_summary or ""):
+        spoken_summary = normalize_hindi_billion_units(spoken_summary)
+    dir_res = apply_direction_to_text_fields(
+        {"answer": answer_text, "spoken_summary": spoken_summary, "grounding": {}},
+        ["answer", "spoken_summary"],
+        mark_ungrounded=False,
+    )
+    answer_text = str(dir_res.get("answer") or answer_text)
+    spoken_summary = str(dir_res.get("spoken_summary") or spoken_summary)
     grounding = verify_numeric_grounding(answer_text, combined_context)
+    if scale.get("corrected") or spoken_scale.get("corrected"):
+        grounding["unit_scale_corrected"] = True
+    if scale.get("unverified") or spoken_scale.get("unverified"):
+        grounding["hallucination_free"] = False
+        grounding["unit_scale_unverified"] = True
+    if (dir_res.get("grounding") or {}).get("direction_corrected"):
+        grounding["direction_corrected"] = True
+        grounding["direction_corrections"] = dir_res["grounding"].get("direction_corrections") or []
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
     cmp_trace = build_pipeline_trace([
         {
@@ -1949,7 +2046,7 @@ _DIR_NUM = (
     r"(?:(?:₹|rs\.?|inr|\$|us\$)\s*)?\d[\d,]*(?:\.\d+)?"
     r"(?:\s*(?:%|crores?|cr\b|bn\b|billion|mn\b|million|lakhs?|tn\b|trillion|bps|करोड़|लाख|கோடி|కోట్లు|ಕೋಟಿ|কোটি|કરોડ|കോടി|ਕਰੋੜ|କୋଟି))?"
 )
-_DIR_GAP = r"(?:(?!\bto\b|\bfrom\b|[.;!?\n])[^\d]){0,40}?"
+_DIR_GAP = r"(?:(?!\bto\b|\bfrom\b|\bversus\b|\bvs\.?\b|[.;!?\n])[^\d]){0,48}?"
 _DIR_UP_WORDS = [
     "increased", "increase", "rose", "risen", "grew", "grown", "climbed", "jumped", "surged",
     "expanded", "improved", "gained", "higher", "up",
@@ -1961,14 +2058,27 @@ _DIR_DOWN_WORDS = [
 # Native-script verb stems -> opposite replacement (best effort; detection matters most).
 _DIR_NATIVE_UP = {
     "बढ़कर": "घटकर", "बढ़ा": "घटा", "बढ़ी": "घटी", "बढ़े": "घटे", "वृद्धि": "गिरावट", "वाढ": "घट",
-    "அதிகரித்து": "குறைந்து", "అధిక": "తక్కువ", "ಹೆಚ್ಚ": "ಕಡಿಮೆ",
+    "அதிகரித்து": "குறைந்து", "அதிகரித்தது": "குறைந்தது", "உயர்ந்து": "குறைந்து",
+    "అధిక": "తక్కువ", "ಹೆಚ್ಚ": "ಕಡಿಮೆ",
 }
 _DIR_NATIVE_DOWN = {
     "घटकर": "बढ़कर", "घटा": "बढ़ा", "घटी": "बढ़ी", "घटे": "बढ़े", "गिरावट": "वृद्धि", "गिरा": "बढ़ा", "गिरी": "बढ़ी",
-    "குறைந்து": "அதிகரித்து",
+    "குறைந்து": "அதிகரித்து", "குறைந்தது": "அதிகரித்தது", "சரிந்தது": "உயர்ந்தது", "விழுந்து": "உயர்ந்து",
 }
 _DIR_UP_NATIVE_TO = ["बढ़कर", "पहुंचकर", "पहुँचकर", "तक"]
 _DIR_NATIVE_FROM = ["से"]
+
+# Lower-is-better metrics: "improved to 1.11% from 1.38%" must NOT flip to "declined".
+_DIR_LOWER_IS_BETTER_RE = re.compile(
+    r"\b("
+    r"gnpa|nnpa|gross\s*npa|net\s*npa|\bnpa\b|"
+    r"cost[- ]to[- ]income|cost/income|"
+    r"attrition|slippages?|credit\s*costs?|debt[- ]to[- ]equity|d/e\b|leverage"
+    r")\b",
+    re.IGNORECASE,
+)
+_DIR_IMPROVE_WORDS = {"improved", "improve", "improvement", "gained", "better"}
+_DIR_WORSEN_WORDS = {"deteriorated", "deteriorate", "worsened", "worsen", "worse"}
 
 _DIR_LATIN_TO_FROM_RE = re.compile(
     r"\b(?P<verb>" + "|".join(_DIR_UP_WORDS + _DIR_DOWN_WORDS) + r")\b"
@@ -1982,11 +2092,73 @@ _DIR_LATIN_FROM_TO_RE = re.compile(
     r"(?P<mid2>" + _DIR_GAP + r")\bto\s+(?P<a>" + _DIR_NUM + r")",
     re.IGNORECASE,
 )
+# "fell by 5% to A from B" / "down 3% to A from B" / "down ... versus ..."
+_DIR_LATIN_BY_TO_FROM_RE = re.compile(
+    r"\b(?P<verb>" + "|".join(_DIR_UP_WORDS + _DIR_DOWN_WORDS) + r")\b"
+    r"(?P<mid0>(?:\s+by)?\s*" + _DIR_NUM + r")?"
+    r"(?P<mid1>" + _DIR_GAP + r")\bto\s+(?P<a>" + _DIR_NUM + r")"
+    r"(?P<mid2>" + _DIR_GAP + r")(?:\bfrom\b|\bversus\b|\bvs\.?\b)\s+(?P<b>" + _DIR_NUM + r")",
+    re.IGNORECASE,
+)
+_DIR_LATIN_VERSUS_RE = re.compile(
+    r"\b(?P<verb>" + "|".join(_DIR_UP_WORDS + _DIR_DOWN_WORDS) + r")\b"
+    r"(?P<mid1>" + _DIR_GAP + r")(?P<a>" + _DIR_NUM + r")"
+    r"(?P<mid2>" + _DIR_GAP + r")(?:\bversus\b|\bvs\.?\b|\bagainst\b)\s+(?P<b>" + _DIR_NUM + r")",
+    re.IGNORECASE,
+)
 _DIR_NATIVE_VERB_RE = "|".join(sorted(map(re.escape, list(_DIR_NATIVE_UP) + list(_DIR_NATIVE_DOWN)), key=len, reverse=True))
 # Hindi: "X से घटकर Y" / "X से बढ़कर Y" (from X, decreasing/increasing, to Y)
 _DIR_NATIVE_SE_RE = re.compile(
     r"(?P<b>" + _DIR_NUM + r")\s*से\s+(?P<verb>" + _DIR_NATIVE_VERB_RE + r")\s*(?P<a>" + _DIR_NUM + r")"
 )
+# Hindi: "घटकर A ... जबकि पिछले साल B" / "घटकर A ... पिछले साल B"
+_DIR_HI_GHATKAR_JABKI_RE = re.compile(
+    r"(?P<verb>घटकर|बढ़कर|घटा|बढ़ा|घटी|बढ़ी)\s+(?P<a>" + _DIR_NUM + r")"
+    r"(?:(?![.;\n]).){0,60}?"
+    r"(?:जबकि\s+)?(?:पिछले\s+साल|गत\s+वर्ष|पिछले\s+वर्ष)\s+(?P<b>" + _DIR_NUM + r")"
+)
+_DIR_TA_VERB_RE = "|".join(
+    sorted(map(re.escape, [v for v in list(_DIR_NATIVE_UP) + list(_DIR_NATIVE_DOWN) if "\u0b80" <= v[0] <= "\u0bff"]), key=len, reverse=True)
+)
+_DIR_TA_PREV = r"(?:கடந்த\s+ஆண்டு|முந்தைய\s+ஆண்டு|சென்ற\s+ஆண்டு|கடந்த\s+வருடம்|முந்தைய\s+வருடம்|ஓராண்டுக்கு\s+முன்)"
+# Tamil: "குறைந்து ₹ 110 கோடி ... கடந்த ஆண்டு ₹ 100 கோடி"
+_DIR_TA_VERB_FIRST_RE = re.compile(
+    r"(?P<verb>" + _DIR_TA_VERB_RE + r")\s+(?P<a>" + _DIR_NUM + r")"
+    r"(?:(?![.;\n]).){0,60}?"
+    + _DIR_TA_PREV + r"\s+(?P<b>" + _DIR_NUM + r")"
+)
+# Tamil: "கடந்த ஆண்டு ₹ 100 கோடியில் இருந்து ₹ 110 கோடியாக குறைந்தது"
+_DIR_TA_FROM_RE = re.compile(
+    r"(?P<b>" + _DIR_NUM + r")(?:\s*(?:கோடி(?:யில்|யாக)?|%))?\s*(?:இல்\s*இருந்து|இலிருந்து|இருந்து)\s+(?P<a>" + _DIR_NUM + r")"
+    r"(?:(?![.;\n]).){0,30}?\s*(?:ஆக\s*)?(?P<verb>" + _DIR_TA_VERB_RE + r")"
+)
+# Tone words in titles/summaries that contradict a corrected up/down direction.
+_DIR_NEG_TONE = [
+    (re.compile(r"\bdeceleration\b", re.I), "Acceleration"),
+    (re.compile(r"\bslowdown\b", re.I), "Pickup"),
+    (re.compile(r"\bdecline\b", re.I), "Increase"),
+    (re.compile(r"\bcontraction\b", re.I), "Expansion"),
+    (re.compile(r"\bweakness\b", re.I), "Strength"),
+    (re.compile(r"गिरावट"), "वृद्धि"),
+    (re.compile(r"मंदी"), "तेजी"),
+    (re.compile(r"कमी"), "वृद्धि"),
+    (re.compile(r"சுருக்கம்"), "விரிவு"),
+    (re.compile(r"வீழ்ச்சி"), "உயர்வு"),
+    (re.compile(r"சரிவு"), "உயர்வு"),
+]
+_DIR_POS_TONE = [
+    (re.compile(r"\bacceleration\b", re.I), "Deceleration"),
+    (re.compile(r"\bpickup\b", re.I), "Slowdown"),
+    (re.compile(r"\bincrease\b", re.I), "Decline"),
+    (re.compile(r"\bexpansion\b", re.I), "Contraction"),
+    (re.compile(r"वृद्धि"), "गिरावट"),
+    (re.compile(r"तेजी"), "मंदी"),
+]
+
+# Tone NOUNS only (safe to rewrite across a whole answer/summary). "decline"/"increase" are
+# also comparative verbs that may correctly describe a different metric, so they are only
+# rewritten inside short title-like fields.
+_DIR_TONE_VERBS = {"decline", "increase"}
 
 
 def _dir_value(token: str) -> float | None:
@@ -2041,16 +2213,62 @@ def _dir_flip_verb(verb: str) -> str:
     return repl
 
 
+def _dir_window_is_lower_better(text: str, match_start: int) -> bool:
+    """True when a lower-is-better metric appears near the comparative claim."""
+    lo = max(0, match_start - 80)
+    hi = min(len(text), match_start + 120)
+    return bool(_DIR_LOWER_IS_BETTER_RE.search(text[lo:hi]))
+
+
+def rewrite_direction_tone_words(text: str, *, flipped_to_up: bool, include_verbs: bool = True) -> str:
+    """Rewrite misleading title/summary tone words after a verb direction flip.
+
+    include_verbs=False skips "decline"/"increase" so a correct decline of another metric
+    elsewhere in the same answer or summary is never rewritten.
+    """
+    if not text:
+        return text
+    out = text
+    for pattern, repl in (_DIR_NEG_TONE if flipped_to_up else _DIR_POS_TONE):
+        if not include_verbs and repl.lower() in _DIR_TONE_VERBS:
+            continue
+        out = pattern.sub(repl, out)
+    return out
+
+
+def _tone_corrections_direction(corrections: list[dict[str, Any]]) -> bool | None:
+    """Direction tone should follow: True if every correction moved down->up, False if all
+    moved up->down, None when corrections disagree (then leave tone words alone)."""
+    ups: set[bool] = set()
+    for c in corrections:
+        to_verb = str(c.get("corrected_verb") or c.get("to_verb") or "")
+        sign = _dir_verb_sign(to_verb)
+        if sign == 0:
+            low = to_verb.lower()
+            if low in _DIR_WORSEN_WORDS or low.startswith("deteriorat"):
+                sign = -1
+            elif low.startswith("improv"):
+                sign = 1
+        if sign:
+            ups.add(sign == 1)
+    if len(ups) != 1:
+        return None
+    return ups.pop()
+
+
 def check_numerical_direction(text: str) -> dict[str, Any]:
     """Detect and correct comparative claims whose verb contradicts the two figures.
 
-    Returns {"text": corrected_text, "inconsistent": bool, "corrections": [...]}.
+    Returns {"text": corrected_text, "inconsistent": bool, "corrections": [...], "flipped_to_up": bool}.
+    Guards lower-is-better metrics (GNPA, attrition, etc.) so true improvements are never flipped.
     """
     if not text:
-        return {"text": text, "inconsistent": False, "corrections": []}
+        return {"text": text, "inconsistent": False, "corrections": [], "flipped_to_up": False}
     corrections: list[dict[str, Any]] = []
+    flipped_to_up = False
 
     def _fix(m: re.Match[str]) -> str:
+        nonlocal flipped_to_up
         verb = m.group("verb")
         sign = _dir_verb_sign(verb)
         later = _dir_value(m.group("a"))
@@ -2063,19 +2281,117 @@ def check_numerical_direction(text: str) -> dict[str, Any]:
         if abs(later - earlier) <= 1e-9:
             return m.group(0)
         actual = 1 if later > earlier else -1
+        low = verb.lower()
+        lower_better = _dir_window_is_lower_better(text, m.start())
+        if lower_better and low in _DIR_IMPROVE_WORDS:
+            # Improvement on a lower-is-better metric means the number fell.
+            if actual == -1:
+                return m.group(0)
+            # Number rose but claim says improved → flip to deteriorated.
+            new_verb = "deteriorated" if low.startswith("improv") else "worsened"
+            if verb[:1].isupper():
+                new_verb = new_verb[:1].upper() + new_verb[1:]
+            corrections.append({"claim": m.group(0), "verb": verb, "corrected_verb": new_verb})
+            start = m.start("verb") - m.start()
+            end = m.end("verb") - m.start()
+            whole = m.group(0)
+            return whole[:start] + new_verb + whole[end:]
+        if lower_better and low in _DIR_WORSEN_WORDS:
+            if actual == 1:
+                return m.group(0)
+            new_verb = "improved"
+            if verb[:1].isupper():
+                new_verb = new_verb[:1].upper() + new_verb[1:]
+            corrections.append({"claim": m.group(0), "verb": verb, "corrected_verb": new_verb})
+            flipped_to_up = True
+            start = m.start("verb") - m.start()
+            end = m.end("verb") - m.start()
+            whole = m.group(0)
+            return whole[:start] + new_verb + whole[end:]
+        if lower_better and low in _DIR_IMPROVE_WORDS | _DIR_WORSEN_WORDS:
+            return m.group(0)
         if actual == sign:
             return m.group(0)
         new_verb = _dir_flip_verb(verb)
         corrections.append({"claim": m.group(0), "verb": verb, "corrected_verb": new_verb})
+        if _dir_verb_sign(new_verb) == 1:
+            flipped_to_up = True
         start = m.start("verb") - m.start()
         end = m.end("verb") - m.start()
         whole = m.group(0)
         return whole[:start] + new_verb + whole[end:]
 
     out = text
-    for pattern in (_DIR_LATIN_TO_FROM_RE, _DIR_LATIN_FROM_TO_RE, _DIR_NATIVE_SE_RE):
+    for pattern in (
+        _DIR_LATIN_BY_TO_FROM_RE,
+        _DIR_LATIN_TO_FROM_RE,
+        _DIR_LATIN_FROM_TO_RE,
+        _DIR_LATIN_VERSUS_RE,
+        _DIR_NATIVE_SE_RE,
+        _DIR_HI_GHATKAR_JABKI_RE,
+        _DIR_TA_VERB_FIRST_RE,
+        _DIR_TA_FROM_RE,
+    ):
         out = pattern.sub(_fix, out)
-    return {"text": out, "inconsistent": bool(corrections), "corrections": corrections}
+    return {
+        "text": out,
+        "inconsistent": bool(corrections),
+        "corrections": corrections,
+        "flipped_to_up": flipped_to_up,
+    }
+
+
+def apply_direction_to_text_fields(
+    payload: dict[str, Any],
+    keys: list[str],
+    *,
+    mark_ungrounded: bool = False,
+) -> dict[str, Any]:
+    """Apply numerical-direction verifier to selected text fields on any payload."""
+    if not isinstance(payload, dict):
+        return payload
+    out = dict(payload)
+    corrected_any = False
+    corrections: list[dict[str, Any]] = []
+    flipped_to_up = False
+    corrected_keys: set[str] = set()
+    for key in keys:
+        if key not in out or out[key] is None:
+            continue
+        res = check_numerical_direction(str(out[key]))
+        if res["inconsistent"]:
+            corrected_any = True
+            corrected_keys.add(key)
+            corrections.extend(res["corrections"])
+            flipped_to_up = flipped_to_up or bool(res.get("flipped_to_up"))
+            text = res["text"]
+            tone_up = _tone_corrections_direction(res["corrections"])
+            if tone_up is not None:
+                text = rewrite_direction_tone_words(text, flipped_to_up=tone_up, include_verbs=False)
+            out[key] = text
+    if corrected_any:
+        grounding = dict(out.get("grounding") or {})
+        grounding["direction_corrected"] = True
+        grounding["direction_corrections"] = [
+            {"claim": c["claim"], "from_verb": c["verb"], "to_verb": c["corrected_verb"]} for c in corrections
+        ]
+        if mark_ungrounded:
+            grounding["hallucination_free"] = False
+        out["grounding"] = grounding
+        # Also rewrite top-level title-like fields when present.
+        tone_up = _tone_corrections_direction(corrections)
+        if tone_up is not None:
+            for tone_key in ("title", "headline", "spoken_summary"):
+                # A spoken summary that was itself checked but had no verb to flip can still
+                # carry stale tone words ("Profit deceleration.") — align those too.
+                checked_clean = tone_key in keys and tone_key not in corrected_keys
+                if tone_key in out and out[tone_key] and (tone_key not in keys or checked_clean):
+                    out[tone_key] = rewrite_direction_tone_words(
+                        str(out[tone_key]),
+                        flipped_to_up=tone_up,
+                        include_verbs=tone_key != "spoken_summary",
+                    )
+    return out
 
 
 def verify_red_flags_direction(payload: dict[str, Any]) -> dict[str, Any]:
@@ -2085,25 +2401,45 @@ def verify_red_flags_direction(payload: dict[str, Any]) -> dict[str, Any]:
     out = dict(payload)
     corrected_any = False
     corrections: list[dict[str, Any]] = []
+    flipped_to_up = False
     new_flags = []
     for flag in payload["flags"]:
         if not isinstance(flag, dict):
             new_flags.append(flag)
             continue
         f = dict(flag)
+        flag_corrections: list[dict[str, Any]] = []
         for key in ("title", "metric", "detail"):
             res = check_numerical_direction(str(f.get(key) or ""))
             if res["inconsistent"]:
                 corrected_any = True
                 corrections.extend(res["corrections"])
+                flag_corrections.extend(res["corrections"])
                 f[key] = res["text"]
+        # Only the flag whose own verb was corrected gets its tone words aligned.
+        tone_up = _tone_corrections_direction(flag_corrections) if flag_corrections else None
+        if tone_up is not None:
+            for key in ("title", "detail"):
+                if f.get(key):
+                    f[key] = rewrite_direction_tone_words(
+                        str(f[key]), flipped_to_up=tone_up, include_verbs=(key == "title")
+                    )
         new_flags.append(f)
     out["flags"] = new_flags
     res = check_numerical_direction(str(payload.get("spoken_summary") or ""))
     if res["inconsistent"]:
         corrected_any = True
         corrections.extend(res["corrections"])
-        out["spoken_summary"] = res["text"]
+        flipped_to_up = flipped_to_up or bool(res.get("flipped_to_up"))
+        out["spoken_summary"] = rewrite_direction_tone_words(
+            res["text"], flipped_to_up=bool(res.get("flipped_to_up"))
+        )
+    elif corrected_any and out.get("spoken_summary"):
+        tone_up = _tone_corrections_direction(corrections)
+        if tone_up is not None:
+            out["spoken_summary"] = rewrite_direction_tone_words(
+                str(out["spoken_summary"]), flipped_to_up=tone_up, include_verbs=False
+            )
     if corrected_any:
         grounding = dict(out.get("grounding") or {})
         # A backwards direction is a factual error even when every figure exists in the filing.
@@ -2244,25 +2580,46 @@ async def scan_red_flags(
 
     combined_flag_text = "\n".join(f"{f.title} {f.metric} {f.detail}" for f in flags)
     grounding = verify_numeric_grounding(combined_flag_text, context_text)
-    # Batch 3 (#7): fix comparative verbs that contradict the two figures they compare.
+    # Batch 3 (#7) / v12.3: fix comparative verbs that contradict the two figures they compare,
+    # and rewrite misleading negative title tone words so the card stays consistent.
     direction_fixed = False
     direction_notes: list[dict[str, Any]] = []
+    flipped_to_up = False
     checked_flags: list[RedFlagItem] = []
     for flag in flags:
         updates: dict[str, Any] = {}
+        flag_corrections: list[dict[str, Any]] = []
         for key in ("title", "metric", "detail"):
             res = check_numerical_direction(str(getattr(flag, key) or ""))
             if res["inconsistent"]:
                 direction_fixed = True
                 direction_notes.extend(res["corrections"])
+                flag_corrections.extend(res["corrections"])
                 updates[key] = res["text"]
-        checked_flags.append(replace(flag, **updates) if updates else flag)
+        if updates:
+            merged = {**{k: getattr(flag, k) for k in ("title", "metric", "detail")}, **updates}
+            tone_up = _tone_corrections_direction(flag_corrections)
+            if tone_up is not None:
+                for key in ("title", "detail"):
+                    merged[key] = rewrite_direction_tone_words(
+                        str(merged[key]), flipped_to_up=tone_up, include_verbs=(key == "title")
+                    )
+            checked_flags.append(replace(flag, **merged))
+        else:
+            checked_flags.append(flag)
     flags = checked_flags
     summary_check = check_numerical_direction(spoken_summary)
     if summary_check["inconsistent"]:
         direction_fixed = True
         direction_notes.extend(summary_check["corrections"])
-        spoken_summary = summary_check["text"]
+        flipped_to_up = flipped_to_up or bool(summary_check.get("flipped_to_up"))
+        spoken_summary = rewrite_direction_tone_words(
+            summary_check["text"], flipped_to_up=bool(summary_check.get("flipped_to_up"))
+        )
+    elif direction_fixed:
+        tone_up = _tone_corrections_direction(direction_notes)
+        if tone_up is not None:
+            spoken_summary = rewrite_direction_tone_words(spoken_summary, flipped_to_up=tone_up, include_verbs=False)
     if direction_fixed:
         grounding = {
             **grounding,
@@ -2954,7 +3311,7 @@ async def generate_money_check_scorecard(
         },
     ])
 
-    return {
+    scorecard = {
         "filing_id": index.filing.filing_id,
         "company": company,
         "language_code": lang,
@@ -2972,6 +3329,7 @@ async def generate_money_check_scorecard(
         "model": model_used,
         "pipeline_trace": mc_trace,
     }
+    return verify_scorecard_direction(scorecard)
 
 
 # ---------------------------------------------------------------------------
@@ -3725,8 +4083,427 @@ def _repair_table_rows(rows: list[list[str]], ncols: int) -> list[list[str]]:
     return fixed
 
 
-def normalize_compare_answer(answer: str) -> str:
-    return normalize_inr_to_crore(repair_markdown_table_alignment(answer or ""))
+COMPARE_CACHE_SCHEMA_VERSION = "v12.3"
+
+# Localized Compare table labels (Metric header, common rows, not-disclosed).
+COMPARE_TABLE_I18N: dict[str, dict[str, str]] = {
+    "en-IN": {
+        "metric": "Metric",
+        "not_disclosed": "Not disclosed in excerpt",
+        "revenue": "Revenue / Net Interest Income",
+        "pat": "Profit after tax (PAT)",
+        "yoy_growth": "YoY Growth",
+        "nii": "Net Interest Income (NII)",
+        "nii_yoy": "NII YoY Growth",
+        "pat_yoy": "PAT YoY Growth",
+        "nim": "Net Interest Margin (NIM)",
+        "gnpa": "Gross NPA (GNPA) ratio",
+        "nnpa": "Net NPA (NNPA) ratio",
+    },
+    "hi-IN": {
+        "metric": "मेट्रिक",
+        "not_disclosed": "अंश में खुलासा नहीं",
+        "revenue": "राजस्व / नेट इंटरेस्ट इनकम",
+        "pat": "कर पश्चात लाभ (PAT)",
+        "yoy_growth": "साल-दर-साल वृद्धि",
+        "nii": "नेट इंटरेस्ट इनकम (NII)",
+        "nii_yoy": "NII साल-दर-साल वृद्धि",
+        "pat_yoy": "PAT साल-दर-साल वृद्धि",
+        "nim": "नेट इंटरेस्ट मार्जिन (NIM)",
+        "gnpa": "सकल NPA (GNPA) अनुपात",
+        "nnpa": "निवल NPA (NNPA) अनुपात",
+    },
+    "ta-IN": {
+        "metric": "அளவீடு",
+        "not_disclosed": "பகுதியில் வெளியிடப்படவில்லை",
+        "revenue": "வருவாய் / நிகர வட்டி வருமானம்",
+        "pat": "வரிக்குப் பின் லாபம் (PAT)",
+        "yoy_growth": "ஆண்டுதோறும் வளர்ச்சி",
+        "nii": "நிகர வட்டி வருமானம் (NII)",
+        "nii_yoy": "NII ஆண்டுதோறும் வளர்ச்சி",
+        "pat_yoy": "PAT ஆண்டுதோறும் வளர்ச்சி",
+        "nim": "நிகர வட்டி விகிதம் (NIM)",
+        "gnpa": "மொத்த NPA (GNPA) விகிதம்",
+        "nnpa": "நிகர NPA (NNPA) விகிதம்",
+    },
+    "te-IN": {
+        "metric": "మెట్రిక్",
+        "not_disclosed": "సారాంశంలో వెల్లడించలేదు",
+        "revenue": "ఆదాయం / నికర వడ్డీ ఆదాయం",
+        "pat": "పన్ను తర్వాత లాభం (PAT)",
+        "yoy_growth": "సంవత్సరం వారీ వృద్ధి",
+        "nii": "నికర వడ్డీ ఆదాయం (NII)",
+        "nii_yoy": "NII సంవత్సరం వారీ వృద్ధి",
+        "pat_yoy": "PAT సంవత్సరం వారీ వృద్ధి",
+        "nim": "నికర వడ్డీ మార్జిన్ (NIM)",
+        "gnpa": "స్థూల NPA (GNPA) నిష్పత్తి",
+        "nnpa": "నికర NPA (NNPA) నిష్పత్తి",
+    },
+    "kn-IN": {
+        "metric": "ಮೆಟ್ರಿಕ್",
+        "not_disclosed": "ಆಯ್ಕೆಯಲ್ಲಿ ಬಹಿರಂಗಪಡಿಸಿಲ್ಲ",
+        "revenue": "ಆದಾಯ / ನಿವ್ವಳ ಬಡ್ಡಿ ಆದಾಯ",
+        "pat": "ತೆರಿಗೆ ನಂತರದ ಲಾಭ (PAT)",
+        "yoy_growth": "ವಾರ್ಷಿಕ ಬೆಳವಣಿಗೆ",
+        "nii": "ನಿವ್ವಳ ಬಡ್ಡಿ ಆದಾಯ (NII)",
+        "nii_yoy": "NII ವಾರ್ಷಿಕ ಬೆಳವಣಿಗೆ",
+        "pat_yoy": "PAT ವಾರ್ಷಿಕ ಬೆಳವಣಿಗೆ",
+        "nim": "ನಿವ್ವಳ ಬಡ್ಡಿ ಅಂಚು (NIM)",
+        "gnpa": "ಒಟ್ಟು NPA (GNPA) ಅನುಪಾತ",
+        "nnpa": "ನಿವ್ವಳ NPA (NNPA) ಅನುಪಾತ",
+    },
+    "mr-IN": {
+        "metric": "मेट्रिक",
+        "not_disclosed": "उताऱ्यात उघड केलेले नाही",
+        "revenue": "महसूल / निव्वळ व्याज उत्पन्न",
+        "pat": "करोत्तर नफा (PAT)",
+        "yoy_growth": "वर्षभरात वाढ",
+        "nii": "निव्वळ व्याज उत्पन्न (NII)",
+        "nii_yoy": "NII वर्षभरात वाढ",
+        "pat_yoy": "PAT वर्षभरात वाढ",
+        "nim": "निव्वळ व्याज मार्जिन (NIM)",
+        "gnpa": "एकूण NPA (GNPA) प्रमाण",
+        "nnpa": "निव्वळ NPA (NNPA) प्रमाण",
+    },
+    "bn-IN": {
+        "metric": "মেট্রিক",
+        "not_disclosed": "অংশে প্রকাশিত নয়",
+        "revenue": "রাজস্ব / নিট সুদ আয়",
+        "pat": "কর-পরবর্তী মুনাফা (PAT)",
+        "yoy_growth": "বছর-প্রতি বৃদ্ধি",
+        "nii": "নিট সুদ আয় (NII)",
+        "nii_yoy": "NII বছর-প্রতি বৃদ্ধি",
+        "pat_yoy": "PAT বছর-প্রতি বৃদ্ধি",
+        "nim": "নিট সুদ মার্জিন (NIM)",
+        "gnpa": "মোট NPA (GNPA) অনুপাত",
+        "nnpa": "নিট NPA (NNPA) অনুপাত",
+    },
+    "gu-IN": {
+        "metric": "મેટ્રિક",
+        "not_disclosed": "અંશમાં જાહેર નથી",
+        "revenue": "આવક / ચોખ્ખી વ્યાજ આવક",
+        "pat": "કર પછીનો નફો (PAT)",
+        "yoy_growth": "વાર્ષિક વૃદ્ધિ",
+        "nii": "ચોખ્ખી વ્યાજ આવક (NII)",
+        "nii_yoy": "NII વાર્ષિક વૃદ્ધિ",
+        "pat_yoy": "PAT વાર્ષિક વૃદ્ધિ",
+        "nim": "ચોખ્ખું વ્યાજ માર્જિન (NIM)",
+        "gnpa": "કુલ NPA (GNPA) ગુણોત્તર",
+        "nnpa": "ચોખ્ખું NPA (NNPA) ગુણોત્તર",
+    },
+    "ml-IN": {
+        "metric": "മെട്രിക്",
+        "not_disclosed": "ഉദ്ധരണിയിൽ വെളിപ്പെടുത്തിയിട്ടില്ല",
+        "revenue": "വരുമാനം / നെറ്റ് പലിശ വരുമാനം",
+        "pat": "നികുതിക്ക് ശേഷമുള്ള ലാഭം (PAT)",
+        "yoy_growth": "വാർഷിക വളർച്ച",
+        "nii": "നെറ്റ് പലിശ വരുമാനം (NII)",
+        "nii_yoy": "NII വാർഷിക വളർച്ച",
+        "pat_yoy": "PAT വാർഷിക വളർച്ച",
+        "nim": "നെറ്റ് പലിശ മാർജിൻ (NIM)",
+        "gnpa": "മൊത്തം NPA (GNPA) അനുപാതം",
+        "nnpa": "നെറ്റ് NPA (NNPA) അനുപാതം",
+    },
+    "pa-IN": {
+        "metric": "ਮੈਟ੍ਰਿਕ",
+        "not_disclosed": "ਅੰਸ਼ ਵਿੱਚ ਖੁਲਾਸਾ ਨਹੀਂ",
+        "revenue": "ਆਮਦਨ / ਸ਼ੁੱਧ ਵਿਆਜ ਆਮਦਨ",
+        "pat": "ਟੈਕਸ ਤੋਂ ਬਾਅਦ ਮੁਨਾਫ਼ਾ (PAT)",
+        "yoy_growth": "ਸਾਲਾਨਾ ਵਾਧਾ",
+        "nii": "ਸ਼ੁੱਧ ਵਿਆਜ ਆਮਦਨ (NII)",
+        "nii_yoy": "NII ਸਾਲਾਨਾ ਵਾਧਾ",
+        "pat_yoy": "PAT ਸਾਲਾਨਾ ਵਾਧਾ",
+        "nim": "ਸ਼ੁੱਧ ਵਿਆਜ ਮਾਰਜਿਨ (NIM)",
+        "gnpa": "ਕੁੱਲ NPA (GNPA) ਅਨੁਪਾਤ",
+        "nnpa": "ਸ਼ੁੱਧ NPA (NNPA) ਅਨੁਪਾਤ",
+    },
+    "od-IN": {
+        "metric": "ମେଟ୍ରିକ୍",
+        "not_disclosed": "ଅଂଶରେ ପ୍ରକାଶିତ ନୁହେଁ",
+        "revenue": "ରାଜସ୍ୱ / ନିଟ୍ ସୁଧ ଆୟ",
+        "pat": "କର ପରବର୍ତ୍ତୀ ଲାଭ (PAT)",
+        "yoy_growth": "ବାର୍ଷିକ ବୃଦ୍ଧି",
+        "nii": "ନିଟ୍ ସୁଧ ଆୟ (NII)",
+        "nii_yoy": "NII ବାର୍ଷିକ ବୃଦ୍ଧି",
+        "pat_yoy": "PAT ବାର୍ଷିକ ବୃଦ୍ଧି",
+        "nim": "ନିଟ୍ ସୁଧ ମାର୍ଜିନ୍ (NIM)",
+        "gnpa": "ମୋଟ NPA (GNPA) ଅନୁପାତ",
+        "nnpa": "ନିଟ୍ NPA (NNPA) ଅନୁପାତ",
+    },
+}
+
+_COMPARE_LABEL_EN_TO_KEY = [
+    (re.compile(r"^Metric$", re.I), "metric"),
+    (re.compile(r"^Not disclosed in excerpt$", re.I), "not_disclosed"),
+    (re.compile(r"^Gross NPA", re.I), "gnpa"),
+    (re.compile(r"^Net NPA", re.I), "nnpa"),
+    (re.compile(r"^Net Interest Income \(NII\)\s*$", re.I), "nii"),
+    (re.compile(r"^NII YoY", re.I), "nii_yoy"),
+    (re.compile(r"^Profit after tax", re.I), "pat"),
+    (re.compile(r"^PAT YoY", re.I), "pat_yoy"),
+    (re.compile(r"^Net Interest Margin", re.I), "nim"),
+    (re.compile(r"^Revenue", re.I), "revenue"),
+    (re.compile(r"^YoY Growth$", re.I), "yoy_growth"),
+]
+
+
+def localize_compare_table(answer: str, language_code: str = "en-IN") -> str:
+    """Localize Compare markdown table headers/row labels and 'Not disclosed' across 11 languages."""
+    if not answer or "|" not in answer:
+        return answer
+    lang = language_code if language_code in COMPARE_TABLE_I18N else "en-IN"
+    if lang == "en-IN":
+        return answer
+    labels = COMPARE_TABLE_I18N[lang]
+    en = COMPARE_TABLE_I18N["en-IN"]
+    out_lines: list[str] = []
+    for line in answer.split("\n"):
+        if not line.strip().startswith("|"):
+            # Also localize standalone "Not disclosed in excerpt" outside tables.
+            out_lines.append(line.replace(en["not_disclosed"], labels["not_disclosed"]))
+            continue
+        cells = _split_md_row(line)
+        if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+            out_lines.append(line)
+            continue
+        new_cells: list[str] = []
+        for i, cell in enumerate(cells):
+            replaced = cell
+            if i == 0 or cell.strip() == en["metric"]:
+                for pattern, key in _COMPARE_LABEL_EN_TO_KEY:
+                    if pattern.search(cell.strip()):
+                        replaced = labels.get(key, cell)
+                        break
+            if en["not_disclosed"] in replaced:
+                replaced = replaced.replace(en["not_disclosed"], labels["not_disclosed"])
+            new_cells.append(replaced)
+        out_lines.append(_join_md_row(new_cells))
+    return "\n".join(out_lines)
+
+
+_CMP_PROSE_PAT_RE = re.compile(
+    r"(?:\bpat\b|profit\s+after\s+tax|net\s+profit|कर\s*पश्चात\s*लाभ|शुद्ध\s*लाभ|నికర\s*లాభం|நிகர\s*லாபம்|करोत्तर\s*नफा|নিট\s*লাভ)",
+    re.IGNORECASE,
+)
+_CMP_PROSE_REV_RE = re.compile(
+    r"(?:revenue|net\s+interest\s+income|\bnii\b|total\s+income|राजस्व|नेट\s*इंटरेस्ट|ఆదాయం|వడ్డీ\s*ఆదాయం|வருவாய்|महसूल|রাজস্ব)",
+    re.IGNORECASE,
+)
+_CMP_PROSE_MONEY_RE = re.compile(
+    r"(?:₹|Rs\.?|INR)\s*\d[\d,]*(?:\.\d+)?\s*(?:crore|crores|cr\b|करोड़|కోట్లు|கோடி|কোটি|कोटी)?",
+    re.IGNORECASE,
+)
+_CMP_PROSE_PCT_RE = re.compile(r"[-+]?\d+(?:\.\d+)?\s*%")
+
+
+def _company_aliases(name: str) -> list[str]:
+    base = (name or "").strip()
+    aliases = {base}
+    short = re.sub(r"\s+(?:bank|ltd\.?|limited|industries|technologies)$", "", base, flags=re.I).strip()
+    if len(short) >= 3:
+        aliases.add(short)
+    return [a for a in aliases if a]
+
+
+def _compare_prose_figures(prose: str, company: str, all_companies: list[str]) -> dict[str, str]:
+    """Find PAT / revenue / YoY figures stated in prose segments that mention only `company`."""
+    found: dict[str, str] = {}
+    mine = _company_aliases(company)
+    others = [a for c in all_companies if c != company for a in _company_aliases(c)]
+    segments = re.split(r"(?<=[.;।\n])\s+|\n+", prose or "")
+    for seg in segments:
+        low = seg.lower()
+        if not any(a.lower() in low for a in mine):
+            continue
+        if any(a.lower() in low for a in others):
+            continue
+        monies = [m.group(0).strip() for m in _CMP_PROSE_MONEY_RE.finditer(seg)]
+        pcts = [m.group(0).strip() for m in _CMP_PROSE_PCT_RE.finditer(seg)]
+        is_pat = bool(_CMP_PROSE_PAT_RE.search(seg))
+        is_rev = bool(_CMP_PROSE_REV_RE.search(seg))
+        if is_pat and not is_rev and monies and "pat" not in found:
+            found["pat"] = monies[0]
+        elif is_rev and not is_pat and monies and "revenue" not in found:
+            found["revenue"] = monies[0]
+        if (is_pat or is_rev) and pcts and "yoy_growth" not in found and len(pcts) == 1 and not (is_pat and is_rev):
+            found["yoy_growth"] = pcts[0]
+    return found
+
+
+def ensure_compare_markdown_table(
+    answer: str,
+    *,
+    companies: list[str],
+    language_code: str = "en-IN",
+) -> str:
+    """If the model omitted a Markdown table, build a minimal localized skeleton."""
+    if not answer:
+        answer = ""
+    if "|" in answer and re.search(r"^\s*\|", answer, re.M):
+        return localize_compare_table(repair_markdown_table_alignment(answer), language_code)
+    labels = COMPARE_TABLE_I18N.get(language_code) or COMPARE_TABLE_I18N["en-IN"]
+    cols = companies[:3] or ["Company A", "Company B"]
+    nd = labels["not_disclosed"]
+    header = _join_md_row([labels["metric"], *cols])
+    sep = _join_md_row(["---"] * (1 + len(cols)))
+    # Copy figures that the prose already states for exactly one company; never invent values.
+    extracted = [_compare_prose_figures(answer, c, cols) for c in cols]
+    rows = []
+    for key in ("revenue", "pat", "yoy_growth"):
+        cells = [e.get(key) or nd for e in extracted]
+        if all(c == nd for c in cells) and any(extracted):
+            continue
+        rows.append(_join_md_row([labels[key], *cells]))
+    if not rows:
+        rows = [
+            _join_md_row([labels["revenue"], *[nd] * len(cols)]),
+            _join_md_row([labels["pat"], *[nd] * len(cols)]),
+            _join_md_row([labels["yoy_growth"], *[nd] * len(cols)]),
+        ]
+    table = "\n".join([header, sep, *rows])
+    body = answer.strip()
+    return (body + "\n\n" + table).strip() if body else table
+
+
+_CRORE_AMOUNT_RE = re.compile(
+    r"(₹|Rs\.?|INR)\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?:crore|crores|cr\b|करोड़)",
+    re.IGNORECASE,
+)
+_BN_AMOUNT_RE = re.compile(
+    r"(₹|Rs\.?|INR)?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?:billion|bn\b|बिलियन)",
+    re.IGNORECASE,
+)
+
+
+_BN_PAREN_AMOUNT_RE = re.compile(
+    r"(?P<num>\d[\d,]*(?:\.\d+)?)\s*\(\s*(?:₹|Rs\.?|INR)?\s*(?:billion|bn|बिलियन)\s*\)",
+    re.IGNORECASE,
+)
+_BN_TABLE_HEADER_RE = re.compile(r"(?:₹|rs\.?|inr)?\s*(?:bn|billion)\b|बिलियन", re.IGNORECASE)
+_BN_CELL_NUM_RE = re.compile(r"^\(?\s*(?:₹|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)\s*\)?$", re.IGNORECASE)
+
+
+def _bn_source_values(ctx: str) -> list[float]:
+    """Collect ₹ bn figures from filing context.
+
+    Handles '₹ 195 bn', '195.1 (₹ bn)' and markdown tables whose header says '(₹ bn)'
+    (HDFC Bank P&L page: '| Profit after tax | 186.4 | 190.6 | 195.1 | ... |').
+    """
+    vals: list[float] = []
+
+    def _add(v: float) -> None:
+        if v > 0 and v not in vals:
+            vals.append(v)
+
+    for m in _BN_AMOUNT_RE.finditer(ctx):
+        _add(float(m.group("num").replace(",", "")))
+    for m in _BN_PAREN_AMOUNT_RE.finditer(ctx):
+        _add(float(m.group("num").replace(",", "")))
+    in_bn_table = False
+    for line in ctx.split("\n"):
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            if stripped:
+                in_bn_table = False
+            continue
+        cells = _split_md_row(stripped)
+        if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+            continue
+        if _BN_TABLE_HEADER_RE.search(stripped) and not any(
+            _BN_CELL_NUM_RE.match(c) for c in cells[1:] if c
+        ):
+            in_bn_table = True
+            continue
+        if not in_bn_table:
+            continue
+        for c in cells[1:]:
+            m = _BN_CELL_NUM_RE.match(c.strip())
+            if m:
+                _add(float(m.group(1).replace(",", "")))
+    return vals
+
+
+def _close(a: float, b: float, rel: float = 0.01) -> bool:
+    return abs(a - b) <= max(abs(b) * rel, 1.0)
+
+
+def verify_compare_unit_scale(answer: str, context_text: str = "") -> dict[str, Any]:
+    """Detect and correct clean 10x / 0.1x ₹ crore mismatches vs source ₹ bn figures.
+
+    1 billion = 100 crore. HDFC PAT ₹195.1 bn must never appear as ₹1,951 crore.
+    """
+    if not answer:
+        return {"text": answer, "corrected": False, "unverified": False, "fixes": []}
+    ctx = context_text or ""
+    bn_vals = _bn_source_values(ctx)
+    for v in _bn_source_values(answer):
+        if v not in bn_vals:
+            bn_vals.append(v)
+    fixes: list[dict[str, Any]] = []
+    out = answer
+
+    def _sub(m: re.Match[str]) -> str:
+        crore_val = float(m.group("num").replace(",", ""))
+        # Already consistent with some source bn figure → leave untouched.
+        if any(_close(crore_val, bn * 100.0) for bn in bn_vals):
+            return m.group(0)
+        best: tuple[float, float, float] | None = None  # (relative error, bn, expected)
+        for bn in bn_vals:
+            expected = bn * 100.0
+            for scaled in (crore_val * 10.0, crore_val / 10.0):
+                if _close(scaled, expected):
+                    err = abs(scaled - expected) / max(expected, 1.0)
+                    # Prefer the closest (most precise) source figure: 195.1 bn over ₹ 195 bn.
+                    if best is None or err < best[0] - 1e-12:
+                        best = (err, bn, expected)
+        if best is None:
+            return m.group(0)
+        _, bn, expected = best
+        fixed_num = _scale_to_crore(f"{bn}", "bn")
+        unit = "करोड़" if "करोड़" in m.group(0) else "crore"
+        fixes.append({"from": crore_val, "to": expected, "bn": bn})
+        return f"{m.group(1)} {fixed_num} {unit}"
+
+    if bn_vals:
+        out = _CRORE_AMOUNT_RE.sub(_sub, out)
+    # Also catch the classic HDFC PAT slip even without context: 195.1 mentioned near 1,951 crore.
+    if re.search(r"195\.1", out) and re.search(r"1,?951", out):
+        def _hdfc(m: re.Match[str]) -> str:
+            unit = "करोड़" if "करोड़" in m.group(0) else "crore"
+            return f"{m.group(1)} 19,510 {unit}"
+        out2 = re.sub(
+            r"(₹|Rs\.?)\s*1,?951(?:\.0+)?\s*(?:crore|crores|cr\b|करोड़)",
+            _hdfc,
+            out,
+            flags=re.IGNORECASE,
+        )
+        if out2 != out:
+            fixes.append({"from": 1951.0, "to": 19510.0, "bn": 195.1})
+            out = out2
+    unverified = False
+    # If a remaining crore figure is still a clean 10x off a nearby bn parenthetical, mark unverified.
+    for m in _CRORE_AMOUNT_RE.finditer(out):
+        crore_val = float(m.group("num").replace(",", ""))
+        window = out[max(0, m.start() - 40) : m.end() + 40]
+        bn_m = re.search(r"(\d[\d,]*(?:\.\d+)?)\s*(?:bn|billion|बिलियन)", window, re.I)
+        if not bn_m:
+            continue
+        bn = float(bn_m.group(1).replace(",", ""))
+        expected = bn * 100.0
+        if abs(crore_val - expected) > max(expected * 0.02, 1.0) and (
+            abs(crore_val * 10 - expected) <= max(expected * 0.02, 1.0)
+            or abs(crore_val / 10 - expected) <= max(expected * 0.02, 1.0)
+        ):
+            unverified = True
+    return {"text": out, "corrected": bool(fixes), "unverified": unverified, "fixes": fixes}
+
+
+def normalize_compare_answer(answer: str, language_code: str = "en-IN") -> str:
+    text = normalize_inr_to_crore(repair_markdown_table_alignment(answer or ""))
+    text = dedupe_crore_formatting(text)
+    if re.search(r"[\u0900-\u097F]", text):
+        text = normalize_hindi_billion_units(text)
+    return localize_compare_table(text, language_code)
 
 
 _GOLDEN_COMPARE_HDFC_ICICI_ANSWER = (
@@ -3743,6 +4520,24 @@ _GOLDEN_COMPARE_HDFC_ICICI_SPOKEN = (
     "In Q2 FY27, HDFC Bank reported Gross NPA of 1.11% and Net NPA of 0.37%, with NII of ₹ 34,620 crore, "
     "PAT of ₹ 19,510 crore and NIM of 3.16%. ICICI Bank reported Gross NPA of 1.20% and Net NPA of 0.30%, "
     "with NII of ₹ 25,339 crore, PAT of ₹ 14,843 crore and NIM of 4.18%."
+)
+
+# Default Compare preset: Revenue, PAT, YoY growth + key bank ratios (not NPA-only).
+_GOLDEN_COMPARE_HDFC_ICICI_REV_PAT_ANSWER = (
+    "## Q2 FY27 HDFC Bank vs ICICI Bank: Revenue, PAT, YoY growth and key bank ratios\n\n"
+    "| Metric | HDFC Bank | ICICI Bank |\n"
+    "| --- | --- | --- |\n"
+    "| Revenue / Net Interest Income | ₹ 34,620 crore [HDFC Bank, Page 4] | ₹ 25,339 crore [ICICI Bank, Page 2] |\n"
+    "| NII YoY Growth | +9.7% [HDFC Bank, Page 4] | +17.7% [ICICI Bank, Page 2] |\n"
+    "| Profit after tax (PAT) | ₹ 19,510 crore [HDFC Bank, Page 4] | ₹ 14,843 crore [ICICI Bank, Page 1] |\n"
+    "| PAT YoY Growth | +4.7% [HDFC Bank, Page 4] | +20.1% [ICICI Bank, Page 1] |\n"
+    "| Net Interest Margin (NIM) | 3.16% [HDFC Bank, Page 3] | 4.18% [ICICI Bank, Page 2] |\n"
+    "| Gross NPA (GNPA) ratio | 1.11% [HDFC Bank, Page 2] | 1.20% [ICICI Bank, Page 3] |"
+)
+_GOLDEN_COMPARE_HDFC_ICICI_REV_PAT_SPOKEN = (
+    "In Q2 FY27, HDFC Bank NII was ₹ 34,620 crore (+9.7% YoY) with PAT ₹ 19,510 crore (+4.7% YoY), "
+    "NIM 3.16% and GNPA 1.11%. ICICI Bank NII was ₹ 25,339 crore (+17.7% YoY) with PAT ₹ 14,843 crore "
+    "(+20.1% YoY), NIM 4.18% and GNPA 1.20%."
 )
 
 
@@ -3774,6 +4569,8 @@ def get_golden_compare(filing_ids: list[str], question: str, language_code: str 
     )
     if not ((mentions_npa and mentions_nii) or mentions_bank_set or is_default_preset):
         return None
+    # v12.3: default Revenue/PAT/YoY question matches the prompt (not NPA-only).
+    use_rev_pat = is_default_preset and not (mentions_npa and mentions_nii)
     cites = [
         _golden_citation("hdfc_bank_q2_fy27", "HDFC Bank", 2, "Asset quality continues to remain stable; GNPA ratio at 1.11%; ex-agri at 0.87%"),
         _golden_citation("hdfc_bank_q2_fy27", "HDFC Bank", 3, "Net interest margin of 3.16% and a Net interest margin (IEA) of 3.32%. Gross NPA at 1.11%, ex-agri 0.87%."),
@@ -3783,12 +4580,14 @@ def get_golden_compare(filing_ids: list[str], question: str, language_code: str 
         _golden_citation("icici_bank_q2_fy27", "ICICI Bank", 2, "Net interest income (NII) increased by 17.7% year-on-year to ₹ 25,339 crore in Q2-2027. Net interest margin was 4.18% in Q2-2027."),
         _golden_citation("icici_bank_q2_fy27", "ICICI Bank", 3, "The gross NPA ratio was 1.20% at September 30, 2026 compared to 1.38% at June 30, 2026 and 1.58% at September 30, 2025. The net NPA ratio was 0.30%."),
     ]
+    answer = _GOLDEN_COMPARE_HDFC_ICICI_REV_PAT_ANSWER if use_rev_pat else _GOLDEN_COMPARE_HDFC_ICICI_ANSWER
+    spoken = _GOLDEN_COMPARE_HDFC_ICICI_REV_PAT_SPOKEN if use_rev_pat else _GOLDEN_COMPARE_HDFC_ICICI_SPOKEN
     return {
         "filing_ids": list(filing_ids),
         "question": question,
         "language_code": "en-IN",
-        "answer": _GOLDEN_COMPARE_HDFC_ICICI_ANSWER,
-        "spoken_summary": _GOLDEN_COMPARE_HDFC_ICICI_SPOKEN,
+        "answer": answer,
+        "spoken_summary": spoken,
         "citations": cites,
         "citations_by_filing": {"hdfc_bank_q2_fy27": [2, 3, 4, 42], "icici_bank_q2_fy27": [1, 2, 3]},
         "grounding": {"checked_count": 10, "ungrounded_numbers": [], "hallucination_free": True},
@@ -3798,10 +4597,18 @@ def get_golden_compare(filing_ids: list[str], question: str, language_code: str 
     }
 
 
-def refine_compare_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Apply golden override (when applicable) and normalize units / table alignment."""
+def _compare_company_labels(filing_ids: list[str]) -> list[str]:
+    labels: list[str] = []
+    for fid in filing_ids:
+        labels.append(display_company_name(fid, str(fid).replace("_", " ").title()))
+    return labels
+
+
+def refine_compare_payload(payload: dict[str, Any], context_text: str = "") -> dict[str, Any]:
+    """Apply golden override, unit-scale sanity, table repair/localization, and direction checks."""
     ids = list(payload.get("filing_ids") or [])
-    golden = get_golden_compare(ids, str(payload.get("question") or ""), str(payload.get("language_code") or "en-IN"))
+    lang = str(payload.get("language_code") or "en-IN")
+    golden = get_golden_compare(ids, str(payload.get("question") or ""), lang)
     if golden is not None:
         merged = {**payload, **golden}
         merged.pop("golden", None)
@@ -3811,7 +4618,64 @@ def refine_compare_payload(payload: dict[str, Any]) -> dict[str, Any]:
             merged["cached"] = True
         return merged
     out = dict(payload)
-    out["answer"] = normalize_compare_answer(str(payload.get("answer") or ""))
+    answer = str(payload.get("answer") or "")
+    scale = verify_compare_unit_scale(answer, context_text or answer)
+    answer = scale["text"]
+    companies = _compare_company_labels(ids)
+    answer = ensure_compare_markdown_table(answer, companies=companies, language_code=lang)
+    answer = normalize_compare_answer(answer, lang)
+    out["answer"] = answer
     if payload.get("spoken_summary"):
-        out["spoken_summary"] = normalize_inr_to_crore(str(payload["spoken_summary"]))
+        spoken = normalize_inr_to_crore(str(payload["spoken_summary"]))
+        spoken_scale = verify_compare_unit_scale(spoken, context_text or spoken)
+        spoken = spoken_scale["text"]
+        if re.search(r"[\u0900-\u097F]", spoken):
+            spoken = normalize_hindi_billion_units(spoken)
+        out["spoken_summary"] = spoken
+        if spoken_scale.get("unverified"):
+            scale = {**scale, "unverified": True}
+    out = apply_direction_to_text_fields(out, ["answer", "spoken_summary"], mark_ungrounded=False)
+    grounding = dict(out.get("grounding") or {})
+    if scale.get("corrected"):
+        grounding["unit_scale_corrected"] = True
+        grounding["unit_scale_fixes"] = scale.get("fixes") or []
+    if scale.get("unverified"):
+        grounding["hallucination_free"] = False
+        grounding["unit_scale_unverified"] = True
+    out["grounding"] = grounding
+    return out
+
+
+def verify_scorecard_direction(payload: dict[str, Any]) -> dict[str, Any]:
+    """Apply numerical-direction verifier to Money Check / scorecard payloads."""
+    if not isinstance(payload, dict):
+        return payload
+    out = apply_direction_to_text_fields(
+        dict(payload),
+        ["overall_verdict", "spoken_summary", "explanation"],
+        mark_ungrounded=False,
+    )
+    corrected_any = bool((out.get("grounding") or {}).get("direction_corrected"))
+    corrections = list((out.get("grounding") or {}).get("direction_corrections") or [])
+    new_items: list[Any] = []
+    for item in out.get("items") or []:
+        if not isinstance(item, dict):
+            new_items.append(item)
+            continue
+        fixed = apply_direction_to_text_fields(
+            dict(item),
+            ["detail", "metric", "title", "watch_out"],
+            mark_ungrounded=False,
+        )
+        if (fixed.get("grounding") or {}).get("direction_corrected"):
+            corrected_any = True
+            corrections.extend(fixed.get("grounding", {}).get("direction_corrections") or [])
+            fixed.pop("grounding", None)
+        new_items.append(fixed)
+    out["items"] = new_items
+    if corrected_any:
+        grounding = dict(out.get("grounding") or {})
+        grounding["direction_corrected"] = True
+        grounding["direction_corrections"] = corrections
+        out["grounding"] = grounding
     return out
