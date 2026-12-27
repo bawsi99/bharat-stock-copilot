@@ -4352,6 +4352,60 @@
     return out;
   }
 
+  // Batch 4 (#15): mobile Compare horizontal scroll hint, localized in all 11 languages.
+  const V124_EXTRA_TRANSLATIONS = {
+    "en-IN": {
+      "compare.scrollHint": "Swipe sideways to see every company",
+      "compare.scrollRegion": "Comparison table, scroll sideways for more columns"
+    },
+    "hi-IN": {
+      "compare.scrollHint": "सभी कंपनियाँ देखने के लिए बगल में स्वाइप करें",
+      "compare.scrollRegion": "तुलना तालिका, और कॉलम देखने के लिए बगल में स्क्रॉल करें"
+    },
+    "ta-IN": {
+      "compare.scrollHint": "எல்லா நிறுவனங்களையும் பார்க்க பக்கவாட்டில் ஸ்வைப் செய்யவும்",
+      "compare.scrollRegion": "ஒப்பீட்டு அட்டவணை, மேலும் நெடுவரிசைகளுக்கு பக்கவாட்டில் உருட்டவும்"
+    },
+    "te-IN": {
+      "compare.scrollHint": "అన్ని కంపెనీలను చూడటానికి పక్కకు స్వైప్ చేయండి",
+      "compare.scrollRegion": "పోలిక పట్టిక, మరిన్ని నిలువు వరుసల కోసం పక్కకు స్క్రోల్ చేయండి"
+    },
+    "kn-IN": {
+      "compare.scrollHint": "ಎಲ್ಲಾ ಕಂಪನಿಗಳನ್ನು ನೋಡಲು ಪಕ್ಕಕ್ಕೆ ಸ್ವೈಪ್ ಮಾಡಿ",
+      "compare.scrollRegion": "ಹೋಲಿಕೆ ಕೋಷ್ಟಕ, ಹೆಚ್ಚಿನ ಕಾಲಮ್‌ಗಳಿಗಾಗಿ ಪಕ್ಕಕ್ಕೆ ಸ್ಕ್ರಾಲ್ ಮಾಡಿ"
+    },
+    "mr-IN": {
+      "compare.scrollHint": "सर्व कंपन्या पाहण्यासाठी बाजूला स्वाइप करा",
+      "compare.scrollRegion": "तुलना तक्ता, अधिक स्तंभ पाहण्यासाठी बाजूला स्क्रोल करा"
+    },
+    "bn-IN": {
+      "compare.scrollHint": "সব কোম্পানি দেখতে পাশে সোয়াইপ করুন",
+      "compare.scrollRegion": "তুলনা সারণি, আরও কলাম দেখতে পাশে স্ক্রল করুন"
+    },
+    "gu-IN": {
+      "compare.scrollHint": "બધી કંપનીઓ જોવા માટે બાજુમાં સ્વાઇપ કરો",
+      "compare.scrollRegion": "સરખામણી કોષ્ટક, વધુ કૉલમ જોવા બાજુમાં સ્ક્રોલ કરો"
+    },
+    "ml-IN": {
+      "compare.scrollHint": "എല്ലാ കമ്പനികളെയും കാണാൻ വശത്തേക്ക് സ്വൈപ്പ് ചെയ്യുക",
+      "compare.scrollRegion": "താരതമ്യ പട്ടിക, കൂടുതൽ കോളങ്ങൾക്കായി വശത്തേക്ക് സ്ക്രോൾ ചെയ്യുക"
+    },
+    "pa-IN": {
+      "compare.scrollHint": "ਸਾਰੀਆਂ ਕੰਪਨੀਆਂ ਵੇਖਣ ਲਈ ਪਾਸੇ ਸਵਾਈਪ ਕਰੋ",
+      "compare.scrollRegion": "ਤੁਲਨਾ ਸਾਰਣੀ, ਹੋਰ ਕਾਲਮ ਲਈ ਪਾਸੇ ਸਕ੍ਰੋਲ ਕਰੋ"
+    },
+    "od-IN": {
+      "compare.scrollHint": "ସବୁ କମ୍ପାନୀ ଦେଖିବାକୁ ପାର୍ଶ୍ୱକୁ ସ୍ୱାଇପ୍ କରନ୍ତୁ",
+      "compare.scrollRegion": "ତୁଳନା ସାରଣୀ, ଅଧିକ ସ୍ତମ୍ଭ ପାଇଁ ପାର୍ଶ୍ୱକୁ ସ୍କ୍ରୋଲ୍ କରନ୍ତୁ"
+    }
+  };
+
+  Object.keys(V124_EXTRA_TRANSLATIONS).forEach((code) => {
+    if (TRANSLATIONS[code]) {
+      Object.assign(TRANSLATIONS[code], V124_EXTRA_TRANSLATIONS[code]);
+    }
+  });
+
   function translateKpi(label, lang) {
     const raw = String(label || "").trim();
     if (!raw) return raw;

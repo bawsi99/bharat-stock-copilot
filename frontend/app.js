@@ -323,8 +323,17 @@
     });
   }
 
+  // Batch 4 (#18): remember where the reader was in Research before the mobile PDF pane
+  // replaces it, and put them back there on "← Back to Research" (or the Research segment).
+  let mobileResearchScrollY = null;
+
   function setMobilePane(pane) {
     const inspector = pane === "inspector";
+    const wasInspector = document.body.classList.contains("pane-inspector");
+    const mobile = isMobileWorkspace();
+    if (inspector && !wasInspector && mobile) {
+      mobileResearchScrollY = window.scrollY || window.pageYOffset || 0;
+    }
     document.body.classList.toggle("pane-inspector", inspector);
     const rb = $("paneResearchBtn");
     const ib = $("paneInspectorBtn");
@@ -339,6 +348,19 @@
     if (inspector) {
       const body = $("inspectorBody");
       if (body) body.scrollTop = 0;
+    } else if (wasInspector && mobile && mobileResearchScrollY !== null) {
+      const y = mobileResearchScrollY;
+      mobileResearchScrollY = null;
+      // The research pane is laid out again now; restore instantly (a smooth scroll or a
+      // late citation scroll could otherwise land the reader somewhere else).
+      const restore = () => {
+        if (document.body.classList.contains("pane-inspector")) return;
+        try { window.scrollTo({ top: y, left: 0, behavior: "instant" }); } catch { window.scrollTo(0, y); }
+      };
+      restore();
+      window.requestAnimationFrame(restore);
+    } else if (!inspector) {
+      mobileResearchScrollY = null;
     }
   }
 
@@ -802,6 +824,70 @@
     out += "</tbody></table></div>";
     return out;
   }
+
+  // Batch 4 (#15): on narrow phones the Compare table scrolls sideways, but column 2+ was
+  // cut off with no cue. Wrap each comparison table with a localized "swipe sideways" hint
+  // and a right-edge fade that disappears once the last column is reached.
+  function decorateCompareTables() {
+    const out = $("compareOutput");
+    if (!out) return;
+    out.querySelectorAll(".md-table-wrap").forEach((wrap) => {
+      let shell = wrap.parentElement && wrap.parentElement.classList.contains("cmp-table-shell")
+        ? wrap.parentElement
+        : null;
+      if (!shell) {
+        shell = document.createElement("div");
+        shell.className = "cmp-table-shell";
+        wrap.parentNode.insertBefore(shell, wrap);
+        shell.appendChild(wrap);
+        const hintEl = document.createElement("div");
+        hintEl.className = "cmp-scroll-hint";
+        hintEl.setAttribute("aria-hidden", "true");
+        shell.appendChild(hintEl);
+        wrap.setAttribute("tabindex", "0");
+        wrap.setAttribute("role", "region");
+        wrap.addEventListener("scroll", () => updateCompareScrollState(shell), { passive: true });
+      }
+      const hintEl = shell.querySelector(".cmp-scroll-hint");
+      if (hintEl) {
+        const text = "\u2194 " + i18nT("compare.scrollHint", "Swipe sideways to see every company");
+        if (hintEl.textContent !== text) hintEl.textContent = text;
+      }
+      const label = i18nT("compare.scrollRegion", "Comparison table, scroll sideways for more columns");
+      if (wrap.getAttribute("aria-label") !== label) wrap.setAttribute("aria-label", label);
+      updateCompareScrollState(shell);
+    });
+  }
+
+  function updateCompareScrollState(shell) {
+    const wrap = shell && shell.querySelector(".md-table-wrap");
+    if (!wrap) return;
+    const overflow = wrap.scrollWidth > wrap.clientWidth + 2;
+    const atEnd = wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 2;
+    shell.classList.toggle("is-scrollable", overflow);
+    shell.classList.toggle("at-end", !overflow || atEnd);
+  }
+
+  function refreshCompareScrollStates() {
+    decorateCompareTables();
+    document.querySelectorAll("#compareOutput .cmp-table-shell").forEach(updateCompareScrollState);
+  }
+
+  (function watchCompareTables() {
+    const out = $("compareOutput");
+    if (!out || typeof MutationObserver === "undefined") return;
+    let queued = false;
+    new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; decorateCompareTables(); });
+    }).observe(out, { childList: true, subtree: true });
+    window.addEventListener("resize", refreshCompareScrollStates);
+    window.addEventListener('bhav:languagechange', () => setTimeout(refreshCompareScrollStates, 0));
+    document.querySelectorAll('.ws-tab[data-tab="compare"]').forEach((t) =>
+      t.addEventListener("click", () => setTimeout(refreshCompareScrollStates, 60))
+    );
+  })();
 
   function updateTelemetry(opts) {
     const { llmMs, sttMs, ttsMs, parser, actionLabel } = opts || {};
@@ -3940,6 +4026,101 @@
     bar.hidden = false;
     pinVoiceCallFab(widget);
   }
+
+  // Batch 4 (#11): the Sarvam voice-call panel (inside the widget's shadow root) ignored
+  // Escape and, on phones, sat over bottom action buttons. Track whether it is open, let
+  // Escape collapse it back to the round launcher (restoring focus there), and flag the
+  // body so CSS can reserve bottom clearance while the panel is open.
+  function voiceWidgetShadowRoot() {
+    const mount = $("voiceAgentMount");
+    const widget = mount && mount.querySelector("sarvam-widget");
+    return widget && widget.shadowRoot ? widget.shadowRoot : null;
+  }
+
+  function voiceFixedContainer(root) {
+    if (!root) return null;
+    return Array.from(root.querySelectorAll("div")).find(
+      (el) => el.style && el.style.position === "fixed" && el.style.bottom && el.querySelector("button")
+    ) || null;
+  }
+
+  function voicePanelCloseButton(root) {
+    const box = voiceFixedContainer(root);
+    if (!box) return null;
+    const buttons = Array.from(box.querySelectorAll("button"));
+    if (buttons.length < 2) return null; // collapsed: only the round launcher is rendered
+    // The panel's dismiss control is the small absolutely positioned button on the card corner.
+    return buttons.find((b) => b.style && b.style.position === "absolute") || buttons[0];
+  }
+
+  function isVoicePanelOpen() {
+    return !!voicePanelCloseButton(voiceWidgetShadowRoot());
+  }
+
+  function syncVoicePanelOpenState() {
+    const open = isVoicePanelOpen();
+    document.body.classList.toggle("voice-panel-open", open);
+    if (open && window.matchMedia("(max-width: 900px)").matches) {
+      // Keep the open card inside a 390px viewport with the same 12px gutter as the launcher.
+      const box = voiceFixedContainer(voiceWidgetShadowRoot());
+      const card = box && box.firstElementChild;
+      if (card && card.style) {
+        const w = Math.min(320, window.innerWidth - 24) + "px";
+        if (card.style.minWidth !== "0px") card.style.minWidth = "0px";
+        if (card.style.width !== w) card.style.width = w;
+        if (card.style.maxWidth !== w) card.style.maxWidth = w;
+      }
+    }
+    return open;
+  }
+
+  function closeVoicePanel() {
+    const btn = voicePanelCloseButton(voiceWidgetShadowRoot());
+    if (!btn) return false;
+    btn.click();
+    // The widget re-renders the launcher asynchronously; move focus back to it.
+    let tries = 0;
+    const refocus = () => {
+      tries += 1;
+      const root = voiceWidgetShadowRoot();
+      const box = voiceFixedContainer(root);
+      const launcher = box && !voicePanelCloseButton(root) ? box.querySelector("button") : null;
+      if (launcher) {
+        try { launcher.focus({ preventScroll: true }); } catch { launcher.focus(); }
+        syncVoicePanelOpenState();
+        return;
+      }
+      if (tries < 20) setTimeout(refocus, 50);
+      else syncVoicePanelOpenState();
+    };
+    setTimeout(refocus, 30);
+    return true;
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    // Modals take precedence; they close on their own Escape handling.
+    const up = $("uploadModal");
+    const bm = $("benchmarksModal");
+    if ((up && up.classList.contains("open")) || (bm && bm.classList.contains("open"))) return;
+    if (closeVoicePanel()) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  });
+
+  // Keep body.voice-panel-open in sync with the widget's open/closed panel.
+  (function watchVoicePanel() {
+    const root = voiceWidgetShadowRoot();
+    if (!root) { setTimeout(watchVoicePanel, 400); return; }
+    let queued = false;
+    new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; syncVoicePanelOpenState(); });
+    }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
+    syncVoicePanelOpenState();
+  })();
 
   // v11.10: Escape closes the Upload PDF modal, Benchmarks modal and transient popovers.
   document.addEventListener("keydown", (e) => {

@@ -30,9 +30,9 @@
   --tone-danger: #c46257;
   --tone-danger-bg: rgba(196, 98, 87, 0.09);
 
-  --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-serif: "Instrument Serif", Georgia, "Times New Roman", "Noto Serif Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Bengali", "Noto Serif Gujarati", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", monospace;
 
   --radius-xs: 2px;
   --radius-sm: 3px;
@@ -6004,5 +6004,182 @@ html:not([lang="en-IN"]):not([lang="en"]) .home-lang-label {
   }
   body.view-workspace .audio-studio .audio-time {
     padding-right: 4px;
+  }
+}
+
+/* ==========================================================================
+   Bhav v12.2 Batch 4 — mobile / iPad / accessibility polish
+   #11 voice panel Escape + clearance, #14 >=44px tap targets,
+   #15 Compare scroll hint, #16 Malayalam/Tamil architecture toggle overflow
+   ========================================================================== */
+
+/* #16: the "Built with Sarvam" summary is a flex row; long Indic toggle labels
+   (Malayalam, Tamil, …) are nowrap and pushed past the 390px viewport. Let the row
+   wrap and the toggle shrink so nothing crosses the right edge. */
+.built-with-sarvam,
+.built-with-sarvam-summary,
+.built-with-sarvam-summary > div {
+  min-width: 0;
+  max-width: 100%;
+}
+.built-with-sarvam-summary > div {
+  flex: 1 1 auto;
+}
+.built-with-sarvam .section-title,
+.built-with-sarvam .section-kicker {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+@media (max-width: 640px) {
+  .built-with-sarvam-summary {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .built-with-sarvam-summary > div {
+    flex: 1 1 100%;
+  }
+  .built-with-sarvam-toggle {
+    white-space: normal;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .home-section-arch,
+  .home-section {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+}
+
+/* #15: mobile Compare — localized swipe hint + right-edge fade while more columns exist. */
+.cmp-table-shell {
+  position: relative;
+  max-width: 100%;
+}
+.cmp-scroll-hint {
+  display: none;
+}
+@media (max-width: 640px) {
+  .cmp-table-shell.is-scrollable .cmp-scroll-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: -4px 2px 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    color: var(--gold, #d8b36a);
+    line-height: 1.4;
+  }
+  .cmp-table-shell.is-scrollable:not(.at-end)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 34px;
+    /* stop above the hint line */
+    bottom: 30px;
+    pointer-events: none;
+    border-radius: 0 12px 12px 0;
+    background: linear-gradient(to right, rgba(10, 10, 13, 0), rgba(10, 10, 13, 0.92));
+  }
+  .cmp-table-shell .md-table-wrap:focus-visible {
+    outline: 2px solid var(--gold, #d8b36a);
+    outline-offset: 2px;
+  }
+}
+
+/* #11: while the voice-call panel is open on phones/tablets, reserve room below the
+   content so bottom action buttons can scroll clear of the ~115px panel. */
+@media (max-width: 900px) {
+  body.view-workspace.voice-panel-open {
+    padding-bottom: 150px;
+  }
+  body.view-workspace.voice-panel-open .composer-bar {
+    scroll-margin-bottom: 150px;
+  }
+}
+
+/* #14: mobile + iPad (<= 900px, covers 390x844 and 820x1180) tap targets >= 44px.
+   Desktop density above 900px is untouched. */
+@media (max-width: 900px) {
+  .home-lang-pill {
+    min-height: 44px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .ws-home-btn,
+  .ws-upload-btn,
+  .ws-select,
+  #langSelect,
+  .market-ticker-btn,
+  .market-ticker-input {
+    min-height: 44px;
+    height: 44px;
+  }
+  .mobile-pane-btn {
+    height: 44px;
+    min-height: 44px;
+  }
+  .ws-tab {
+    height: 44px;
+    min-height: 44px;
+  }
+  .prompt-chip,
+  .cmp-preset,
+  .claim-preset-chip,
+  .judge-chip,
+  .mc-invest-chip,
+  .speed-btn,
+  .check-pill {
+    min-height: 44px;
+  }
+  .cite-pill,
+  .source-link.cite-pill,
+  .inline-cite {
+    min-height: 44px;
+    min-width: 44px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    justify-content: center;
+  }
+  .icon-btn,
+  .seg-btn,
+  .inspector-back-btn,
+  #marketRefreshBtn,
+  #liveBseUpdatesToggle {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .icon-btn {
+    height: 44px;
+  }
+  .seg-btn {
+    height: 44px;
+  }
+  #liveBseUpdatesToggle {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  button.btn-action,
+  .mic-btn {
+    min-height: 44px;
+  }
+}
+@media (max-width: 900px) {
+  .judge-try-btn,
+  .btn-card-action,
+  .visual-pill-btn,
+  .btn-architectural,
+  .btn-nav-link,
+  .btn-primary-hero,
+  .btn-secondary-hero {
+    min-height: 44px;
+  }
+  .visual-pill-btn {
+    height: 44px;
+  }
+  .btn-nav-link {
+    display: inline-flex;
+    align-items: center;
   }
 }
