@@ -25,10 +25,10 @@
         <span>Bhav</span>
       </div>
       <div class="home-nav-center">
-        <span id="homeFilingsCount">Q2 FY27 · 5 Nifty 50 filings</span>
+        <span id="homeFilingsCount" data-i18n="home.filingsCount">Q2 FY27 · 5 Nifty 50 filings</span>
       </div>
       <div class="home-nav-actions">
-        <button type="button" id="navOpenTerminalBtn" class="btn-architectural">Before you buy →</button>
+        <button type="button" id="navOpenTerminalBtn" data-i18n="home.navCta" class="btn-architectural">Before you buy →</button>
       </div>
     </nav>
 
@@ -38,14 +38,30 @@
 
       <div class="hero-inner">
         <div class="hero-editorial">
-          <div class="hero-eyebrow">Q2 FY27 · NSE &amp; BSE Filings · 10 Indian Languages</div>
-          <h1 class="hero-title">Check the filing <em>before you buy.</em></h1>
-          <p class="hero-subcopy">
+          <div class="home-lang-picker" id="homeLangPicker" role="region" aria-label="Choose language">
+            <span class="home-lang-label" data-i18n="home.langLabel">Choose your language</span>
+            <div class="home-lang-pills" role="group" aria-label="11 Indian languages">
+              <button type="button" class="home-lang-pill active" data-lang="en-IN" aria-pressed="true">English</button>
+              <button type="button" class="home-lang-pill" data-lang="hi-IN" aria-pressed="false">हिन्दी</button>
+              <button type="button" class="home-lang-pill" data-lang="ta-IN" aria-pressed="false">தமிழ்</button>
+              <button type="button" class="home-lang-pill" data-lang="te-IN" aria-pressed="false">తెలుగు</button>
+              <button type="button" class="home-lang-pill" data-lang="kn-IN" aria-pressed="false">ಕನ್ನಡ</button>
+              <button type="button" class="home-lang-pill" data-lang="mr-IN" aria-pressed="false">मराठी</button>
+              <button type="button" class="home-lang-pill" data-lang="bn-IN" aria-pressed="false">বাংলা</button>
+              <button type="button" class="home-lang-pill" data-lang="gu-IN" aria-pressed="false">ગુજરાતી</button>
+              <button type="button" class="home-lang-pill" data-lang="ml-IN" aria-pressed="false">മലയാളം</button>
+              <button type="button" class="home-lang-pill" data-lang="pa-IN" aria-pressed="false">ਪੰਜਾਬੀ</button>
+              <button type="button" class="home-lang-pill" data-lang="od-IN" aria-pressed="false">ଓଡ଼ିଆ</button>
+            </div>
+          </div>
+          <div class="hero-eyebrow" data-i18n="home.eyebrow">Q2 FY27 · NSE &amp; BSE Filings · 10 Indian Languages</div>
+          <h1 class="hero-title" data-i18n-title-pair="home.titleLead|home.titleEm">Check the filing <em>before you buy.</em></h1>
+          <p class="hero-subcopy" data-i18n="home.subcopy">
             Verify stock tips, spot red flags, and jump to the exact PDF page in your language.
           </p>
           <div class="hero-actions">
-            <button type="button" id="heroEnterTerminalBtn" class="btn-primary-hero">Search 5,738 NSE/BSE stocks →</button>
-            <button type="button" id="heroVerifyTipBtn" class="btn-secondary-hero btn-tip-hero">Check a tip</button>
+            <button type="button" id="heroEnterTerminalBtn" data-i18n="home.ctaPrimary" class="btn-primary-hero">Search 5,738 NSE/BSE stocks →</button>
+            <button type="button" id="heroVerifyTipBtn" data-i18n="home.ctaTip" class="btn-secondary-hero btn-tip-hero">Check a tip</button>
           </div>
         </div>
       </div>
@@ -55,22 +71,22 @@
           <div class="hero-tel-cell">
             <span class="hero-tel-value gold">₹362,268 Cr</span>
             <div class="hero-tel-meta">
-              <span class="hero-tel-label">Reliance Q2 FY27</span>
-              <span class="hero-tel-sub">Cited Page 1 · Sarvam Vision</span>
+              <span class="hero-tel-label" data-i18n="home.tel1Label">Reliance Q2 FY27</span>
+              <span class="hero-tel-sub" data-i18n="home.tel1Sub">Cited Page 1 · Sarvam Vision</span>
             </div>
           </div>
           <div class="hero-tel-cell">
-            <span class="hero-tel-value">10 Languages</span>
+            <span class="hero-tel-value" data-i18n="home.tel2Val">10 Languages</span>
             <div class="hero-tel-meta">
-              <span class="hero-tel-label">Voice + Filing Check</span>
-              <span class="hero-tel-sub">Every number tied to a PDF page</span>
+              <span class="hero-tel-label" data-i18n="home.tel2Label">Voice + Filing Check</span>
+              <span class="hero-tel-sub" data-i18n="home.tel2Sub">Every number tied to a PDF page</span>
             </div>
           </div>
           <div class="hero-tel-cell">
-            <span class="hero-tel-value">Tip vs. Filing</span>
+            <span class="hero-tel-value" data-i18n="home.tel3Val">Tip vs. Filing</span>
             <div class="hero-tel-meta">
-              <span class="hero-tel-label">Check WhatsApp Forwards</span>
-              <span class="hero-tel-sub">Refuses if not printed in filing</span>
+              <span class="hero-tel-label" data-i18n="home.tel3Label">Check WhatsApp Forwards</span>
+              <span class="hero-tel-sub" data-i18n="home.tel3Sub">Refuses if not printed in filing</span>
             </div>
           </div>
         </div>
@@ -80,11 +96,11 @@
     <section class="home-section">
       <div class="section-header">
         <div>
-          <div class="section-kicker">01 · Pre-Indexed Filings</div>
-          <h2 class="section-title">Q2 FY27 Nifty 50 Coverage</h2>
+          <div class="section-kicker" data-i18n="home.sec1Kicker">01 · Pre-Indexed Filings</div>
+          <h2 class="section-title" data-i18n="home.sec1Title">Q2 FY27 Nifty 50 Coverage</h2>
         </div>
         <p class="section-note">
-          Multi-column financial statements parsed with Sarvam Vision. Pick any filing to inspect numbers directly on the source page.
+          <span data-i18n="home.sec1Note">Multi-column financial statements parsed with Sarvam Vision. Pick any filing to inspect numbers directly on the source page.</span>
         </p>
       </div>
       <div id="homeFilingsGrid" class="filings-showcase"></div>
@@ -94,10 +110,10 @@
       <details class="built-with-sarvam" id="builtWithSarvam">
         <summary class="built-with-sarvam-summary">
           <div>
-            <div class="section-kicker">02 · Under the Hood</div>
-            <h2 class="section-title">Built with Sarvam · 11 Products</h2>
+            <div class="section-kicker" data-i18n="home.sec2Kicker">02 · Under the Hood</div>
+            <h2 class="section-title" data-i18n="home.sec2Title">Built with Sarvam · 11 Products</h2>
           </div>
-          <span class="built-with-sarvam-toggle">View architecture ▾</span>
+          <span class="built-with-sarvam-toggle" data-i18n="home.sec2Toggle">View architecture ▾</span>
         </summary>
         <p class="section-note" style="margin:12px 0 24px;max-width:680px;">
           Document parsing, vernacular reasoning, speech, translation, and decision checks built on Sarvam with numeric verification against cited pages.
@@ -174,10 +190,10 @@
     </section>
 
     <footer class="home-footer">
-      <span>Bhav · Indian earnings &amp; filings, checked by page</span>
+      <span data-i18n="home.footerTagline">Bhav · Indian earnings &amp; filings, checked by page</span>
       <div class="home-footer-links">
-        <button type="button" id="footerBenchmarksBtn" class="btn-nav-link">Benchmarks &amp; Known Limits</button>
-        <span>Built with Sarvam · Q2 FY27 Filings</span>
+        <button type="button" id="footerBenchmarksBtn" data-i18n="home.footerBenchmarks" class="btn-nav-link">Benchmarks &amp; Known Limits</button>
+        <span data-i18n="home.footerBuilt">Built with Sarvam · Q2 FY27 Filings</span>
       </div>
     </footer>
   </div>
@@ -186,7 +202,7 @@
   <div id="workspaceView">
     <header class="ws-header">
       <div class="ws-header-left">
-        <button type="button" id="wsBackHomeBtn" class="ws-home-btn">← Home</button>
+        <button type="button" id="wsBackHomeBtn" data-i18n="header.homeBtn" class="ws-home-btn">← Home</button>
         <span class="ws-divider"></span>
         <div class="brand-mark">
           <svg class="brand-glyph" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2.25" y="2.5" width="1.5" height="11" rx="0.75" fill="#ece7dc"/><rect x="6.25" y="5.5" width="1.5" height="8" rx="0.75" fill="#d8b36a"/><rect x="10.25" y="8.5" width="1.5" height="5" rx="0.75" fill="#ece7dc" opacity="0.55"/></svg>
@@ -196,27 +212,27 @@
         <div class="ws-status">
           <span id="apiStatusText">CONNECTING…</span>
         </div>
-        <button type="button" id="openUploadBtn" class="ws-upload-btn" aria-label="Upload PDF"><span class="lbl-full">+ Upload PDF</span><span class="lbl-short" aria-hidden="true">+ PDF</span></button>
+        <button type="button" id="openUploadBtn" class="ws-upload-btn" aria-label="Upload PDF"><span class="lbl-full" data-i18n="header.uploadFull">+ Upload PDF</span><span class="lbl-short" data-i18n="header.uploadShort" aria-hidden="true">+ PDF</span></button>
       </div>
 
       <div class="ws-controls">
         <select id="filingSelect" class="ws-select unified-hidden-select" aria-label="Select Filing" aria-hidden="true" tabindex="-1" hidden></select>
         <form id="marketTickerForm" class="market-ticker-form unified-stock-search" role="search" autocomplete="off">
-          <input type="text" id="marketTickerInput" class="market-ticker-input" placeholder="Search any of 5,738 NSE / BSE stocks (e.g. INFY, Zomato, 500180)" maxlength="60" aria-label="Search any of 5,738 NSE or BSE stocks" aria-controls="unifiedStockMenu" />
-          <button type="submit" class="market-ticker-btn">Search</button>
+          <input type="text" id="marketTickerInput" data-i18n-placeholder="header.searchPlaceholder" class="market-ticker-input" placeholder="Search any of 5,738 NSE / BSE stocks (e.g. INFY, Zomato, 500180)" maxlength="60" aria-label="Search any of 5,738 NSE or BSE stocks" aria-controls="unifiedStockMenu" />
+          <button type="submit" data-i18n="header.searchBtn" class="market-ticker-btn">Search</button>
         </form>
         <select id="langSelect" class="ws-select" aria-label="Select Language">
-          <option value="en-IN">English (en-IN)</option>
-          <option value="hi-IN">Hindi / Hinglish (hi-IN)</option>
-          <option value="ta-IN">Tamil (ta-IN)</option>
-          <option value="te-IN">Telugu (te-IN)</option>
-          <option value="kn-IN">Kannada (kn-IN)</option>
-          <option value="bn-IN">Bengali (bn-IN)</option>
-          <option value="mr-IN">Marathi (mr-IN)</option>
-          <option value="gu-IN">Gujarati (gu-IN)</option>
-          <option value="ml-IN">Malayalam (ml-IN)</option>
-          <option value="pa-IN">Punjabi (pa-IN)</option>
-          <option value="od-IN">Odia (od-IN)</option>
+          <option value="en-IN">English</option>
+          <option value="hi-IN">हिन्दी · Hindi</option>
+          <option value="ta-IN">தமிழ் · Tamil</option>
+          <option value="te-IN">తెలుగు · Telugu</option>
+          <option value="kn-IN">ಕನ್ನಡ · Kannada</option>
+          <option value="bn-IN">বাংলা · Bengali</option>
+          <option value="mr-IN">मराठी · Marathi</option>
+          <option value="gu-IN">ગુજરાતી · Gujarati</option>
+          <option value="ml-IN">മലയാളം · Malayalam</option>
+          <option value="pa-IN">ਪੰਜਾਬੀ · Punjabi</option>
+          <option value="od-IN">ଓଡ଼ିଆ · Odia</option>
         </select>
       </div>
     </header>
@@ -239,18 +255,18 @@
     <section id="kpiLedger" class="kpi-ledger" aria-label="Headline Filing KPIs"></section>
     <section id="marketStrip" class="market-strip" aria-label="Live NSE Market Snapshot">
       <div class="market-strip-main" id="marketStripMain">
-        <span class="market-strip-kicker">NSE SNAPSHOT</span>
-        <span class="market-strip-loading">Loading latest NSE quote…</span>
+        <span class="market-strip-kicker" data-i18n="market.kicker">NSE SNAPSHOT</span>
+        <span class="market-strip-loading" data-i18n="market.loading">Loading latest NSE quote…</span>
       </div>
-      <button type="button" id="marketRefreshBtn" class="market-refresh-btn" title="Refresh live NSE price" aria-label="Refresh live NSE price">↻ Refresh</button>
+      <button type="button" id="marketRefreshBtn" data-i18n="market.refresh" class="market-refresh-btn" title="Refresh live NSE price" aria-label="Refresh live NSE price">↻ Refresh</button>
     </section>
 
     <!-- Bhav v11.2: Live BSE corporate announcements feed (collapsed by default). -->
     <section id="liveBseUpdates" class="live-bse-updates" aria-label="Live BSE Updates">
       <button type="button" id="liveBseUpdatesToggle" class="live-bse-toggle" aria-expanded="false" aria-controls="liveBseUpdatesList">
-        <span class="live-bse-kicker">Live BSE Updates</span>
+        <span class="live-bse-kicker" data-i18n="bse.kicker">Live BSE Updates</span>
         <span class="live-bse-symbol" id="liveBseUpdatesSymbol"></span>
-        <span class="live-bse-summary" id="liveBseUpdatesSummary">Latest official exchange filings</span>
+        <span class="live-bse-summary" id="liveBseUpdatesSummary" data-i18n="bse.summary">Latest official exchange filings</span>
         <span class="live-bse-chevron" aria-hidden="true">▾</span>
       </button>
       <div id="liveBseUpdatesList" class="live-bse-list" hidden></div>
@@ -260,11 +276,11 @@
     <section id="voiceAgentBar" class="voice-agent-bar" aria-label="Talk to Bhav live earnings voice analyst" hidden>
       <div class="voice-agent-copy">
         <span class="voice-agent-dot" aria-hidden="true"></span>
-        <h2 class="voice-agent-title">Talk to Bhav · <em>Live Earnings Call</em></h2>
-        <span class="voice-agent-sub">5 Nifty 50 filings · 10 Indian languages + English · 3-min call</span>
+        <h2 class="voice-agent-title" data-i18n-title-pair="voice.titleLead|voice.titleEm">Talk to Bhav · <em>Live Earnings Call</em></h2>
+        <span class="voice-agent-sub" data-i18n="voice.sub">5 Nifty 50 filings · 10 Indian languages + English · 3-min call</span>
       </div>
       <div class="voice-agent-stage">
-        <span class="voice-agent-hint" id="voiceAgentHint">Tap to call</span>
+        <span class="voice-agent-hint" id="voiceAgentHint" data-i18n="voice.hint">Tap to call</span>
         <div id="voiceAgentMount" class="voice-agent-mount" aria-live="polite"></div>
       </div>
     </section>
@@ -272,58 +288,58 @@
     <!-- Mobile-only pane switcher (Research | PDF Inspector) -->
     <div class="mobile-pane-bar" id="mobilePaneBar">
       <div class="mobile-pane-seg" role="tablist" aria-label="Workspace pane">
-        <button type="button" class="mobile-pane-btn active" data-pane="research" id="paneResearchBtn" role="tab" aria-selected="true">Research</button>
-        <button type="button" class="mobile-pane-btn" data-pane="inspector" id="paneInspectorBtn" role="tab" aria-selected="false">PDF Page · p.<span id="paneInspectorPage">1</span></button>
+        <button type="button" class="mobile-pane-btn active" data-pane="research" id="paneResearchBtn" data-i18n="pane.research" role="tab" aria-selected="true">Research</button>
+        <button type="button" class="mobile-pane-btn" data-pane="inspector" id="paneInspectorBtn" role="tab" aria-selected="false"><span data-i18n="pane.pdf">PDF Page</span> · p.<span id="paneInspectorPage">1</span></button>
       </div>
     </div>
 
     <main class="ws-main">
       <section class="ws-left">
         <nav class="ws-tabs" role="tablist">
-          <button type="button" class="ws-tab active" data-tab="ask"><span class="tab-label-full">Ask &amp; Voice</span><span class="tab-label-short">Ask</span></button>
-          <button type="button" class="ws-tab" data-tab="claim"><span class="tab-label-full">Check a tip</span><span class="tab-label-short">Tips</span></button>
-          <button type="button" class="ws-tab" data-tab="concall">Concall</button>
-          <button type="button" class="ws-tab" data-tab="brief"><span class="tab-label-full">60s Audio Brief</span><span class="tab-label-short">Audio</span></button>
-          <button type="button" class="ws-tab" data-tab="flags">Red Flags</button>
-          <button type="button" class="ws-tab" data-tab="compare">Compare</button>
+          <button type="button" class="ws-tab active" data-tab="ask"><span class="tab-label-full" data-i18n="tab.askFull">Ask &amp; Voice</span><span data-i18n="tab.askShort" class="tab-label-short">Ask</span></button>
+          <button type="button" class="ws-tab" data-tab="claim"><span class="tab-label-full" data-i18n="tab.claimFull">Check a tip</span><span data-i18n="tab.claimShort" class="tab-label-short">Tips</span></button>
+          <button type="button" class="ws-tab" data-tab="concall" data-i18n="tab.concall">Concall</button>
+          <button type="button" class="ws-tab" data-tab="brief"><span class="tab-label-full" data-i18n="tab.briefFull">60s Audio Brief</span><span data-i18n="tab.briefShort" class="tab-label-short">Audio</span></button>
+          <button type="button" class="ws-tab" data-tab="flags" data-i18n="tab.flags">Red Flags</button>
+          <button type="button" class="ws-tab" data-tab="compare" data-i18n="tab.compare">Compare</button>
         </nav>
 
         <div id="tab-ask" class="tab-panel active">
           <div id="samplePrompts" class="prompt-strip"></div>
           <div class="judge-try-row" id="judgeTryRow" aria-label="Quick checks">
-            <span class="judge-try-label">Quick checks</span>
-            <button type="button" class="judge-try-btn money-check-cta" id="moneyCheckBtn" title="Run a 4-point Before you buy check (Growth, Margins, Balance Sheet, Watch-Out)">Before you buy</button>
-            <button type="button" class="judge-try-btn" id="judgeVisualBtn" title="Read the cited filing page and explain its charts and tables">Read page charts</button>
-            <button type="button" class="judge-try-btn" id="judgeConcallBtn" title="Translate &amp; fact-check a Q2 FY27 earnings call in 10 Indian languages">Concall Live</button>
-            <button type="button" class="judge-try-btn" id="judgeTalkBtn" title="Jump to the Talk to Bhav live voice call">Live voice call</button>
+            <span class="judge-try-label" data-i18n="ask.quickChecks">Quick checks</span>
+            <button type="button" class="judge-try-btn money-check-cta" id="moneyCheckBtn" data-i18n="ask.beforeYouBuy" title="Run a 4-point Before you buy check (Growth, Margins, Balance Sheet, Watch-Out)">Before you buy</button>
+            <button type="button" class="judge-try-btn" id="judgeVisualBtn" data-i18n="ask.readCharts" title="Read the cited filing page and explain its charts and tables">Read page charts</button>
+            <button type="button" class="judge-try-btn" id="judgeConcallBtn" data-i18n="ask.concallLive" title="Translate &amp; fact-check a Q2 FY27 earnings call in 10 Indian languages">Concall Live</button>
+            <button type="button" class="judge-try-btn" id="judgeTalkBtn" data-i18n="ask.liveVoice" title="Jump to the Talk to Bhav live voice call">Live voice call</button>
           </div>
           <div id="chatFeed" class="scroll-feed">
             <div class="empty-state">
-              <h3>Ask about this filing</h3>
-              <p>Ask any question in 10 Indian languages plus English, or pick a sample query above. Click any citation pill to inspect the exact PDF page.</p>
+              <h3 data-i18n="ask.emptyTitle">Ask about this filing</h3>
+              <p data-i18n="ask.emptyDesc">Ask any question in 10 Indian languages plus English, or pick a sample query above. Click any citation pill to inspect the exact PDF page.</p>
             </div>
           </div>
           <form id="askForm" class="composer-bar">
             <button type="button" id="micBtn" class="mic-btn" aria-label="Record voice query" title="Ask by voice: Saaras transcribes your question and Bhav answers aloud">
               <svg class="mic-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
-              <span class="mic-label">Record</span>
+              <span class="mic-label" data-i18n="ask.record">Record</span>
             </button>
             <input
               type="text"
               id="questionInput"
               class="composer-input"
-              placeholder="Ask about revenue, PAT, margins, debt, or guidance in any Indian language…"
+              data-i18n-placeholder="ask.placeholder" placeholder="Ask about revenue, PAT, margins, debt, or guidance in any Indian language…"
               autocomplete="off"
             />
-            <button type="submit" class="btn-action">Ask →</button>
+            <button type="submit" data-i18n="ask.submit" class="btn-action">Ask →</button>
           </form>
         </div>
 
         <div id="tab-claim" class="tab-panel">
           <div class="claim-panel-head">
-            <div class="claim-panel-kicker">TIP VS. FILING</div>
-            <h3 class="claim-panel-title">Check a stock tip or WhatsApp forward</h3>
-            <p class="claim-panel-sub">Paste or dictate any stock tip, YouTube claim, or headline. We check it against the actual filing and stamp <strong>TRUE / FALSE / MISLEADING / NOT STATED</strong> with the exact PDF page.</p>
+            <div class="claim-panel-kicker" data-i18n="claim.kicker">TIP VS. FILING</div>
+            <h3 class="claim-panel-title" data-i18n="claim.title">Check a stock tip or WhatsApp forward</h3>
+            <p class="claim-panel-sub" data-i18n="claim.sub">Paste or dictate any stock tip, YouTube claim, or headline. We check it against the actual filing and stamp <strong>TRUE / FALSE / MISLEADING / NOT STATED</strong> with the exact PDF page.</p>
           </div>
           <div class="claim-presets" id="claimPresets" aria-label="Sample stock tips">
             <button type="button" class="claim-preset-chip" data-fid="hdfc_bank_q2_fy27" data-claim="WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27">WhatsApp tip: HDFC PAT +20%?</button>
@@ -332,36 +348,36 @@
             <button type="button" class="claim-preset-chip" data-fid="reliance_q2_fy27" data-claim="Headline: Reliance Industries quarterly PAT crossed ₹29,000 crore in Q2 FY27">Headline: Reliance PAT &gt; ₹29k cr?</button>
           </div>
           <form id="claimForm" class="claim-form">
-            <textarea id="claimInput" class="claim-textarea" rows="2" placeholder="Paste a WhatsApp forward, stock tip, or headline to check against the active filing…"></textarea>
+            <textarea id="claimInput" class="claim-textarea" rows="2" data-i18n-placeholder="claim.placeholder" placeholder="Paste a WhatsApp forward, stock tip, or headline to check against the active filing…"></textarea>
             <div class="claim-form-actions">
-              <button type="button" id="claimDictateBtn" class="btn-architectural" title="Speak a stock tip using Sarvam Dictate">Speak Tip</button>
-              <button type="submit" id="claimSubmitBtn" class="btn-action">Check against filing</button>
+              <button type="button" id="claimDictateBtn" data-i18n="claim.speakBtn" class="btn-architectural" title="Speak a stock tip using Sarvam Dictate">Speak Tip</button>
+              <button type="submit" id="claimSubmitBtn" data-i18n="claim.submitBtn" class="btn-action">Check against filing</button>
             </div>
           </form>
           <div id="claimOutput" class="panel-output">
             <div class="empty-state">
-              <h3>Check stock tips against the filing</h3>
-              <p>Pick a sample tip above or paste your own claim to get a filing-cited verdict card you can save as a PNG.</p>
+              <h3 data-i18n="claim.emptyTitle">Check stock tips against the filing</h3>
+              <p data-i18n="claim.emptyDesc">Pick a sample tip above or paste your own claim to get a filing-cited verdict card you can save as a PNG.</p>
             </div>
           </div>
         </div>
 
         <div id="tab-concall" class="tab-panel">
           <div class="concall-panel-head">
-            <div class="claim-panel-kicker">CONCALL LIVE · TRANSLATE &amp; FACT-CHECK</div>
-            <h3 class="claim-panel-title">Translate earnings calls &amp; verify against the filing</h3>
-            <p class="claim-panel-sub">Pick a Q2 FY27 concall excerpt, record live from your mic, or upload an audio clip (.wav, .mp3, .webm, .m4a, .ogg). Saaras transcribes, Sarvam Translate renders your language, and Bhav verifies management numbers against the indexed PDF.</p>
+            <div class="claim-panel-kicker" data-i18n="concall.kicker">CONCALL LIVE · TRANSLATE &amp; FACT-CHECK</div>
+            <h3 class="claim-panel-title" data-i18n="concall.title">Translate earnings calls &amp; verify against the filing</h3>
+            <p class="claim-panel-sub" data-i18n="concall.sub">Pick a Q2 FY27 concall excerpt, record live from your mic, or upload an audio clip (.wav, .mp3, .webm, .m4a, .ogg). Saaras transcribes, Sarvam Translate renders your language, and Bhav verifies management numbers against the indexed PDF.</p>
           </div>
 
           <div class="concall-compact-bar" id="concallCompactBar" hidden>
-            <button type="button" class="concall-compact-toggle" id="concallInputsToggle" aria-expanded="false" aria-controls="concallControls">Change concall / Upload audio / Paste text</button>
+            <button type="button" class="concall-compact-toggle" id="concallInputsToggle" data-i18n="concall.toggle" aria-expanded="false" aria-controls="concallControls">Change concall / Upload audio / Paste text</button>
             <span class="concall-compact-current" id="concallCompactCurrent"></span>
           </div>
 
           <div class="concall-controls" id="concallControls">
             <div class="live-concall-bar" aria-label="Fetch live latest concall for any NSE or BSE stock">
               <div class="live-concall-head">
-                <span class="concall-samples-label">Fetch live latest concall (any NSE/BSE stock)</span>
+                <span class="concall-samples-label" data-i18n="concall.liveLabel">Fetch live latest concall (any NSE/BSE stock)</span>
                 <span class="live-concall-meta">BSE India · Screener.in fallback</span>
               </div>
               <form id="liveConcallForm" class="live-concall-form">
@@ -369,13 +385,13 @@
                   type="text"
                   id="liveConcallSymbolInput"
                   class="live-concall-input"
-                  placeholder="Company or NSE/BSE symbol (e.g. Infosys, TCS, ETERNAL, 500180)"
+                  data-i18n-placeholder="concall.livePlaceholder" placeholder="Company or NSE/BSE symbol (e.g. Infosys, TCS, ETERNAL, 500180)"
                   maxlength="24"
                   autocomplete="off"
                   spellcheck="false"
                   aria-label="NSE or BSE stock symbol"
                 />
-                <button type="submit" id="liveConcallFetchBtn" class="btn-action live-concall-btn">Fetch &amp; Translate</button>
+                <button type="submit" id="liveConcallFetchBtn" data-i18n="concall.fetchBtn" class="btn-action live-concall-btn">Fetch &amp; Translate</button>
               </form>
               <div class="live-concall-chips" aria-label="Quick live concall symbols">
                 <button type="button" class="concall-sample-btn live-concall-chip" data-live-symbol="TCS">TCS</button>
@@ -387,7 +403,7 @@
             </div>
 
             <div class="concall-samples-row" id="concallSamplesRow" aria-label="Sample Q2 FY27 concall excerpts">
-              <span class="concall-samples-label">1-Click Q2 FY27 Samples</span>
+              <span class="concall-samples-label" data-i18n="concall.samplesLabel">1-Click Q2 FY27 Samples</span>
               <button type="button" class="concall-sample-btn" data-sample-id="hdfc_q2_concall" data-fid="hdfc_bank_q2_fy27">HDFC Bank Q2</button>
               <button type="button" class="concall-sample-btn" data-sample-id="reliance_q2_concall" data-fid="reliance_q2_fy27">Reliance Q2</button>
               <button type="button" class="concall-sample-btn" data-sample-id="icici_q2_concall" data-fid="icici_bank_q2_fy27">ICICI Bank Q2</button>
@@ -395,7 +411,7 @@
 
             <div class="concall-toolbar">
               <label class="concall-lang-wrap">
-                <span>Translate to</span>
+                <span data-i18n="concall.translateTo">Translate to</span>
                 <select id="concallLangSelect" class="ws-select concall-lang-select" aria-label="Concall target language">
                   <option value="hi-IN" selected>Hindi (hi-IN)</option>
                   <option value="ta-IN">Tamil (ta-IN)</option>
@@ -412,53 +428,53 @@
               </label>
 
               <div class="concall-audio-actions">
-                <button type="button" id="concallMicBtn" class="btn-architectural concall-mic-btn" title="Record live concall audio via microphone">Record live mic</button>
+                <button type="button" id="concallMicBtn" data-i18n="concall.recordMic" class="btn-architectural concall-mic-btn" title="Record live concall audio via microphone">Record live mic</button>
                 <label class="btn-architectural concall-upload-label" for="concallAudioInput" title="Upload .wav, .mp3, .webm, .m4a, or .ogg (max 10 MB)">
-                  Upload audio
+                  <span data-i18n="concall.uploadAudio">Upload audio</span>
                   <input type="file" id="concallAudioInput" accept=".wav,.mp3,.webm,.m4a,.ogg,audio/*" style="display:none;" />
                 </label>
               </div>
             </div>
 
             <form id="concallForm" class="concall-form">
-              <textarea id="concallTranscriptInput" class="claim-textarea" rows="3" placeholder="Or paste a management commentary / concall transcript excerpt to translate and verify against the active Q2 FY27 filing…"></textarea>
+              <textarea id="concallTranscriptInput" class="claim-textarea" rows="3" data-i18n-placeholder="concall.pastePlaceholder" placeholder="Or paste a management commentary / concall transcript excerpt to translate and verify against the active Q2 FY27 filing…"></textarea>
               <div class="claim-form-actions">
-                <span id="concallInputHint" class="concall-input-hint">Max audio: 10 MB · Grounded in active filing</span>
-                <button type="submit" id="concallSubmitBtn" class="btn-action">Translate &amp; Fact-Check</button>
+                <span id="concallInputHint" data-i18n="concall.hint" class="concall-input-hint">Max audio: 10 MB · Grounded in active filing</span>
+                <button type="submit" id="concallSubmitBtn" data-i18n="concall.submitBtn" class="btn-action">Translate &amp; Fact-Check</button>
               </div>
             </form>
           </div>
 
           <div id="concallOutput" class="scroll-feed">
             <div class="empty-state">
-              <h3>Live Concall Translator &amp; Filing Verifier</h3>
-              <p>Click any Q2 FY27 sample concall above, record live speech, or upload an audio clip to see side-by-side translation and page-cited filing verification.</p>
+              <h3 data-i18n="concall.emptyTitle">Live Concall Translator &amp; Filing Verifier</h3>
+              <p data-i18n="concall.emptyDesc">Click any Q2 FY27 sample concall above, record live speech, or upload an audio clip to see side-by-side translation and page-cited filing verification.</p>
             </div>
           </div>
         </div>
 
         <div id="tab-brief" class="tab-panel">
           <div class="panel-action-bar">
-            <div class="panel-action-desc">A 60-second earnings brief read aloud by Bulbul in your selected language. Dub it into another Indian language with Content Studio.</div>
-            <div class="panel-action-buttons"><button type="button" id="genBriefBtn" class="btn-action">Generate Brief</button><label class="translate-to dub-to">into <select id="dubTargetSelect" class="translate-target" aria-label="Dub into language"></select></label><button type="button" id="dubBriefBtn" class="ws-upload-btn" title="Dub this earnings brief into another Indian language with Sarvam Content Studio">Dub Brief</button></div>
+            <div class="panel-action-desc" data-i18n="brief.desc">A 60-second earnings brief read aloud by Bulbul in your selected language. Dub it into another Indian language with Content Studio.</div>
+            <div class="panel-action-buttons"><button type="button" id="genBriefBtn" data-i18n="brief.genBtn" class="btn-action">Generate Brief</button><label class="translate-to dub-to"><span data-i18n="brief.into">into</span> <select id="dubTargetSelect" class="translate-target" aria-label="Dub into language"></select></label><button type="button" id="dubBriefBtn" data-i18n="brief.dubBtn" class="ws-upload-btn" title="Dub this earnings brief into another Indian language with Sarvam Content Studio">Dub Brief</button></div>
           </div>
           <div id="briefOutput" class="scroll-feed">
             <div class="empty-state">
-              <h3>60-Second Earnings Brief</h3>
-              <p>Covers headline revenue, profit, margin trajectory, key growth drivers, and watch-outs with playable audio and a downloadable WAV file.</p>
+              <h3 data-i18n="brief.emptyTitle">60-Second Earnings Brief</h3>
+              <p data-i18n="brief.emptyDesc">Covers headline revenue, profit, margin trajectory, key growth drivers, and watch-outs with playable audio and a downloadable WAV file.</p>
             </div>
           </div>
         </div>
 
         <div id="tab-flags" class="tab-panel">
           <div class="panel-action-bar">
-            <div class="panel-action-desc">Check the active filing for margin pressure, debt shifts, asset-quality stress, attrition, and guidance risks.</div>
-            <div class="panel-action-buttons"><button type="button" id="scanFlagsBtn" class="btn-action">Run Audit Scan</button><button type="button" id="prismTriageBtn" class="ws-upload-btn" title="Fast pre-buy read of tone, risk level, and caution, scored by Sarvam Prism">Pre-Buy Check</button><button type="button" id="coworkMemoBtn" class="ws-upload-btn" title="Generate a multi-angle Full Brief with thesis, bull/bear risks, financial highlights, and next-quarter watchpoints">Full Brief</button></div>
+            <div class="panel-action-desc" data-i18n="flags.desc">Check the active filing for margin pressure, debt shifts, asset-quality stress, attrition, and guidance risks.</div>
+            <div class="panel-action-buttons"><button type="button" id="scanFlagsBtn" data-i18n="flags.scanBtn" class="btn-action">Run Audit Scan</button><button type="button" id="prismTriageBtn" data-i18n="flags.preBuyBtn" class="ws-upload-btn" title="Fast pre-buy read of tone, risk level, and caution, scored by Sarvam Prism">Pre-Buy Check</button><button type="button" id="coworkMemoBtn" data-i18n="flags.fullBriefBtn" class="ws-upload-btn" title="Generate a multi-angle Full Brief with thesis, bull/bear risks, financial highlights, and next-quarter watchpoints">Full Brief</button></div>
           </div>
           <div id="flagsOutput" class="scroll-feed">
             <div class="empty-state">
-              <h3>Red-Flag &amp; Guidance Audit</h3>
-              <p>Surfaces high-priority financial watch-outs directly from the filing with exact figures and clickable source page verification.</p>
+              <h3 data-i18n="flags.emptyTitle">Red-Flag &amp; Guidance Audit</h3>
+              <p data-i18n="flags.emptyDesc">Surfaces high-priority financial watch-outs directly from the filing with exact figures and clickable source page verification.</p>
             </div>
           </div>
         </div>
@@ -467,9 +483,9 @@
           <div class="compare-controls">
             <div id="compareCheckboxes" class="check-row"></div>
             <div class="prompt-strip" style="padding:0;border:none;background:transparent;">
-              <button type="button" class="prompt-chip cmp-preset" data-q="Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table.">Revenue &amp; PAT Table</button>
-              <button type="button" class="prompt-chip cmp-preset" data-q="Compare operating margins, profitability, and balance sheet strength (cash, debt, or capital adequacy) across these companies.">Margins &amp; Balance Sheet</button>
-              <button type="button" class="prompt-chip cmp-preset" data-q="Summarize the single biggest growth driver and biggest risk for each company in Q2 FY27.">Drivers vs. Risks</button>
+              <button type="button" class="prompt-chip cmp-preset" data-q="Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table." data-i18n="compare.preset1">Revenue &amp; PAT Table</button>
+              <button type="button" class="prompt-chip cmp-preset" data-q="Compare operating margins, profitability, and balance sheet strength (cash, debt, or capital adequacy) across these companies." data-i18n="compare.preset2">Margins &amp; Balance Sheet</button>
+              <button type="button" class="prompt-chip cmp-preset" data-q="Summarize the single biggest growth driver and biggest risk for each company in Q2 FY27." data-i18n="compare.preset3">Drivers vs. Risks</button>
             </div>
             <form id="compareForm" style="display:flex;gap:10px;">
               <input
@@ -478,13 +494,13 @@
                 class="composer-input"
                 value="Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table."
               />
-              <button type="submit" id="runCompareBtn" class="btn-action">Compare</button>
+              <button type="submit" id="runCompareBtn" data-i18n="compare.btn" class="btn-action">Compare</button>
             </form>
           </div>
           <div id="compareOutput" class="scroll-feed">
             <div class="empty-state">
-              <h3>Side-by-Side Filing Comparison</h3>
-              <p>Compare 2 or 3 Nifty 50 filings side by side. Every cell citation links directly to that company's PDF page.</p>
+              <h3 data-i18n="compare.emptyTitle">Side-by-Side Filing Comparison</h3>
+              <p data-i18n="compare.emptyDesc">Compare 2 or 3 Nifty 50 filings side by side. Every cell citation links directly to that company's PDF page.</p>
             </div>
           </div>
         </div>
@@ -492,19 +508,19 @@
 
       <section class="ws-right">
         <div id="inspectorHeader" class="inspector-header">
-          <button type="button" id="backToResearchBtn" class="inspector-back-btn">← Back to Research</button>
+          <button type="button" id="backToResearchBtn" data-i18n="inspector.backBtn" class="inspector-back-btn">← Back to Research</button>
           <div class="inspector-title-group">
-            <div class="inspector-kicker">Cited Page Inspector</div>
-            <div id="inspectorTitle" class="inspector-title">Select a filing or citation…</div>
+            <div class="inspector-kicker" data-i18n="inspector.kicker">Cited Page Inspector</div>
+            <div id="inspectorTitle" data-i18n="inspector.selectPrompt" class="inspector-title">Select a filing or citation…</div>
           </div>
           <span id="inspectorParser" class="inspector-parser">Sarvam Vision</span>
         </div>
 
         <div class="inspector-toolbar">
           <div class="seg-group">
-            <button type="button" class="seg-btn active" data-view="pdf">PDF Page</button>
-            <button type="button" class="seg-btn" data-view="split">Side-by-Side</button>
-            <button type="button" class="seg-btn" data-view="markdown">Vision MD</button>
+            <button type="button" class="seg-btn active" data-view="pdf" data-i18n="inspector.viewPdf">PDF Page</button>
+            <button type="button" class="seg-btn" data-view="split" data-i18n="inspector.viewSplit">Side-by-Side</button>
+            <button type="button" class="seg-btn" data-view="markdown" data-i18n="inspector.viewMd">Vision MD</button>
           </div>
           <div class="tool-ctrl-group">
             <button type="button" id="zoomOutBtn" class="icon-btn" title="Zoom Out">−</button>
@@ -517,14 +533,14 @@
             <button type="button" id="nextPageBtn" class="icon-btn" title="Next Page">→</button>
           </div>
           <button type="button" id="analyzeVisualsBtn" class="visual-pill-btn" title="Token Factory · Gemma 4 reads this page image and explains its charts and tables" disabled>
-            <span class="visual-pill-dot" aria-hidden="true"></span><span class="visual-pill-label">Analyze Visuals · Gemma 4</span>
+            <span class="visual-pill-dot" aria-hidden="true"></span><span class="visual-pill-label" data-i18n="inspector.analyzeVisuals">Analyze Visuals · Gemma 4</span>
           </button>
         </div>
 
         <div id="inspectorBody" class="inspector-body">
           <div class="empty-state">
-            <h3>Document Verification</h3>
-            <p>Rendered PDF pages and Sarvam Vision tables appear here whenever you click a KPI cell or inline page citation.</p>
+            <h3 data-i18n="inspector.emptyTitle">Document Verification</h3>
+            <p data-i18n="inspector.emptyDesc">Rendered PDF pages and Sarvam Vision tables appear here whenever you click a KPI cell or inline page citation.</p>
           </div>
         </div>
       </section>
@@ -545,18 +561,18 @@
   <div id="uploadModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="uploadModalTitle">Index Corporate Filing</h3>
+        <h3 id="uploadModalTitle" data-i18n="upload.title">Index Corporate Filing</h3>
         <button type="button" id="closeUploadBtn" class="icon-btn">✕</button>
       </div>
       <div id="dropzone" class="dropzone">
-        <div class="micro-label" style="color:var(--gold);margin-bottom:6px;">Drop PDF Filing Here</div>
-        <div style="font-size:12.5px;color:var(--text-stone);">Or click to browse annual reports, earnings releases, or concall transcripts</div>
+        <div class="micro-label" data-i18n="upload.dropTitle" style="color:var(--gold);margin-bottom:6px;">Drop PDF Filing Here</div>
+        <div data-i18n="upload.dropSub" style="font-size:12.5px;color:var(--text-stone);">Or click to browse annual reports, earnings releases, or concall transcripts</div>
         <input type="file" id="pdfFileInput" accept=".pdf" style="display:none;" />
       </div>
       <div id="uploadStatus" style="font-size:12px;color:var(--text-stone);min-height:20px;margin-bottom:14px;"></div>
       <div class="modal-footer">
-        <button type="button" id="cancelUploadBtn" class="btn-architectural">Cancel</button>
-        <button type="button" id="submitUploadBtn" class="btn-action" disabled>Ingest via Vision</button>
+        <button type="button" id="cancelUploadBtn" data-i18n="upload.cancel" class="btn-architectural">Cancel</button>
+        <button type="button" id="submitUploadBtn" data-i18n="upload.submit" class="btn-action" disabled>Ingest via Vision</button>
       </div>
     </div>
   </div>
@@ -580,6 +596,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@sarvam/voice-agents-embed@1.0.0" defer></script>
   <!-- three.min.js (~608 KB) is lazy-loaded by hero3d.js after window load / idle so it never blocks first paint. -->
   <script src="/static/hero3d.js" defer></script>
+  <script src="/static/i18n.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

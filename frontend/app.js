@@ -117,6 +117,14 @@
 
   const $ = (id) => document.getElementById(id);
 
+  function i18nT(key, fallback) {
+    if (window.BhavI18n && typeof window.BhavI18n.t === "function") {
+      const val = window.BhavI18n.t(key);
+      if (val && val !== key) return val;
+    }
+    return fallback || key;
+  }
+
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -154,17 +162,16 @@
   // Phones: compact select labels (company only / language name only) so nothing truncates at 16px.
   const LANG_SHORT = {
     "en-IN": "English",
-    "hi-IN": "Hindi/Hinglish",
-    "ta-IN": "Tamil",
-    "te-IN": "Telugu",
-    "kn-IN": "Kannada",
-    "bn-IN": "Bengali",
-    "mr-IN": "Marathi",
-    "gu-IN": "Gujarati",
-    "ml-IN": "Malayalam",
-    "pa-IN": "Punjabi",
-    "od-IN": "Odia",
-    "od-IN": "Odia",
+    "hi-IN": "हिन्दी",
+    "ta-IN": "தமிழ்",
+    "te-IN": "తెలుగు",
+    "kn-IN": "ಕನ್ನಡ",
+    "bn-IN": "বাংলা",
+    "mr-IN": "मराठी",
+    "gu-IN": "ગુજરાતી",
+    "ml-IN": "മലയാളം",
+    "pa-IN": "ਪੰਜਾਬੀ",
+    "od-IN": "ଓଡ଼ିଆ",
   };
   function applyCompactSelectLabels() {
     const compact = isMobileWorkspace();
@@ -214,6 +221,25 @@
       "concall-result-open",
       tabName === "concall" && !!concallTab && concallTab.classList.contains("concall-has-result")
     );
+    if (tabName === "brief") {
+      syncBriefPanelLanguage();
+    }
+  }
+
+  function syncBriefPanelLanguage() {
+    const lang = ($("langSelect") && $("langSelect").value) || "en-IN";
+    const fid = state.activeFilingId;
+    const cached = fid ? state.lastBriefByFiling[fid] : null;
+    if (cached && cached.lang && cached.lang !== lang) {
+      delete state.lastBriefByFiling[fid];
+      const briefOut = $("briefOutput");
+      if (briefOut) {
+        briefOut.innerHTML =
+          '<div class="empty-state"><h3>' + escapeHtml(i18nT("brief.emptyTitle", "60-Second Earnings Brief")) + "</h3>" +
+          "<p>" + escapeHtml(i18nT("brief.emptyDesc", "Covers headline revenue, profit, margin trajectory, key growth drivers, and watch-outs with playable audio and a downloadable WAV file.")) + "</p></div>";
+      }
+      refreshDubTargets();
+    }
   }
 
   function resolveFilingIdFromCompany(companyLabel) {
@@ -388,7 +414,7 @@
     wrap.innerHTML =
       '<div class="audio-deck-label"><span>Audio · WAV</span></div>' +
       '<div class="audio-controls-row">' +
-      '<button type="button" class="play-btn" title="Play / Pause">▶</button>' +
+      '<button type="button" class="play-btn" title="' + escapeHtml(i18nT("brief.play", "Play") + " / " + i18nT("brief.pause", "Pause")) + '">▶</button>' +
       '<canvas class="wave-canvas" width="420" height="36"></canvas>' +
       '<span class="audio-time">0:00 / 0:00</span>' +
       "</div>" +
@@ -397,7 +423,7 @@
       '<button type="button" class="speed-btn active" data-rate="1">1.0x</button>' +
       '<button type="button" class="speed-btn" data-rate="1.25">1.25x</button>' +
       '<button type="button" class="speed-btn" data-rate="1.5">1.5x</button></div>' +
-      '<a class="dl-btn" href="' + srcUrl + '" download="' + escapeHtml(filenameStem || "bhav_brief") + '.wav">↓ Export .wav</a>' +
+      '<a class="dl-btn" href="' + srcUrl + '" download="' + escapeHtml(filenameStem || "bhav_brief") + '.wav">↓ ' + escapeHtml(i18nT("brief.download", "Export .wav")) + '</a>' +
       "</div>";
 
     const playBtn = wrap.querySelector(".play-btn");
@@ -689,17 +715,27 @@
   function renderSamplePrompts() {
     const container = $("samplePrompts");
     if (!container) return;
-    const basePrompts = SAMPLE_PROMPTS[state.activeFilingId] || [
-      { label: "Revenue & Profit Summary", q: "Summarize headline revenue, profit, and margins in this filing with exact page citations." },
-      { label: "Key Risks & Outlook", q: "What are the main financial watch-outs or management outlook disclosures in this filing?" },
-    ];
-    const prompts = [RESOLUTION_PROMPT].concat(basePrompts);
+    const activeLang = ($("langSelect") && $("langSelect").value) || "en-IN";
+    const basePrompts = activeLang !== "en-IN"
+      ? [
+          { label: i18nT("chip.revPat", "Revenue & Net Profit"), q: "Summarize headline revenue, profit after tax (PAT), and YoY growth in this filing with exact [Page N] citations." },
+          { label: i18nT("chip.marginsDebt", "Margins & Debt"), q: "Summarize operating margins or NIM, debt, cash, and balance sheet strength in this filing with exact [Page N] citations." },
+          { label: i18nT("chip.outlookRisk", "Outlook & Key Risks"), q: "What are the key growth drivers, guidance, and biggest financial risks disclosed in this filing with [Page N] citations?" },
+        ]
+      : (SAMPLE_PROMPTS[state.activeFilingId] || [
+          { label: "Revenue & Profit Summary", q: "Summarize headline revenue, profit, and margins in this filing with exact page citations." },
+          { label: "Key Risks & Outlook", q: "What are the main financial watch-outs or management outlook disclosures in this filing?" },
+        ]);
+    const resPrompt = activeLang !== "en-IN"
+      ? Object.assign({}, RESOLUTION_PROMPT, { label: i18nT("chip.beforeYouBuy", RESOLUTION_PROMPT.label) })
+      : RESOLUTION_PROMPT;
+    const prompts = [resPrompt].concat(basePrompts);
     container.innerHTML = prompts
       .map((p) => '<button type="button" class="prompt-chip' + (p.resolution ? " resolution-chip" : "") + '" data-q="' + escapeHtml(p.q) + '">' + escapeHtml(p.label) + "</button>")
       .join("");
     container.insertAdjacentHTML(
       "beforeend",
-      '<button type="button" class="prompt-chip dictate-chip" id="dictateChip" title="Dictate a question with Sarvam Dictate: formatted numbers and financial terms, placed in the box so you can review it before asking">Dictate a question</button>'
+      '<button type="button" class="prompt-chip dictate-chip" id="dictateChip" title="Dictate a question with Sarvam Dictate: formatted numbers and financial terms, placed in the box so you can review it before asking">' + escapeHtml(i18nT("ask.dictate", "Dictate a question")) + '</button>'
     );
     renderClaimPresets();
     container.querySelectorAll(".prompt-chip:not(.dictate-chip)").forEach((btn) => {
@@ -1767,7 +1803,7 @@
     const lang = $("langSelect").value;
     const out = $("briefOutput");
     $("genBriefBtn").disabled = true;
-    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Writing the 60-second brief and voicing it in your language…</div>';
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("brief.loading", "Writing the 60-second brief and voicing it in your language…")) + '</div>';
     try {
       const res = await fetch("/api/audio-brief", {
         method: "POST",
@@ -1817,7 +1853,7 @@
 
       card.innerHTML =
         '<div class="msg-meta"><span>60s Audio Brief · ' + escapeHtml(lang) + "</span>" + caption + "</div>" +
-        '<div class="spoken-script-box"><strong>Spoken script</strong>' + escapeHtml(data.spoken_text || qa.spoken_summary) + "</div>" +
+        '<div class="spoken-script-box"><strong>' + escapeHtml(i18nT("brief.spokenScript", "Spoken script")) + '</strong>' + escapeHtml(data.spoken_text || qa.spoken_summary) + "</div>" +
         '<div class="msg-body">' + bodyHtml + "</div>" +
         sourcesRow(missing);
       if (data.audio_base64) {
@@ -3129,19 +3165,20 @@
   }
 
   async function ensureBriefForDub(fid) {
+    const currentLang = ($("langSelect") && $("langSelect").value) || "en-IN";
     const cached = state.lastBriefByFiling[fid];
-    if (cached && cached.text) return cached;
+    if (cached && cached.text && cached.lang === currentLang) return cached;
     const res = await fetch("/api/audio-brief", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filing_id: fid, language_code: "en-IN" }),
+      body: JSON.stringify({ filing_id: fid, language_code: currentLang }),
     });
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       throw new Error(typeof errBody.detail === "string" ? errBody.detail : "HTTP " + res.status);
     }
     const data = await res.json();
-    renderBriefCard(data, fid, "en-IN");
+    renderBriefCard(data, fid, currentLang);
     return state.lastBriefByFiling[fid];
   }
 
@@ -3562,16 +3599,48 @@
       });
     }
 
+    if (window.BhavI18n && typeof window.BhavI18n.init === "function") {
+      window.BhavI18n.init();
+    }
+
+    window.addEventListener("bhav:languagechange", (e) => {
+      const lang = (e && e.detail && e.detail.lang) || ($("langSelect") && $("langSelect").value) || "en-IN";
+      if ($("concallLangSelect")) $("concallLangSelect").value = lang;
+      refreshDubTargets();
+      renderSamplePrompts();
+      syncBriefPanelLanguage();
+      applyCompactSelectLabels();
+      if ($("apiStatusText") && typeof state.apiLive === "boolean") {
+        $("apiStatusText").textContent = state.apiLive
+          ? i18nT("header.connected", "Sarvam connected")
+          : i18nT("header.offline", "Offline mode");
+      }
+      if (state.inspectorData && state.inspectorNumPages && $("pageCounter")) {
+        $("pageCounter").textContent = isMobileWorkspace()
+          ? state.inspectorData.page + "/" + state.inspectorNumPages
+          : i18nT("inspector.pagePrefix", "Page") + " " + state.inspectorData.page + " / " + state.inspectorNumPages;
+      }
+    });
+
     try {
       const h = await (await fetch("/health")).json();
       const live = Boolean(h.sarvam_api_configured);
-      $("apiStatusText").textContent = live ? "Sarvam connected" : "Offline mode";
+      state.apiLive = live;
+      $("apiStatusText").textContent = live
+        ? i18nT("header.connected", "Sarvam connected")
+        : i18nT("header.offline", "Offline mode");
     } catch {
-      $("apiStatusText").textContent = "Offline";
+      state.apiLive = false;
+      $("apiStatusText").textContent = i18nT("header.offline", "Offline mode");
     }
 
     initConcallAndMarketUi();
     await refreshFilings("hdfc_bank_q2_fy27");
+    if (window.BhavI18n && typeof window.BhavI18n.getLanguage === "function") {
+      const savedLang = window.BhavI18n.getLanguage();
+      if ($("concallLangSelect")) $("concallLangSelect").value = savedLang;
+      renderSamplePrompts();
+    }
     initVoiceAgent();
   }
 
