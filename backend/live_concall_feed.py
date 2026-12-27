@@ -702,7 +702,11 @@ async def translate_live_concall(
     t_total = time.perf_counter()
     input_symbol, resolved_symbol = normalize_concall_symbol(raw_symbol)
     lang = target_language if target_language in SUPPORTED_LANGUAGES else "hi-IN"
-    lang_name = SUPPORTED_LANGUAGES.get(lang, "Hindi")
+    _lang_meta = SUPPORTED_LANGUAGES.get(lang)
+    if isinstance(_lang_meta, dict):
+        lang_name = str(_lang_meta.get("label") or _lang_meta.get("name") or lang)
+    else:
+        lang_name = str(_lang_meta or "Hindi")
 
     pipeline_trace: list[dict[str, Any]] = []
 

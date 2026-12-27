@@ -615,6 +615,12 @@ class SarvamClient:
         chosen_model = model or self.translate_model
         clean_text = text.strip()[:1000]
         protected_text, fiscal_tokens = _protect_fiscal_tokens(clean_text)
+        # Fiscal-token placeholders are longer than the tags they replace, so a 1000-char
+        # input can exceed Mayura's 1000-char limit after protection (HTTP 400). Trim the
+        # input until the protected payload fits.
+        while len(protected_text) > 1000 and clean_text:
+            clean_text = clean_text[: len(clean_text) - (len(protected_text) - 1000)].rstrip()
+            protected_text, fiscal_tokens = _protect_fiscal_tokens(clean_text)
         payload = {
             "input": protected_text,
             "source_language_code": source_language_code,
