@@ -45,6 +45,7 @@ from backend.rag import (
     ensure_pipeline_trace,
     generate_cowork_research_memo,
     generate_money_check_scorecard,
+    is_money_check_localized,
     get_preset_claim_check,
     get_preset_money_check,
     list_claim_check_presets,
@@ -288,7 +289,7 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
     """1-Click Pre-Buy Money Check Scorecard: 4-point grounded verdict + Sarvam Prism badge."""
     lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
     hit = demo_cache.get("money-check", req.filing_id, "", lang)
-    if hit is not None:
+    if hit is not None and is_money_check_localized(hit, lang):
         return ensure_pipeline_trace(hit, "money-check", cached=True)
     preset = get_preset_money_check(req.filing_id, lang)
     if preset is not None:
@@ -308,7 +309,7 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
             idx, language_code=lang, client=SarvamClient(api_key="")
         )
     payload = ensure_pipeline_trace(payload, "money-check", cached=False)
-    if _is_live_response(payload):
+    if _is_live_response(payload) and is_money_check_localized(payload, lang):
         demo_cache.put("money-check", req.filing_id, "", lang, payload)
     return payload
 

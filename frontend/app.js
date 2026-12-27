@@ -117,12 +117,25 @@
 
   const $ = (id) => document.getElementById(id);
 
-  function i18nT(key, fallback) {
+  function i18nT(key, fallback, vars) {
     if (window.BhavI18n && typeof window.BhavI18n.t === "function") {
-      const val = window.BhavI18n.t(key);
+      const val = vars ? window.BhavI18n.t(key, vars) : window.BhavI18n.t(key);
       if (val && val !== key) return val;
     }
-    return fallback || key;
+    let out = fallback || key;
+    if (vars && typeof vars === "object") {
+      Object.keys(vars).forEach((k) => {
+        out = out.split("{" + k + "}").join(String(vars[k]));
+      });
+    }
+    return out;
+  }
+
+  function translateKpiLabel(label) {
+    if (window.BhavI18n && typeof window.BhavI18n.translateKpi === "function") {
+      return window.BhavI18n.translateKpi(label);
+    }
+    return label || "";
   }
 
   function escapeHtml(str) {
@@ -514,7 +527,7 @@
       const kpis = (f.kpis || []).slice(0, 3);
       const metricsHtml = kpis.map((k) =>
         '<div class="flc-metric-row">' +
-        '<span class="flc-metric-label">' + escapeHtml(k.label) + "</span>" +
+        '<span class="flc-metric-label">' + escapeHtml(translateKpiLabel(k.label)) + "</span>" +
         '<span><span class="flc-metric-val">' + escapeHtml(k.value) + '</span><span class="flc-metric-delta">' + escapeHtml(k.delta || "") + "</span></span>" +
         "</div>"
       ).join("");
@@ -704,7 +717,7 @@
     kpis.forEach((k) => {
       html +=
         '<button type="button" class="kpi-cell" data-fid="' + escapeHtml(filing.filing_id) + '" data-page="' + (k.page || 1) + '">' +
-        '<div class="kpi-cell-top"><span class="kpi-cell-label">' + escapeHtml(k.label) + '</span><span class="kpi-cell-page">p.' + (k.page || 1) + "</span></div>" +
+        '<div class="kpi-cell-top"><span class="kpi-cell-label">' + escapeHtml(translateKpiLabel(k.label)) + '</span><span class="kpi-cell-page">p.' + (k.page || 1) + "</span></div>" +
         '<div class="kpi-cell-value">' + escapeHtml(k.value) + "</div>" +
         '<div class="kpi-cell-delta ' + escapeHtml(k.tone || "neutral") + '">' + escapeHtml(k.delta || "") + "</div>" +
         "</button>";
@@ -1310,7 +1323,7 @@
     btn.disabled = !state.inspectorData || state.visualBusy;
     btn.classList.toggle("is-loading", state.visualBusy);
     const label = btn.querySelector(".visual-pill-label");
-    if (label) label.textContent = state.visualBusy ? "Analyzing page · Gemma 4…" : "Analyze Visuals · Gemma 4";
+    if (label) label.textContent = state.visualBusy ? i18nT("card.analyzingVisuals", "Analyzing page · Gemma 4…") : i18nT("inspector.analyzeVisuals", "Analyze Visuals · Gemma 4");
   }
 
   function buildVisualPanel() {
@@ -1816,7 +1829,7 @@
       updateTelemetry({
         llmMs: data.brief.latency_ms,
         ttsMs: data.tts_latency_ms,
-        actionLabel: "Audio Brief (" + lang + ") · " + Math.round(data.brief.latency_ms || 0) + " ms",
+        actionLabel: i18nT("card.audioBrief", "Audio Brief") + " (" + lang + ") · " + Math.round(data.brief.latency_ms || 0) + " ms",
       });
     } catch (err) {
       out.innerHTML = '<div class="empty-state"><h3>Brief failed</h3><p>' + escapeHtml(err.message) + "</p></div>";
@@ -1852,7 +1865,7 @@
       });
 
       card.innerHTML =
-        '<div class="msg-meta"><span>60s Audio Brief · ' + escapeHtml(lang) + "</span>" + caption + "</div>" +
+        '<div class="msg-meta"><span>' + escapeHtml(i18nT("card.audioBrief60s", "60s Audio Brief")) + " · " + escapeHtml(lang) + "</span>" + caption + "</div>" +
         '<div class="spoken-script-box"><strong>' + escapeHtml(i18nT("brief.spokenScript", "Spoken script")) + '</strong>' + escapeHtml(data.spoken_text || qa.spoken_summary) + "</div>" +
         '<div class="msg-body">' + bodyHtml + "</div>" +
         sourcesRow(missing);
@@ -2570,7 +2583,7 @@
       _activeVerdictAudio = null;
     }
     if (_activeVerdictBtn) {
-      _activeVerdictBtn.textContent = _activeVerdictBtn.dataset.defaultLabel || "Hear summary";
+      _activeVerdictBtn.textContent = _activeVerdictBtn.dataset.defaultLabel || i18nT("card.hearSummary", "Hear summary");
       _activeVerdictBtn.classList.remove("is-playing");
       _activeVerdictBtn.disabled = false;
       _activeVerdictBtn = null;
@@ -2585,11 +2598,11 @@
       return;
     }
     _stopVerdictAudio();
-    const defaultLabel = opts.defaultLabel || btn.dataset.defaultLabel || "Hear summary";
+    const defaultLabel = opts.defaultLabel || btn.dataset.defaultLabel || i18nT("card.hearSummary", "Hear summary");
     btn.dataset.defaultLabel = defaultLabel;
     const lang = opts.languageCode || ($("langSelect") && $("langSelect").value) || "en-IN";
     btn.disabled = true;
-    btn.textContent = "Loading audio…";
+    btn.textContent = i18nT("card.loadingAudio", "Loading audio…");
     if (noteEl) noteEl.textContent = "";
     try {
       const res = await fetch("/api/tts", {
@@ -2714,8 +2727,8 @@
     const card = document.createElement("div");
     card.className = "msg-card assistant money-check-card";
     card.innerHTML =
-      '<div class="msg-meta"><span>Before you buy</span></div>' +
-      '<div class="msg-body"><span class="spinner"></span> Running 4-point pre-buy filing check (Growth, Margins, Balance Sheet, Watch-Out)…</div>';
+      '<div class="msg-meta"><span>' + escapeHtml(i18nT("card.beforeYouBuy", "Before you buy")) + "</span></div>" +
+      '<div class="msg-body"><span class="spinner"></span> ' + escapeHtml(i18nT("card.runningCheck", "Running 4-point pre-buy filing check (Growth, Margins, Balance Sheet, Watch-Out)…")) + "</div>";
     feed.prepend(card);
 
     try {
@@ -2737,18 +2750,23 @@
       const prismParts = Object.keys(prismDec).slice(0, 3).map((k) => k.replace(/_/g, " ") + ": " + prismDec[k]);
       const tilesHtml = items.map((it) => {
         const badge = (it.badge || "amber").toLowerCase();
-        const badgeLabel = badge === "green" ? "GREEN" : badge === "red" ? "RED" : "AMBER";
+        const badgeLabel = badge === "green"
+          ? i18nT("card.badgeGreen", "GREEN")
+          : badge === "red"
+            ? i18nT("card.badgeRed", "RED")
+            : i18nT("card.badgeAmber", "AMBER");
         const pg = Number(it.page) || 1;
+        const verifyLabel = i18nT("card.verifyOnPage", "Verify on p." + pg, { page: pg });
         return (
           '<div class="mc-tile mc-' + escapeHtml(badge) + '">' +
           '<div class="mc-tile-head">' +
           '<span class="mc-tile-title">' + escapeHtml(it.title || it.key) + "</span>" +
-          '<span class="mc-badge mc-badge-' + escapeHtml(badge) + '">' + badgeLabel + "</span>" +
+          '<span class="mc-badge mc-badge-' + escapeHtml(badge) + '">' + escapeHtml(badgeLabel) + "</span>" +
           "</div>" +
           '<div class="mc-metric">' + escapeHtml(it.metric || "") + "</div>" +
           '<div class="mc-detail">' + renderRichMarkdown(it.detail || "", fid) + "</div>" +
           '<div class="mc-tile-foot">' +
-          '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">Verify on p.' + pg + "</button>" +
+          '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(verifyLabel) + "</button>" +
           "</div>" +
           "</div>"
         );
@@ -2756,31 +2774,34 @@
 
       const grounding = data.grounding || {};
       const verifiedNote = grounding.hallucination_free
-        ? "✓ Verified · " + (grounding.checked_count || 0) + " figures"
-        : "Check cited pages";
+        ? "✓ " + i18nT("card.verifiedFigures", "Verified · " + (grounding.checked_count || 0) + " figures", { n: grounding.checked_count || 0 })
+        : i18nT("card.checkCitedPages", "Check cited pages");
+      const hearLabel = i18nT("card.hearSummary", "Hear summary");
+      const savePngLabel = i18nT("card.saveCardPng", "Save card (PNG)");
+      const copyVerdictLabel = i18nT("card.copyVerdict", "Copy verdict");
 
       card.innerHTML =
-        '<div class="msg-meta"><span>Before you buy · ' + escapeHtml(data.company || fid) + "</span>" +
+        '<div class="msg-meta"><span>' + escapeHtml(i18nT("card.beforeYouBuy", "Before you buy")) + " · " + escapeHtml(data.company || fid) + "</span>" +
         '<span class="meta-caption"><span class="meta-verified">' + escapeHtml(verifiedNote) + "</span>" +
         '<span class="meta-dot">·</span><span>' + fmtSecs(data.latency_ms) + "</span></span></div>" +
-        '<div class="mc-verdict" style="margin-top:0;margin-bottom:8px;padding-top:0;border-top:none;"><strong>Summary:</strong> ' + escapeHtml(data.overall_verdict || "") + "</div>" +
+        '<div class="mc-verdict" style="margin-top:0;margin-bottom:8px;padding-top:0;border-top:none;"><strong>' + escapeHtml(i18nT("card.summaryLabel", "Summary:")) + "</strong> " + escapeHtml(data.overall_verdict || "") + "</div>" +
         '<div class="card-action-row" style="margin-top:0;margin-bottom:10px;">' +
-        '<button type="button" class="btn-card-action" id="mcHearBtn">Hear summary</button>' +
-        '<button type="button" class="btn-card-action" id="mcSavePngBtn">Save card (PNG)</button>' +
-        '<button type="button" class="btn-card-action" id="mcCopyBtn">Copy verdict</button>' +
+        '<button type="button" class="btn-card-action" id="mcHearBtn">' + escapeHtml(hearLabel) + "</button>" +
+        '<button type="button" class="btn-card-action" id="mcSavePngBtn">' + escapeHtml(savePngLabel) + "</button>" +
+        '<button type="button" class="btn-card-action" id="mcCopyBtn">' + escapeHtml(copyVerdictLabel) + "</button>" +
         "</div>" +
         '<div class="hear-summary-note" id="mcHearNote" aria-live="polite"></div>' +
         '<div class="mc-grid">' + tilesHtml + "</div>" +
         '<div class="mc-invest-box">' +
         '<div class="mc-invest-row">' +
-        '<label class="mc-invest-label" for="mcInvestAmount">I plan to invest</label>' +
+        '<label class="mc-invest-label" for="mcInvestAmount">' + escapeHtml(i18nT("card.planToInvest", "I plan to invest")) + "</label>" +
         '<span class="mc-invest-input-wrap"><span class="mc-invest-rupee">₹</span><input type="text" id="mcInvestAmount" class="mc-invest-input" inputmode="numeric" placeholder="1,00,000" value="1,00,000" aria-label="Planned investment amount in rupees" /></span>' +
         '<button type="button" class="mc-invest-chip" data-amt="25000">₹25,000</button>' +
         '<button type="button" class="mc-invest-chip" data-amt="50000">₹50,000</button>' +
         '<button type="button" class="mc-invest-chip" data-amt="100000">₹1,00,000</button>' +
         "</div>" +
         '<div class="mc-invest-output" id="mcInvestOutput">' + buildInvestWatchoutHtml(100000, data, fid, state.marketQuotes && state.marketQuotes[fid]) + "</div>" +
-        '<div class="mc-invest-disclaimer">Not investment advice — verify every figure directly with the cited filing pages.</div>' +
+        '<div class="mc-invest-disclaimer">' + escapeHtml(i18nT("card.notAdvice", "Not investment advice — verify every figure directly with the cited filing pages.")) + "</div>" +
         "</div>" +
         renderPipelineTrace(data.pipeline_trace || []);
 
@@ -2808,7 +2829,7 @@
       const mcHearBtn = card.querySelector("#mcHearBtn");
       const mcHearNote = card.querySelector("#mcHearNote");
       if (mcHearBtn) {
-        mcHearBtn.addEventListener("click", () => playSpokenSummary(mcHearBtn, mcSummaryText, mcHearNote));
+        mcHearBtn.addEventListener("click", () => playSpokenSummary(mcHearBtn, mcSummaryText, mcHearNote, { languageCode: lang, defaultLabel: hearLabel }));
       }
       const mcSavePngBtn = card.querySelector("#mcSavePngBtn");
       if (mcSavePngBtn) {
@@ -2838,10 +2859,10 @@
             "\nNot investment advice.";
           try {
             await navigator.clipboard.writeText(txt);
-            mcCopyBtn.textContent = "Copied ✓";
-            setTimeout(() => { mcCopyBtn.textContent = "Copy verdict"; }, 1800);
+            mcCopyBtn.textContent = i18nT("card.copied", "Copied ✓");
+            setTimeout(() => { mcCopyBtn.textContent = i18nT("card.copyVerdict", "Copy verdict"); }, 1800);
           } catch {
-            mcCopyBtn.textContent = "Copy manually";
+            mcCopyBtn.textContent = i18nT("card.copyManual", "Copy manually");
           }
         });
       }
@@ -2929,9 +2950,10 @@
             ? "claim-stamp-misleading"
             : "claim-stamp-not-stated";
       const pages = Array.isArray(data.cited_pages) ? data.cited_pages : [];
-      const citeChips = pages.map((pg) =>
-        '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + Number(pg) + '">Verify on p.' + Number(pg) + "</button>"
-      ).join("");
+      const citeChips = pages.map((pg) => {
+        const pgNum = Number(pg);
+        return '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + pgNum + '">' + escapeHtml(i18nT("card.verifyOnPage", "Verify on p." + pgNum, { page: pgNum })) + "</button>";
+      }).join("");
 
       const shareText =
         "Bhav Filing Check [" + verdict + "] — " + (data.company || fid) + "\n" +
@@ -2945,16 +2967,16 @@
         '<div class="claim-verdict-top">' +
         '<span class="claim-stamp ' + stampCls + '">' + escapeHtml(verdict) + "</span>" +
         '<span class="meta-caption">' + escapeHtml(data.company || fid) + ' · ' + fmtSecs(data.latency_ms) + "</span>" +
-        '<button type="button" class="claim-copy-btn" id="copyVerdictCardBtn">Copy verdict</button>' +
-        '<button type="button" class="claim-copy-btn" id="claimSavePngBtn">Save card (PNG)</button>' +
-        '<button type="button" class="claim-copy-btn" id="claimHearBtn">Hear summary</button>' +
+        '<button type="button" class="claim-copy-btn" id="copyVerdictCardBtn">' + escapeHtml(i18nT("card.copyVerdict", "Copy verdict")) + "</button>" +
+        '<button type="button" class="claim-copy-btn" id="claimSavePngBtn">' + escapeHtml(i18nT("card.saveCardPng", "Save card (PNG)")) + "</button>" +
+        '<button type="button" class="claim-copy-btn" id="claimHearBtn">' + escapeHtml(i18nT("card.hearSummary", "Hear summary")) + "</button>" +
         "</div>" +
         '<div class="claim-quote">“' + escapeHtml(claim) + "”</div>" +
         '<h4 class="claim-headline">' + escapeHtml(data.headline || "") + "</h4>" +
         '<div class="claim-explanation">' + renderRichMarkdown(data.explanation || "", fid) + "</div>" +
-        '<div class="claim-fact-box"><strong>Actual Filing Fact:</strong> ' + renderRichMarkdown(data.actual_filing_fact || "", fid) + "</div>" +
+        '<div class="claim-fact-box"><strong>' + escapeHtml(i18nT("card.actualFilingFact", "Actual Filing Fact:")) + "</strong> " + renderRichMarkdown(data.actual_filing_fact || "", fid) + "</div>" +
         '<div class="hear-summary-note" id="claimHearNote" aria-live="polite"></div>' +
-        (citeChips ? '<div class="sources-row"><span class="sources-label">Proof</span>' + citeChips + "</div>" : "") +
+        (citeChips ? '<div class="sources-row"><span class="sources-label">' + escapeHtml(i18nT("card.proof", "Proof")) + "</span>" + citeChips + "</div>" : "") +
         renderPipelineTrace(data.pipeline_trace || []) +
         "</div>";
 
@@ -2963,10 +2985,10 @@
         copyBtn.addEventListener("click", async () => {
           try {
             await navigator.clipboard.writeText(shareText);
-            copyBtn.textContent = "Copied ✓";
-            setTimeout(() => { copyBtn.textContent = "Copy verdict"; }, 1800);
+            copyBtn.textContent = i18nT("card.copied", "Copied ✓");
+            setTimeout(() => { copyBtn.textContent = i18nT("card.copyVerdict", "Copy verdict"); }, 1800);
           } catch {
-            copyBtn.textContent = "Copy manually";
+            copyBtn.textContent = i18nT("card.copyManual", "Copy manually");
           }
         });
       }
@@ -3608,8 +3630,17 @@
       if ($("concallLangSelect")) $("concallLangSelect").value = lang;
       refreshDubTargets();
       renderSamplePrompts();
+      renderKpiLedger();
+      renderHomeFilings();
+      syncVisualButton();
       syncBriefPanelLanguage();
       applyCompactSelectLabels();
+      if (document.body.classList.contains("view-workspace") && state.activeFilingId) {
+        const mcKey = state.activeFilingId + "|" + lang;
+        if (state.lastMoneyCheckKey !== mcKey) {
+          runMoneyCheckScorecard({ auto: true });
+        }
+      }
       if ($("apiStatusText") && typeof state.apiLive === "boolean") {
         $("apiStatusText").textContent = state.apiLive
           ? i18nT("header.connected", "Sarvam connected")

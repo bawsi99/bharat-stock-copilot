@@ -2031,6 +2031,183 @@ _MONEY_CHECK_DEFAULT_ITEMS = (
     ("watch_out", "Biggest Red Flag / Watch-Out"),
 )
 
+_MONEY_CHECK_TITLES_BY_LANG: dict[str, dict[str, str]] = {
+    "en-IN": {
+        "growth": "Revenue / Growth Trend",
+        "margins": "Margin & Profitability Direction",
+        "balance_sheet": "Balance Sheet / Asset Quality",
+        "watch_out": "Biggest Red Flag / Watch-Out",
+    },
+    "hi-IN": {
+        "growth": "राजस्व और वृद्धि रुझान",
+        "margins": "मार्जिन और लाभप्रदता की दिशा",
+        "balance_sheet": "बैलेंस शीट / परिसंपत्ति गुणवत्ता",
+        "watch_out": "सबसे बड़ा जोखिम / सावधानी बिंदु",
+    },
+    "ta-IN": {
+        "growth": "வருவாய் மற்றும் வளர்ச்சி போக்கு",
+        "margins": "மார்ஜின் மற்றும் லாபத் திசை",
+        "balance_sheet": "இருப்புநிலை / சொத்துத் தரம்",
+        "watch_out": "முக்கிய அபாயம் / கவனிக்க வேண்டியது",
+    },
+    "te-IN": {
+        "growth": "ఆదాయం మరియు వృద్ధి ధోరణి",
+        "margins": "మార్జిన్ మరియు లాభదాయకత దిశ",
+        "balance_sheet": "బ్యాలెన్స్ షీట్ / ఆస్తుల నాణ్యత",
+        "watch_out": "ప్రధాన హెచ్చరిక / గమనించాల్సిన అంశం",
+    },
+    "kn-IN": {
+        "growth": "ಆದಾಯ ಮತ್ತು ಬೆಳವಣಿಗೆಯ ಪ್ರವೃತ್ತಿ",
+        "margins": "ಮಾರ್ಜಿನ್ ಮತ್ತು ಲಾಭದಾಯಕತೆಯ ದಿಕ್ಕು",
+        "balance_sheet": "ಬ್ಯಾಲೆನ್ಸ್ ಶೀಟ್ / ಆಸ್ತಿ ಗುಣಮಟ್ಟ",
+        "watch_out": "ಪ್ರಮುಖ ಎಚ್ಚರಿಕೆ / ಗಮನಿಸಬೇಕಾದ ಅಂಶ",
+    },
+    "mr-IN": {
+        "growth": "महसूल आणि वाढीचा कल",
+        "margins": "मार्जिन आणि नफ्याची दिशा",
+        "balance_sheet": "ताळेबंद / मालमत्ता गुणवत्ता",
+        "watch_out": "मुख्य धोका / सावधगिरीचा मुद्दा",
+    },
+    "bn-IN": {
+        "growth": "রাজস্ব ও বৃদ্ধির ধারা",
+        "margins": "মার্জিন ও মুনাফার গতিপথ",
+        "balance_sheet": "ব্যালেন্স শিট / সম্পদের মান",
+        "watch_out": "প্রধান ঝুঁকি / সতর্কতার বিষয়",
+    },
+    "gu-IN": {
+        "growth": "આવક અને વૃદ્ધિનો વલણ",
+        "margins": "માર્જિન અને નફાકારકતાની દિશા",
+        "balance_sheet": "બેલેન્સ શીટ / સંપત્તિની ગુણવત્તા",
+        "watch_out": "મુખ્ય જોખમ / સાવચેતીનો મુદ્દો",
+    },
+    "ml-IN": {
+        "growth": "വരുമാനവും വളർച്ചാ പ്രവണതയും",
+        "margins": "മാർജിൻ, ലാഭക്ഷമതാ ദിശ",
+        "balance_sheet": "ബാലൻസ് ഷീറ്റ് / ആസ്തി ഗുണമേന്മ",
+        "watch_out": "പ്രധാന അപകടസാധ്യത / ശ്രദ്ധിക്കേണ്ടത്",
+    },
+    "pa-IN": {
+        "growth": "ਆਮਦਨ ਅਤੇ ਵਾਧੇ ਦਾ ਰੁਝਾਨ",
+        "margins": "ਮਾਰਜਿਨ ਅਤੇ ਮੁਨਾਫ਼ੇ ਦੀ ਦਿਸ਼ਾ",
+        "balance_sheet": "ਬੈਲੇਂਸ ਸ਼ੀਟ / ਸੰਪਤੀ ਗੁਣਵੱਤਾ",
+        "watch_out": "ਮੁੱਖ ਜੋਖਮ / ਧਿਆਨ ਦੇਣ ਯੋਗ ਗੱਲ",
+    },
+    "od-IN": {
+        "growth": "ରାଜସ୍ୱ ଏବଂ ଅଭିବୃଦ୍ଧି ଧାରା",
+        "margins": "ମାର୍ଜିନ୍ ଏବଂ ଲାଭର ଦିଗ",
+        "balance_sheet": "ବ୍ୟାଲେନ୍ସ ସିଟ୍ / ସମ୍ପତ୍ତି ମାନ",
+        "watch_out": "ମୁଖ୍ୟ ବିପଦ / ସତର୍କତା ବିନ୍ଦୁ",
+    },
+}
+
+_MONEY_CHECK_OFFLINE_VERDICT_BY_LANG: dict[str, str] = {
+    "en-IN": "Verify key watch-outs in the cited pages before buying.",
+    "hi-IN": "खरीदने से पहले उद्धृत फाइलिंग पृष्ठों में मुख्य सावधानी बिंदुओं की जाँच करें।",
+    "ta-IN": "வாங்குவதற்கு முன் மேற்கோள் பக்கங்களில் முக்கிய எச்சரிக்கைகளை சரிபார்க்கவும்.",
+    "te-IN": "కొనే ముందు సూచించిన ఫైలింగ్ పేజీలలో ప్రధాన హెచ్చరికలను తనిఖీ చేయండి.",
+    "kn-IN": "ಖರೀದಿಸುವ ಮೊದಲು ಉಲ್ಲೇಖಿತ ಫೈಲಿಂಗ್ ಪುಟಗಳಲ್ಲಿ ಪ್ರಮುಖ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.",
+    "mr-IN": "खरेदी करण्यापूर्वी उद्धृत फाइलिंग पृष्ठांवरील मुख्य सावधगिरीचे मुद्दे तपासा.",
+    "bn-IN": "কেনার আগে উল্লিখিত ফাইলিং পৃষ্ঠাগুলিতে প্রধান সতর্কতাগুলি যাচাই করুন।",
+    "gu-IN": "ખરીદતા પહેલા ટાંકેલા ફાઇલિંગ પાનામાં મુખ્ય સાવચેતીના મુદ્દા ચકાસો.",
+    "ml-IN": "വാങ്ങുന്നതിന് മുമ്പ് ഉദ്ധരിച്ച ഫയലിംഗ് പേജുകളിലെ പ്രധാന മുന്നറിയിപ്പുകൾ പരിശോധിക്കുക.",
+    "pa-IN": "ਖਰੀਦਣ ਤੋਂ ਪਹਿਲਾਂ ਹਵਾਲਾ ਫਾਈਲਿੰਗ ਪੰਨਿਆਂ ਵਿੱਚ ਮੁੱਖ ਸਾਵਧਾਨੀਆਂ ਦੀ ਜਾਂਚ ਕਰੋ।",
+    "od-IN": "କିଣିବା ପୂର୍ବରୁ ଉଦ୍ଧୃତ ଫାଇଲିଂ ପୃଷ୍ଠାଗୁଡ଼ିକରେ ମୁଖ୍ୟ ସତର୍କତା ବିନ୍ଦୁ ଯାଞ୍ଚ କରନ୍ତୁ।",
+}
+
+_NATIVE_SCRIPT_RANGES: dict[str, tuple[int, int]] = {
+    "hi-IN": (0x0900, 0x097F),
+    "mr-IN": (0x0900, 0x097F),
+    "bn-IN": (0x0980, 0x09FF),
+    "pa-IN": (0x0A00, 0x0A7F),
+    "gu-IN": (0x0A80, 0x0AFF),
+    "od-IN": (0x0B00, 0x0B7F),
+    "ta-IN": (0x0B80, 0x0BFF),
+    "te-IN": (0x0C00, 0x0C7F),
+    "kn-IN": (0x0C80, 0x0CFF),
+    "ml-IN": (0x0D00, 0x0D7F),
+}
+
+
+def needs_native_script_localization(text: str, language_code: str) -> bool:
+    """Return True if prose meant for a non-English Indian language is still mostly Latin/English."""
+    lang = language_code if language_code in SUPPORTED_LANGUAGES else "en-IN"
+    if lang == "en-IN":
+        return False
+    bounds = _NATIVE_SCRIPT_RANGES.get(lang)
+    if not bounds:
+        return False
+    cleaned = re.sub(r"\[\s*Page\s+\d+\s*\]", " ", str(text or ""), flags=re.IGNORECASE)
+    lo, hi = bounds
+    native_chars = sum(1 for ch in cleaned if lo <= ord(ch) <= hi)
+    latin_chars = sum(1 for ch in cleaned if ("A" <= ch <= "Z") or ("a" <= ch <= "z"))
+    if latin_chars < 6:
+        return False
+    if native_chars == 0:
+        return True
+    return (native_chars / (native_chars + latin_chars)) < 0.25
+
+
+def is_money_check_localized(payload: dict[str, Any] | None, language_code: str) -> bool:
+    """Verify a /api/money-check payload is actually localized in the requested language."""
+    if not isinstance(payload, dict):
+        return False
+    lang = language_code if language_code in SUPPORTED_LANGUAGES else "en-IN"
+    if lang == "en-IN":
+        return True
+    if str(payload.get("language_code") or "").lower() != lang.lower():
+        return False
+    verdict = str(payload.get("overall_verdict") or "")
+    if not verdict or needs_native_script_localization(verdict, lang):
+        return False
+    headline = str(payload.get("headline") or "")
+    if headline and needs_native_script_localization(headline, lang):
+        return False
+    items = payload.get("items")
+    if not isinstance(items, list) or not items:
+        return False
+    unlocalized = 0
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        if needs_native_script_localization(str(it.get("title") or ""), lang) or needs_native_script_localization(
+            str(it.get("detail") or ""), lang
+        ):
+            unlocalized += 1
+    return unlocalized == 0
+
+
+async def _translate_preserving_pages(
+    sarvam: SarvamClient,
+    text: str,
+    target_lang: str,
+) -> str:
+    """Translate an English scorecard string into target_lang while preserving [Page N] citations."""
+    raw = str(text or "").strip()
+    if not raw or target_lang == "en-IN" or not sarvam.is_configured:
+        return raw
+    page_tags = re.findall(r"\[Page\s+\d+\]", raw, flags=re.IGNORECASE)
+    stripped = re.sub(r"\s*\[Page\s+\d+\]", "", raw, flags=re.IGNORECASE).strip()
+    if not stripped:
+        return raw
+    try:
+        res = await sarvam.translate_text(
+            stripped,
+            source_language_code="en-IN",
+            target_language_code=target_lang,
+            mode="formal",
+        )
+        translated = (res.translated_text or "").strip()
+        if not translated:
+            return raw
+        if page_tags:
+            for tag in page_tags:
+                if tag not in translated:
+                    translated = f"{translated} {tag}"
+        return translated
+    except Exception:
+        return raw
+
+
 
 def _normalize_badge(raw: str | None, *, default: str = "amber", is_watch_out: bool = False) -> str:
     val = (raw or "").strip().lower()
@@ -2048,6 +2225,7 @@ def _normalize_badge(raw: str | None, *, default: str = "amber", is_watch_out: b
 def _offline_money_check_items(
     index: FilingIndex,
     retrieved: list[tuple[DocumentChunk, float]],
+    language_code: str = "en-IN",
 ) -> tuple[str, list[dict[str, Any]]]:
     """Deterministic grounded fallback for the 4-point Pre-Buy Money Check Scorecard."""
     company = display_company_name(index.filing.filing_id, index.filing.title)
@@ -2071,41 +2249,43 @@ def _offline_money_check_items(
     b_line, b_pg = _find_line(("npa", "capital adequacy", "car", "cet", "debt", "cash", "deposits", "advances"))
     w_line, w_pg = _find_line(("provision", "npa", "attrition", "debt", "decline", "pressure", "capex", "risk"))
 
+    lang = language_code if language_code in SUPPORTED_LANGUAGES else "en-IN"
+    titles = _MONEY_CHECK_TITLES_BY_LANG.get(lang, _MONEY_CHECK_TITLES_BY_LANG["en-IN"])
     items = [
         {
             "key": "growth",
-            "title": "Revenue / Growth Trend",
+            "title": titles["growth"],
             "badge": "green",
-            "metric": f"{company} headline growth",
+            "metric": f"{company}" if lang != "en-IN" else f"{company} headline growth",
             "detail": f"{g_line} [Page {g_pg}]",
             "page": g_pg,
         },
         {
             "key": "margins",
-            "title": "Margin & Profitability Direction",
+            "title": titles["margins"],
             "badge": "amber",
-            "metric": "Margin trajectory",
+            "metric": titles["margins"] if lang != "en-IN" else "Margin trajectory",
             "detail": f"{m_line} [Page {m_pg}]",
             "page": m_pg,
         },
         {
             "key": "balance_sheet",
-            "title": "Balance Sheet / Asset Quality",
+            "title": titles["balance_sheet"],
             "badge": "green",
-            "metric": "Capital / balance sheet",
+            "metric": titles["balance_sheet"] if lang != "en-IN" else "Capital / balance sheet",
             "detail": f"{b_line} [Page {b_pg}]",
             "page": b_pg,
         },
         {
             "key": "watch_out",
-            "title": "Biggest Red Flag / Watch-Out",
+            "title": titles["watch_out"],
             "badge": "amber",
-            "metric": "Key pre-buy watch-out",
+            "metric": titles["watch_out"] if lang != "en-IN" else "Key pre-buy watch-out",
             "detail": f"{w_line} [Page {w_pg}]",
             "page": w_pg,
         },
     ]
-    return "Verify key watch-outs in the cited pages before buying.", items
+    return _MONEY_CHECK_OFFLINE_VERDICT_BY_LANG.get(lang, _MONEY_CHECK_OFFLINE_VERDICT_BY_LANG["en-IN"]), items
 
 
 async def generate_money_check_scorecard(
@@ -2142,23 +2322,32 @@ async def generate_money_check_scorecard(
     context_text = "\n\n---\n\n".join(context_blocks)
     fallback_page = min(valid_pages) if valid_pages else 1
 
+    lang_titles = _MONEY_CHECK_TITLES_BY_LANG.get(lang, _MONEY_CHECK_TITLES_BY_LANG["en-IN"])
+
     async def _run_scorecard_llm() -> tuple[str, list[dict[str, Any]], str]:
         if not sarvam.is_configured:
-            verdict, items = _offline_money_check_items(index, retrieved)
+            verdict, items = _offline_money_check_items(index, retrieved, language_code=lang)
             return verdict, items, "offline-extractive"
 
+        native_rule = (
+            f"CRITICAL LANGUAGE REQUIREMENT: Write EVERY text field (overall_verdict, and every item's title, metric, and detail) strictly in {lang_label} using its native script. "
+            "NEVER write English sentences or English headings. Keep only numbers, currency symbols (₹, %, $), and [Page N] tags exact. "
+            if lang != "en-IN"
+            else "Write all prose strictly in English (India), keeping digits, units (₹ crore, ₹ billion, %), and [Page N] tags exact. "
+        )
         system_prompt = (
             f"You are Bhav's Pre-Buy Money Check analyst helping retail investors save money by spotting risks BEFORE buying {company}.\n"
             "Use ONLY facts and numbers explicitly printed in the filing excerpts below. NEVER invent figures.\n"
-            f"Write all prose strictly in {lang_label}, keeping digits, units (₹ crore, ₹ billion, %), and [Page N] tags exact. In Hindi (hi-IN), write natural Indian financial Hindi — NEVER write 'मार्जिनल' when you mean 'मार्जिन' (margin).\n"
+            f"{native_rule}"
+            "In Hindi (hi-IN), write natural Indian financial Hindi — NEVER write 'मार्जिनल' when you mean 'मार्जिन' (margin).\n"
             "Return ONLY valid JSON matching this exact schema:\n"
             "{\n"
-            '  "overall_verdict": "1-sentence plain-language pre-buy takeaway (not investment advice)",\n'
+            f'  "overall_verdict": "1-sentence plain-language pre-buy takeaway in {lang_label} (not investment advice)",\n'
             '  "items": [\n'
-            '    {"key": "growth", "title": "Revenue / Growth Trend", "badge": "green|amber|red", "metric": "exact headline figure", "detail": "concise grounded sentence with [Page N]", "page": 1},\n'
-            '    {"key": "margins", "title": "Margin & Profitability Direction", "badge": "green|amber|red", "metric": "exact margin figure", "detail": "concise grounded sentence with [Page N]", "page": 1},\n'
-            '    {"key": "balance_sheet", "title": "Balance Sheet / Asset Quality", "badge": "green|amber|red", "metric": "exact balance-sheet/NPA/debt figure", "detail": "concise grounded sentence with [Page N]", "page": 1},\n'
-            '    {"key": "watch_out", "title": "Biggest Red Flag / Watch-Out", "badge": "amber|red", "metric": "exact watch-out figure", "detail": "concise grounded watch-out with [Page N]", "page": 1}\n'
+            f'    {{"key": "growth", "title": "{lang_titles["growth"]}", "badge": "green|amber|red", "metric": "exact headline figure in {lang_label}", "detail": "concise grounded sentence in {lang_label} with [Page N]", "page": 1}},\n'
+            f'    {{"key": "margins", "title": "{lang_titles["margins"]}", "badge": "green|amber|red", "metric": "exact margin figure in {lang_label}", "detail": "concise grounded sentence in {lang_label} with [Page N]", "page": 1}},\n'
+            f'    {{"key": "balance_sheet", "title": "{lang_titles["balance_sheet"]}", "badge": "green|amber|red", "metric": "exact balance-sheet figure in {lang_label}", "detail": "concise grounded sentence in {lang_label} with [Page N]", "page": 1}},\n'
+            f'    {{"key": "watch_out", "title": "{lang_titles["watch_out"]}", "badge": "amber|red", "metric": "exact watch-out figure in {lang_label}", "detail": "concise grounded watch-out in {lang_label} with [Page N]", "page": 1}}\n'
             "  ]\n"
             "}"
         )
@@ -2169,17 +2358,25 @@ async def generate_money_check_scorecard(
                     {"role": "user", "content": f"Filing Excerpts ({company}):\n{context_text}"},
                 ],
                 temperature=0.0,
-                max_tokens=900,
+                max_tokens=1100,
             )
             parsed = _parse_llm_json(chat_res.content)
             raw_items = parsed.get("items")
             if not isinstance(raw_items, list) or len(raw_items) < 4:
-                verdict, items = _offline_money_check_items(index, retrieved)
+                preset_en = PRESET_MONEY_CHECKS.get(index.filing.filing_id)
+                if preset_en and lang != "en-IN":
+                    return (
+                        str(preset_en.get("overall_verdict") or ""),
+                        [dict(it) for it in preset_en.get("items") or []],
+                        chat_res.model,
+                    )
+                verdict, items = _offline_money_check_items(index, retrieved, language_code=lang)
                 return verdict, items, chat_res.model
 
             by_key = {str(it.get("key", "")).strip().lower(): it for it in raw_items if isinstance(it, dict)}
             normalized: list[dict[str, Any]] = []
             for idx_pos, (key, default_title) in enumerate(_MONEY_CHECK_DEFAULT_ITEMS):
+                loc_title = lang_titles.get(key, default_title)
                 src = by_key.get(key) or (raw_items[idx_pos] if idx_pos < len(raw_items) and isinstance(raw_items[idx_pos], dict) else {})
                 detail = str(src.get("detail") or "").strip()
                 pg_raw = src.get("page")
@@ -2189,20 +2386,33 @@ async def generate_money_check_scorecard(
                     pg = inline_pgs[0] if inline_pgs else fallback_page
                 if f"[Page {pg}]" not in detail and not _extract_inline_pages(detail):
                     detail = f"{detail} [Page {pg}]".strip()
+                raw_title = str(src.get("title") or loc_title).strip() or loc_title
+                if lang != "en-IN" and needs_native_script_localization(raw_title, lang):
+                    raw_title = loc_title
                 normalized.append(
                     {
                         "key": key,
-                        "title": str(src.get("title") or default_title).strip() or default_title,
+                        "title": raw_title,
                         "badge": _normalize_badge(src.get("badge"), is_watch_out=(key == "watch_out")),
                         "metric": str(src.get("metric") or "").strip()[:120],
-                        "detail": detail[:320],
+                        "detail": detail[:360],
                         "page": pg,
                     }
                 )
-            verdict = str(parsed.get("overall_verdict") or "").strip() or "Inspect cited pages before making any investment decision."
+            verdict = (
+                str(parsed.get("overall_verdict") or "").strip()
+                or _MONEY_CHECK_OFFLINE_VERDICT_BY_LANG.get(lang, "Inspect cited pages before making any investment decision.")
+            )
             return verdict, normalized, chat_res.model
         except Exception:
-            verdict, items = _offline_money_check_items(index, retrieved)
+            preset_en = PRESET_MONEY_CHECKS.get(index.filing.filing_id)
+            if preset_en and lang != "en-IN" and sarvam.is_configured:
+                return (
+                    str(preset_en.get("overall_verdict") or ""),
+                    [dict(it) for it in preset_en.get("items") or []],
+                    "sarvam-translate-preset",
+                )
+            verdict, items = _offline_money_check_items(index, retrieved, language_code=lang)
             return verdict, items, "offline-extractive"
 
     async def _run_prism_safe() -> dict[str, Any]:
@@ -2215,6 +2425,28 @@ async def generate_money_check_scorecard(
         _run_scorecard_llm(),
         _run_prism_safe(),
     )
+
+    if lang != "en-IN":
+        for it in items:
+            key = str(it.get("key") or "")
+            if needs_native_script_localization(str(it.get("title") or ""), lang):
+                it["title"] = lang_titles.get(key, it.get("title", ""))
+        if sarvam.is_configured:
+            translate_tasks: list[tuple[str, int, Any]] = []
+            if needs_native_script_localization(overall_verdict, lang):
+                translate_tasks.append(("verdict", -1, _translate_preserving_pages(sarvam, overall_verdict, lang)))
+            for i_idx, it in enumerate(items):
+                if needs_native_script_localization(str(it.get("detail") or ""), lang):
+                    translate_tasks.append(("detail", i_idx, _translate_preserving_pages(sarvam, str(it.get("detail") or ""), lang)))
+                if needs_native_script_localization(str(it.get("metric") or ""), lang):
+                    translate_tasks.append(("metric", i_idx, _translate_preserving_pages(sarvam, str(it.get("metric") or ""), lang)))
+            if translate_tasks:
+                translated_results = await asyncio.gather(*(coro for _, _, coro in translate_tasks))
+                for (field, i_idx, _), tr_val in zip(translate_tasks, translated_results):
+                    if field == "verdict" and tr_val:
+                        overall_verdict = tr_val
+                    elif i_idx >= 0 and tr_val:
+                        items[i_idx][field] = tr_val
 
     cited_pages = sorted({int(it["page"]) for it in items if str(it.get("page", "")).isdigit()})
     citations = _dedupe_citations([

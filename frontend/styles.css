@@ -5973,3 +5973,36 @@ html:not([lang="en-IN"]):not([lang="en"]) .home-lang-label {
     line-height: 1.24;
   }
 }
+
+/* ==========================================================================
+   Bhav v12.1 — Mobile 390x844 floating voice FAB clearance for Audio Brief
+   ========================================================================== */
+#briefOutput,
+#briefOutput.scroll-feed {
+  padding-bottom: 96px;
+}
+#briefOutput .msg-card {
+  padding-right: 68px;
+}
+@media (max-width: 900px) {
+  body.view-workspace #tab-brief.tab-panel.active {
+    padding-bottom: 112px;
+    overflow: visible;
+  }
+  body.view-workspace #briefOutput,
+  body.view-workspace #briefOutput.scroll-feed {
+    padding-bottom: 112px;
+  }
+  body.view-workspace #briefOutput .msg-card {
+    padding-right: 14px;
+    padding-bottom: 24px;
+  }
+  body.view-workspace .audio-studio {
+    margin-bottom: 18px;
+    padding-right: 72px;
+    padding-bottom: 16px;
+  }
+  body.view-workspace .audio-studio .audio-time {
+    padding-right: 4px;
+  }
+}
