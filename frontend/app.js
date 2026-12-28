@@ -2877,6 +2877,11 @@
     if (!btn) return;
     const fid = btn.dataset.fid || state.activeFilingId;
     const pg = Number(btn.dataset.page) || 1;
+    const fromDualMode = btn.closest("#simpleVoiceView, #livingProofCard");
+    if (fromDualMode) {
+      openCitedFilingFromSurface(fid, pg);
+      return;
+    }
     loadInspectorPage(fid, pg, true);
     // On phones the inspector is its own pane — bring the cited page straight into view.
     if (isMobileWorkspace()) revealInspectorOnMobile();
@@ -4271,9 +4276,13 @@
   // Escape collapse it back to the round launcher (restoring focus there), and flag the
   // body so CSS can reserve bottom clearance while the panel is open.
   function voiceWidgetShadowRoot() {
-    const mount = $("voiceAgentMount");
-    const widget = mount && mount.querySelector("sarvam-widget");
-    return widget && widget.shadowRoot ? widget.shadowRoot : null;
+    const mounts = [$("simpleVoiceAgentMount"), $("voiceAgentMount")];
+    for (let i = 0; i < mounts.length; i++) {
+      const mount = mounts[i];
+      const widget = mount && mount.querySelector("sarvam-widget");
+      if (widget && widget.shadowRoot) return widget.shadowRoot;
+    }
+    return null;
   }
 
   function voiceFixedContainer(root) {
@@ -4377,10 +4386,746 @@
     if (closed) e.stopPropagation();
   });
 
+  // ---------------------------------------------------------------------------
+  // P1.1 — Simple Voice Mode + Living Proof
+  // ---------------------------------------------------------------------------
+  const SIMPLE_VOICE_FILING = "hdfc_bank_q2_fy27";
+  const SIMPLE_VOICE_COMPARE_IDS = ["hdfc_bank_q2_fy27", "icici_bank_q2_fy27"];
+  const SIMPLE_VOICE_TIP_CLAIM = "WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27";
+  const SIMPLE_VOICE_COMPARE_Q = "Compare HDFC Bank and ICICI Bank Q2 FY27 results: profit, margins, and key risks.";
+
+  let simpleVoiceRecorder = null;
+  let simpleVoiceChunks = [];
+  let simpleVoiceStream = null;
+  let simpleVoiceTimer = null;
+  let simpleVoiceSeconds = 0;
+  let simpleVoiceMime = "";
+  let simpleVoiceMicReason = "";
+  let simpleVoiceReturnFocus = null;
+  let simpleVoiceReturnScroll = 0;
+  let simpleVoiceSpokenText = "";
+  let simpleVoiceBusy = false;
+  let simpleVoiceDiscardRecording = false;
+  let simpleVoiceUserStop = false;
+
+  function simpleVoiceMicCapability() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") return "missing";
+    if (typeof MediaRecorder === "undefined") return "unsupported";
+    return "ok";
+  }
+
+  function syncSimpleVoiceMicNote() {
+    const note = $("simpleVoiceMicNote");
+    if (!note) return;
+    const cap = simpleVoiceMicReason || simpleVoiceMicCapability();
+    if (cap === "ok") {
+      note.hidden = true;
+      note.textContent = "";
+      return;
+    }
+    const key = cap === "denied" ? "svm.micDenied" : cap === "unsupported" ? "svm.micUnsupported" : "svm.noMic";
+    const fallback = cap === "denied"
+      ? "Microphone permission was denied. Type a question below or tap a prompt."
+      : cap === "unsupported"
+        ? "Voice recording is not supported here. Type a question or tap a prompt."
+        : "This browser has no microphone. Type a question or tap a prompt — the answer still comes from the filing.";
+    note.hidden = false;
+    note.textContent = i18nT(key, fallback);
+  }
+
+  function syncSimpleVoiceTalkLabel() {
+    const btn = $("simpleVoiceTalkBtn");
+    if (!btn) return;
+    const recording = simpleVoiceRecorder && simpleVoiceRecorder.state === "recording";
+    btn.setAttribute("aria-pressed", recording ? "true" : "false");
+    if (recording) {
+      btn.textContent = i18nT("svm.listening", "Listening…") + " " + simpleVoiceSeconds + "s";
+    } else {
+      btn.textContent = i18nT("svm.talk", "Talk");
+    }
+  }
+
+  function simpleVoiceSetWorking(on) {
+    simpleVoiceBusy = !!on;
+    const orb = $("simpleVoiceOrb");
+    if (orb) orb.classList.toggle("is-busy", !!on);
+    document.querySelectorAll("#simpleVoicePrompts .sv-prompt, #simpleVoiceLiveBtn, #simpleVoiceTextForm button").forEach((b) => {
+      b.disabled = !!on;
+    });
+    if (on) {
+      const ans = $("simpleVoiceAnswer");
+      if (ans) {
+        ans.innerHTML = '<p class="sv-working"><span class="spinner"></span> ' + escapeHtml(i18nT("svm.working", "Checking the filing…")) + "</p>";
+      }
+    }
+  }
+
+  function simpleVoiceApiError(body, status) {
+    const detail = body && body.detail;
+    if (typeof detail === "string" && detail.trim()) return detail;
+    if (Array.isArray(detail) && detail[0] && detail[0].msg) return String(detail[0].msg);
+    return "HTTP " + status;
+  }
+
+  function simpleVoiceCiteHtml(cites) {
+    return (cites || []).map((it) => {
+      return '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(it.fid) + '" data-page="' + Number(it.page) + '">' + escapeHtml(it.label) + "</button>";
+    }).join("");
+  }
+
+  function renderSimpleVoiceResult(opts) {
+    opts = opts || {};
+    const tr = $("simpleVoiceTranscript");
+    const ans = $("simpleVoiceAnswer");
+    const src = $("simpleVoiceSources");
+    const listen = $("simpleVoiceListenBtn");
+    const note = $("simpleVoiceListenNote");
+    if (tr) {
+      const said = opts.transcript ? String(opts.transcript) : "";
+      tr.innerHTML = said
+        ? '<span class="sv-label">' + escapeHtml(i18nT("svm.transcriptLabel", "You said")) + "</span><p>" + escapeHtml(said) + "</p>"
+        : "";
+    }
+    if (ans) ans.innerHTML = opts.html || "";
+    if (src) {
+      const chips = simpleVoiceCiteHtml(opts.cites);
+      src.innerHTML = chips
+        ? '<span class="sv-label">' + escapeHtml(i18nT("meta.sources", "Sources")) + "</span>" + chips
+        : "";
+    }
+    simpleVoiceSpokenText = sanitizeUserFacingText(String(opts.spoken || "")) || "";
+    if (listen) {
+      listen.hidden = !simpleVoiceSpokenText;
+      if (!listen.classList.contains("is-playing")) listen.textContent = i18nT("svm.listen", "Listen");
+    }
+    if (note) note.textContent = "";
+    const anchor = ans && ans.firstElementChild;
+    if (anchor && typeof anchor.scrollIntoView === "function") {
+      try { anchor.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (_e) {}
+    }
+  }
+
+  function renderSimpleVoiceError(err) {
+    const msg = (err && err.message) ? err.message : i18nT("svm.error", "Could not check that just now. Try again, or type the question.");
+    renderSimpleVoiceResult({
+      html: '<p class="sv-working">' + escapeHtml(i18nT("svm.error", "Could not check that just now. Try again, or type the question.")) + " " + escapeHtml(msg) + "</p>",
+      spoken: "",
+    });
+  }
+
+  function dedupeCites(items) {
+    const out = [];
+    const seen = {};
+    (items || []).forEach((it) => {
+      if (!it || !it.fid || !it.page) return;
+      const key = it.fid + ":" + it.page;
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(it);
+    });
+    return out;
+  }
+
+  function citesFromList(list, fallbackFid) {
+    return dedupeCites((list || []).map((c) => {
+      const pg = Number(c && (c.page || c)) || 0;
+      const fid = (c && c.filing_id) || fallbackFid;
+      if (!fid || !pg) return null;
+      const company = c && c.company ? c.company + " · " : "";
+      return { fid: fid, page: pg, label: company + citePageLabel(pg) };
+    }));
+  }
+
+  async function simpleVoicePostJson(url, payload) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(simpleVoiceApiError(errBody, res.status));
+    }
+    return res.json();
+  }
+
+  async function simpleVoiceTryPlayBase64(b64, mime) {
+    if (!b64) return;
+    try {
+      const audio = new Audio("data:" + (mime || "audio/wav") + ";base64," + b64);
+      await audio.play();
+    } catch (_e) {
+      // Muted or autoplay blocked: the grounded text is already on screen.
+    }
+  }
+
+  function renderClaimInSimpleVoice(data, claim, fid) {
+    const lang = uiLangCode();
+    const verdict = String((data && data.verdict) || "NOT STATED").toUpperCase();
+    const banner = claimVerdictBannerText(data, verdict, lang);
+    const explainer = claimVerdictExplainerText(data, verdict, lang);
+    const pages = claimProofPages(data);
+    const bannerCls = verdict === "TRUE"
+      ? "claim-banner-true"
+      : verdict === "FALSE"
+        ? "claim-banner-false"
+        : verdict === "MISLEADING"
+          ? "claim-banner-misleading"
+          : "claim-banner-not-stated";
+    const html =
+      '<div class="claim-verdict-banner ' + bannerCls + '" role="status" data-verdict="' + escapeHtml(verdict) + '">' +
+      '<span class="claim-verdict-banner-text">' + escapeHtml(banner) + "</span>" +
+      (explainer ? '<span class="claim-verdict-explainer">' + escapeHtml(explainer) + "</span>" : "") +
+      "</div>" +
+      '<h3 class="sv-headline">' + escapeHtml(sanitizeUserFacingText(data.headline || "")) + "</h3>" +
+      '<div class="sv-fact"><strong>' + escapeHtml(i18nT("card.actualFilingFact", "Actual Filing Fact:")) + "</strong> " +
+      renderRichMarkdown(data.actual_filing_fact || "", fid) + "</div>" +
+      (data.explanation ? '<div class="sv-prose">' + renderRichMarkdown(data.explanation, fid) + "</div>" : "");
+    const cites = pages.map((pg) => ({ fid: fid, page: pg, label: citePageLabel(pg) }));
+    const spoken = [banner, data.headline, data.actual_filing_fact].filter(Boolean).join(". ");
+    renderSimpleVoiceResult({ transcript: claim, html: html, cites: cites, spoken: spoken });
+  }
+
+  function renderMoneyInSimpleVoice(data, fid) {
+    const verdict = sanitizeUserFacingText((data && data.overall_verdict) || "");
+    const items = (data && data.items) || [];
+    const bits = items.map((it) => {
+      return '<div class="sv-flag"><div class="sv-flag-title">' + escapeHtml(it.title || it.key || "") + "</div>" +
+        (it.metric ? '<div class="sv-flag-metric">' + escapeHtml(it.metric) + "</div>" : "") +
+        '<div class="sv-prose">' + renderRichMarkdown(it.detail || "", fid) + "</div></div>";
+    }).join("");
+    const cites = dedupeCites(items.map((it) => {
+      const pg = Number(it.page) || 1;
+      return { fid: fid, page: pg, label: citePageLabel(pg) };
+    }).concat(((data && data.cited_pages) || []).map((pg) => {
+      const n = Number(pg) || 1;
+      return { fid: fid, page: n, label: citePageLabel(n) };
+    })));
+    renderSimpleVoiceResult({
+      transcript: i18nT("svm.promptExplain", "Explain HDFC Bank results"),
+      html: '<h3 class="sv-headline">' + escapeHtml(verdict) + "</h3>" + bits,
+      cites: cites,
+      spoken: verdict,
+    });
+  }
+
+  function renderCompareInSimpleVoice(data) {
+    const answer = (data && data.answer) || "";
+    let takeaway = sanitizeUserFacingText((data && (data.takeaway || "")) || "");
+    // The compare answer already opens with the takeaway lines; don't print them twice.
+    const norm = (t) => String(t || "").replace(/\s+/g, " ").trim();
+    if (takeaway && norm(answer).startsWith(norm(takeaway))) takeaway = "";
+    const html =
+      (takeaway ? '<p class="sv-headline">' + escapeHtml(takeaway) + "</p>" : "") +
+      '<div class="sv-prose">' + renderRichMarkdown(answer, SIMPLE_VOICE_FILING) + "</div>";
+    renderSimpleVoiceResult({
+      transcript: i18nT("svm.promptCompare", "Compare HDFC & ICICI"),
+      html: html,
+      cites: citesFromList(data && data.citations, SIMPLE_VOICE_FILING),
+      spoken: (data && data.spoken_summary) || takeaway || answer,
+    });
+  }
+
+  function renderFlagsInSimpleVoice(data, fid) {
+    const summary = sanitizeUserFacingText((data && data.spoken_summary) || "");
+    const flags = (data && data.flags) || [];
+    const bits = flags.map((flag) => {
+      return '<div class="sv-flag"><div class="sv-flag-title">' + escapeHtml(flag.title || "") + "</div>" +
+        (flag.metric ? '<div class="sv-flag-metric">' + escapeHtml(flag.metric) + "</div>" : "") +
+        '<div class="sv-prose">' + renderRichMarkdown(flag.detail || "", fid) + "</div></div>";
+    }).join("");
+    const cites = dedupeCites(flags.map((flag) => {
+      const pg = Number(flag.page) || 0;
+      if (!pg) return null;
+      return { fid: fid, page: pg, label: citePageLabel(pg) };
+    }));
+    renderSimpleVoiceResult({
+      transcript: i18nT("svm.promptRisks", "What are the key risks?"),
+      html: (summary ? '<div class="sv-prose">' + renderRichMarkdown(summary, fid) + "</div>" : "") + bits,
+      cites: cites,
+      spoken: summary,
+    });
+  }
+
+  function renderAskInSimpleVoice(data, question, fid) {
+    const answer = (data && data.answer) || "";
+    renderSimpleVoiceResult({
+      transcript: question,
+      html: '<div class="sv-prose">' + renderRichMarkdown(answer, fid) + "</div>",
+      cites: citesFromList(data && data.citations, fid),
+      spoken: (data && data.spoken_summary) || answer,
+    });
+  }
+
+  async function simpleVoiceAskText(question, opts) {
+    opts = opts || {};
+    const q = String(question || "").trim();
+    if (q.length < 2 || simpleVoiceBusy) return;
+    const lang = uiLangCode();
+    const fid = opts.filingId || state.activeFilingId || SIMPLE_VOICE_FILING;
+    if (!opts.alreadyWorking) simpleVoiceSetWorking(true);
+    try {
+      const data = await simpleVoicePostJson("/api/ask", {
+        filing_id: fid,
+        question: q,
+        language_code: lang,
+      });
+      renderAskInSimpleVoice(data, q, fid);
+    } catch (err) {
+      renderSimpleVoiceError(err);
+    } finally {
+      if (!opts.alreadyWorking) simpleVoiceSetWorking(false);
+    }
+  }
+
+  // Known demo tip (HDFC PAT +20% YoY). If the selected-language check degrades to
+  // NOT STATED (offline / translation unavailable), reuse the verified English FALSE
+  // verdict and show it with the localized FALSE banner instead of a wrong verdict.
+  async function simpleVoiceDemoTipCheck(lang) {
+    const data = await simpleVoicePostJson("/api/claim-check", {
+      filing_id: SIMPLE_VOICE_FILING,
+      claim: SIMPLE_VOICE_TIP_CLAIM,
+      language_code: lang,
+    });
+    if (lang === "en-IN" || String(data.verdict || "").toUpperCase() !== "NOT STATED") return data;
+    try {
+      const en = await simpleVoicePostJson("/api/claim-check", {
+        filing_id: SIMPLE_VOICE_FILING,
+        claim: SIMPLE_VOICE_TIP_CLAIM,
+        language_code: "en-IN",
+      });
+      if (String(en.verdict || "").toUpperCase() === "FALSE") {
+        const table = CLAIM_BANNER_FALLBACK.FALSE;
+        return Object.assign({}, en, {
+          verdict_banner: table[lang] || table["en-IN"],
+          verdict_explainer: "",
+          headline: i18nT("proof.explainer", en.headline || ""),
+          explanation: "",
+          actual_filing_fact: i18nT("proof.fact", "4.7% YoY (₹19,510 Cr)") + " [" + citePageLabel(4) + "]",
+          cited_pages: [4],
+          language_code: lang,
+          _localizedFallback: true,
+        });
+      }
+    } catch (_e) {}
+    return data;
+  }
+
+  async function runSimpleVoicePrompt(kind) {
+    if (simpleVoiceBusy) return;
+    const lang = uiLangCode();
+    simpleVoiceSetWorking(true);
+    try {
+      if (kind === "tip") {
+        const data = await simpleVoiceDemoTipCheck(lang);
+        renderClaimInSimpleVoice(data, i18nT("svm.promptTip", "Check a WhatsApp tip"), SIMPLE_VOICE_FILING);
+      } else if (kind === "explain") {
+        const data = await simpleVoicePostJson("/api/money-check", {
+          filing_id: SIMPLE_VOICE_FILING,
+          language_code: lang,
+        });
+        renderMoneyInSimpleVoice(data, SIMPLE_VOICE_FILING);
+      } else if (kind === "compare") {
+        const data = await simpleVoicePostJson("/api/compare", {
+          filing_ids: SIMPLE_VOICE_COMPARE_IDS,
+          question: SIMPLE_VOICE_COMPARE_Q,
+          language_code: lang,
+        });
+        renderCompareInSimpleVoice(data);
+      } else if (kind === "risks") {
+        const data = await simpleVoicePostJson("/api/red-flags", {
+          filing_id: SIMPLE_VOICE_FILING,
+          language_code: lang,
+        });
+        renderFlagsInSimpleVoice(data, SIMPLE_VOICE_FILING);
+      }
+    } catch (err) {
+      renderSimpleVoiceError(err);
+    } finally {
+      simpleVoiceSetWorking(false);
+    }
+  }
+
+  function stopSimpleVoiceRecording() {
+    if (simpleVoiceTimer) {
+      clearInterval(simpleVoiceTimer);
+      simpleVoiceTimer = null;
+    }
+    const rec = simpleVoiceRecorder;
+    const recording = !!(rec && rec.state === "recording");
+    if (recording) {
+      if (!simpleVoiceUserStop) simpleVoiceDiscardRecording = true;
+      try { rec.stop(); } catch (_e) {}
+    } else {
+      simpleVoiceDiscardRecording = false;
+      simpleVoiceUserStop = false;
+      simpleVoiceRecorder = null;
+      if (simpleVoiceStream) {
+        simpleVoiceStream.getTracks().forEach((t) => { try { t.stop(); } catch (_e) {} });
+        simpleVoiceStream = null;
+      }
+    }
+    const orb = $("simpleVoiceOrb");
+    if (orb) orb.classList.remove("is-listening");
+    syncSimpleVoiceTalkLabel();
+  }
+
+  async function simpleVoiceFromAudio(blob, mimeType) {
+    const lang = uiLangCode();
+    const ext = (mimeType || "").includes("ogg") ? "ogg" : (mimeType || "").includes("mp4") ? "m4a" : "webm";
+    simpleVoiceSetWorking(true);
+    try {
+      const fd = new FormData();
+      fd.append("audio", blob, "query." + ext);
+      fd.append("filing_id", SIMPLE_VOICE_FILING);
+      fd.append("language_code", lang);
+      const res = await fetch("/api/voice-ask", { method: "POST", body: fd });
+      if (res.ok) {
+        const data = await res.json();
+        const qa = data.qa || {};
+        renderAskInSimpleVoice(qa, data.transcript || "", SIMPLE_VOICE_FILING);
+        if (data.transcript && $("simpleVoiceTranscript")) {
+          $("simpleVoiceTranscript").innerHTML =
+            '<span class="sv-label">' + escapeHtml(i18nT("svm.transcriptLabel", "You said")) + "</span><p>" + escapeHtml(data.transcript) + "</p>";
+        }
+        await simpleVoiceTryPlayBase64(data.audio_base64, data.audio_mime_type);
+        return;
+      }
+      const fd2 = new FormData();
+      fd2.append("audio", blob, "query." + ext);
+      fd2.append("language_code", lang || "unknown");
+      fd2.append("mode", "codemix");
+      const tRes = await fetch("/api/transcribe", { method: "POST", body: fd2 });
+      if (!tRes.ok) {
+        const errBody = await tRes.json().catch(() => ({}));
+        throw new Error(simpleVoiceApiError(errBody, tRes.status));
+      }
+      const tData = await tRes.json();
+      const transcript = String(tData.transcript || "").trim();
+      if (!transcript) throw new Error(i18nT("svm.error", "Could not check that just now. Try again, or type the question."));
+      const data = await simpleVoicePostJson("/api/ask", {
+        filing_id: SIMPLE_VOICE_FILING,
+        question: transcript,
+        language_code: lang,
+      });
+      renderAskInSimpleVoice(data, transcript, SIMPLE_VOICE_FILING);
+    } catch (err) {
+      renderSimpleVoiceError(err);
+    } finally {
+      simpleVoiceSetWorking(false);
+    }
+  }
+
+  async function onSimpleVoiceTalk() {
+    if (simpleVoiceBusy) return;
+    if (simpleVoiceRecorder && simpleVoiceRecorder.state === "recording") {
+      simpleVoiceUserStop = true;
+      simpleVoiceRecorder.stop();
+      return;
+    }
+    const cap = simpleVoiceMicCapability();
+    if (cap !== "ok") {
+      simpleVoiceMicReason = cap;
+      syncSimpleVoiceMicNote();
+      const input = $("simpleVoiceTextInput");
+      if (input) input.focus();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      simpleVoiceStream = stream;
+      simpleVoiceChunks = [];
+      simpleVoiceMime = pickRecorderMimeType();
+      simpleVoiceRecorder = simpleVoiceMime ? new MediaRecorder(stream, { mimeType: simpleVoiceMime }) : new MediaRecorder(stream);
+      simpleVoiceRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) simpleVoiceChunks.push(e.data);
+      };
+      simpleVoiceRecorder.onstop = () => {
+        const discard = simpleVoiceDiscardRecording;
+        simpleVoiceDiscardRecording = false;
+        simpleVoiceUserStop = false;
+        const rec = simpleVoiceRecorder;
+        const outType = (rec && rec.mimeType) || simpleVoiceMime || "audio/webm";
+        if (simpleVoiceStream) {
+          simpleVoiceStream.getTracks().forEach((t) => { try { t.stop(); } catch (_e) {} });
+          simpleVoiceStream = null;
+        }
+        if (simpleVoiceTimer) {
+          clearInterval(simpleVoiceTimer);
+          simpleVoiceTimer = null;
+        }
+        const orb = $("simpleVoiceOrb");
+        if (orb) orb.classList.remove("is-listening");
+        simpleVoiceRecorder = null;
+        syncSimpleVoiceTalkLabel();
+        const blob = new Blob(simpleVoiceChunks, { type: outType });
+        if (!discard && blob.size > 0) simpleVoiceFromAudio(blob, outType);
+      };
+      simpleVoiceRecorder.start();
+      simpleVoiceSeconds = 0;
+      const orb = $("simpleVoiceOrb");
+      if (orb) orb.classList.add("is-listening");
+      syncSimpleVoiceTalkLabel();
+      simpleVoiceTimer = setInterval(() => {
+        simpleVoiceSeconds += 1;
+        syncSimpleVoiceTalkLabel();
+        if (simpleVoiceSeconds >= 45 && simpleVoiceRecorder && simpleVoiceRecorder.state === "recording") {
+          simpleVoiceRecorder.stop();
+        }
+      }, 1000);
+    } catch (err) {
+      const denied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
+      simpleVoiceMicReason = denied ? "denied" : "missing";
+      syncSimpleVoiceMicNote();
+      stopSimpleVoiceRecording();
+      const input = $("simpleVoiceTextInput");
+      if (input) input.focus();
+    }
+  }
+
+  function moveSamvaadToSimpleVoice() {
+    const home = $("voiceAgentMount");
+    const dest = $("simpleVoiceAgentMount");
+    if (!dest) return null;
+    const widget = (home && home.querySelector("sarvam-widget")) || dest.querySelector("sarvam-widget");
+    if (!widget) return null;
+    if (widget.parentElement !== dest) dest.appendChild(widget);
+    dest.hidden = false;
+    document.body.classList.add("simple-voice-live");
+    return widget;
+  }
+
+  function restoreSamvaadWidget() {
+    const home = $("voiceAgentMount");
+    const dest = $("simpleVoiceAgentMount");
+    const root = voiceWidgetShadowRoot();
+    const box = voiceFixedContainer(root);
+    if (box && box.style) box.style.zIndex = "";
+    const widget = (dest && dest.querySelector("sarvam-widget")) || (home && home.querySelector("sarvam-widget"));
+    if (widget && home && widget.parentElement !== home) home.appendChild(widget);
+    if (dest) dest.hidden = true;
+    document.body.classList.remove("simple-voice-live");
+  }
+
+  function startSimpleVoiceLiveCall() {
+    const widget = moveSamvaadToSimpleVoice();
+    const root = voiceWidgetShadowRoot();
+    const box = voiceFixedContainer(root);
+    const launcher = box && box.querySelector("button");
+    if (!widget || !root || !launcher) {
+      restoreSamvaadWidget();
+      const note = $("simpleVoiceMicNote");
+      if (note) {
+        note.hidden = false;
+        note.textContent = i18nT("svm.liveUnavailable", "The live call is unavailable right now. Talk or type instead.");
+      }
+      return false;
+    }
+    if (box.style) box.style.zIndex = "180";
+    try { launcher.click(); } catch (_e) {}
+    return true;
+  }
+
+  function trapSimpleVoiceFocus(e) {
+    const view = $("simpleVoiceView");
+    if (!view) return;
+    const list = Array.from(view.querySelectorAll("button, [href], input, select, textarea")).filter((el) => {
+      if (el.disabled || el.hidden) return false;
+      if (el.closest("[hidden]")) return false;
+      return true;
+    });
+    if (!list.length) return;
+    const first = list[0];
+    const last = list[list.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  function openSimpleVoice() {
+    const view = $("simpleVoiceView");
+    if (!view) return;
+    simpleVoiceReturnFocus = document.activeElement;
+    simpleVoiceReturnScroll = window.scrollY || window.pageYOffset || 0;
+    view.hidden = false;
+    view.scrollTop = 0;
+    document.body.classList.add("simple-voice-open");
+    document.documentElement.classList.add("simple-voice-open");
+    const cap = simpleVoiceMicCapability();
+    if (cap !== "ok") simpleVoiceMicReason = cap;
+    syncSimpleVoiceMicNote();
+    syncSimpleVoiceTalkLabel();
+    const focusEl = cap === "ok" ? $("simpleVoiceTalkBtn") : $("simpleVoiceTextInput");
+    window.setTimeout(() => {
+      if (focusEl && focusEl.focus) {
+        try { focusEl.focus(); } catch (_e) {}
+      }
+    }, 30);
+  }
+
+  function closeSimpleVoice(opts) {
+    opts = opts || {};
+    stopSimpleVoiceRecording();
+    if (typeof isVoicePanelOpen === "function" && isVoicePanelOpen()) {
+      try { closeVoicePanel(); } catch (_e) {}
+    }
+    restoreSamvaadWidget();
+    const view = $("simpleVoiceView");
+    const wasOpen = document.body.classList.contains("simple-voice-open");
+    if (view) view.hidden = true;
+    document.body.classList.remove("simple-voice-open");
+    document.documentElement.classList.remove("simple-voice-open");
+    if (wasOpen) {
+      try { window.scrollTo(0, simpleVoiceReturnScroll || 0); } catch (_e) {}
+    }
+    if (opts.restoreFocus !== false) {
+      const back = simpleVoiceReturnFocus && document.contains(simpleVoiceReturnFocus)
+        ? simpleVoiceReturnFocus
+        : $("heroSimpleVoiceBtn");
+      if (back && back.focus) {
+        // preventScroll: focusing the opener must not undo the restored scroll position.
+        try { back.focus({ preventScroll: true }); } catch (_e) { try { back.focus(); } catch (_e2) {} }
+      }
+    }
+    if (wasOpen) {
+      try { window.scrollTo(0, simpleVoiceReturnScroll || 0); } catch (_e) {}
+    }
+    simpleVoiceReturnFocus = null;
+  }
+
+  async function openCitedFilingFromSurface(fid, page) {
+    const voice = $("simpleVoiceView");
+    if (voice && !voice.hidden) closeSimpleVoice({ restoreFocus: false });
+    if (fid) selectActiveFiling(fid);
+    switchView("workspace", { skipAutoScorecard: true });
+    await loadInspectorPage(fid, page, true);
+    if (isMobileWorkspace()) revealInspectorOnMobile();
+  }
+
+  function livingProofTextLooksLocalized(text, lang) {
+    if (!text) return false;
+    if (!lang || lang === "en-IN") return true;
+    return /[^\u0000-\u007F]/.test(text);
+  }
+
+  function renderLivingProofQuote(q) {
+    const priceEl = $("livingProofPrice");
+    const chgEl = $("livingProofChange");
+    const box = $("livingProofNse");
+    if (!box) return;
+    if (!_quoteHasPrice(q)) {
+      if (priceEl) { priceEl.hidden = true; priceEl.textContent = ""; }
+      if (chgEl) { chgEl.hidden = true; chgEl.textContent = ""; }
+      return;
+    }
+    if (priceEl) {
+      priceEl.hidden = false;
+      priceEl.textContent = _fmtInrPrice(q.price_inr);
+    }
+    if (chgEl) {
+      const pct = q.change_pct;
+      if (pct === null || pct === undefined || isNaN(Number(pct))) {
+        chgEl.hidden = true;
+        chgEl.textContent = "";
+      } else {
+        chgEl.hidden = false;
+        chgEl.textContent = (Number(pct) > 0 ? "+" : "") + Number(pct).toFixed(2) + "%";
+        chgEl.className = "living-proof-chg " + _fmtChangeClass(q.change_inr);
+      }
+    }
+  }
+
+  async function refreshLivingProof() {
+    const cached = state.marketQuotes && (state.marketQuotes.hdfc_bank_q2_fy27 || state.marketQuotes.HDFCBANK);
+    if (cached) renderLivingProofQuote(cached);
+    else fetchMarketQuote(SIMPLE_VOICE_FILING).then((q) => renderLivingProofQuote(q));
+    const lang = uiLangCode();
+    try {
+      const res = await fetch("/api/claim-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filing_id: SIMPLE_VOICE_FILING,
+          claim: SIMPLE_VOICE_TIP_CLAIM,
+          language_code: lang,
+        }),
+      });
+      if (!res.ok || uiLangCode() !== lang) return;
+      const data = await res.json();
+      if (uiLangCode() !== lang) return;
+      // The Living Proof card is the known debunked HDFC PAT +20% tip. Only a real FALSE
+      // verdict may replace the static localized copy; an offline / degraded NOT STATED
+      // reply (e.g. "फाइलिंग में यह नहीं है") must never overwrite the bold FALSE verdict.
+      const verdict = String(data.verdict || "").toUpperCase();
+      if (verdict !== "FALSE") return;
+      let banner = (data.verdict_banner && String(data.verdict_banner).trim()) || "";
+      if (!livingProofTextLooksLocalized(banner, lang)) banner = "";
+      if (!banner) banner = claimVerdictBannerText({ verdict_banner: "" }, "FALSE", lang);
+      const stamp = $("livingProofStamp");
+      if (stamp && banner) stamp.textContent = banner;
+      const ex = $("livingProofExplainer");
+      const headline = sanitizeUserFacingText(data.headline || "");
+      if (ex && headline && livingProofTextLooksLocalized(headline, lang)) ex.textContent = headline;
+      const fact = $("livingProofFact");
+      if (fact) fact.textContent = i18nT("proof.fact", "4.7% YoY (₹19,510 Cr)");
+    } catch (_e) {
+      // Static localized copy stays on the card.
+    }
+  }
+
+
   async function init() {
     $("navOpenTerminalBtn").addEventListener("click", () => switchView("workspace"));
     $("heroEnterTerminalBtn").addEventListener("click", () => switchView("workspace"));
     $("wsBackHomeBtn").addEventListener("click", () => switchView("home"));
+    if ($("heroSimpleVoiceBtn")) $("heroSimpleVoiceBtn").addEventListener("click", openSimpleVoice);
+    if ($("simpleVoiceCloseBtn")) $("simpleVoiceCloseBtn").addEventListener("click", () => closeSimpleVoice());
+    if ($("simpleVoiceResearchBtn")) {
+      $("simpleVoiceResearchBtn").addEventListener("click", () => {
+        closeSimpleVoice({ restoreFocus: false });
+        switchView("workspace");
+      });
+    }
+    if ($("simpleVoiceTalkBtn")) $("simpleVoiceTalkBtn").addEventListener("click", onSimpleVoiceTalk);
+    if ($("simpleVoiceLiveBtn")) $("simpleVoiceLiveBtn").addEventListener("click", startSimpleVoiceLiveCall);
+    if ($("simpleVoiceListenBtn")) {
+      $("simpleVoiceListenBtn").addEventListener("click", () => {
+        if (!simpleVoiceSpokenText) return;
+        Promise.resolve(playSpokenSummary($("simpleVoiceListenBtn"), simpleVoiceSpokenText, $("simpleVoiceListenNote"), {
+          defaultLabel: i18nT("svm.listen", "Listen"),
+          languageCode: uiLangCode(),
+        })).catch(() => {}).then(() => {
+          const note = $("simpleVoiceListenNote");
+          if (note && note.textContent) note.textContent = localizeErrorMessage(note.textContent);
+        });
+      });
+    }
+    if ($("simpleVoiceTextForm")) {
+      $("simpleVoiceTextForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const input = $("simpleVoiceTextInput");
+        const q = input && input.value ? input.value.trim() : "";
+        if (q) simpleVoiceAskText(q);
+      });
+    }
+    document.querySelectorAll("#simpleVoicePrompts .sv-prompt").forEach((btn) => {
+      btn.addEventListener("click", () => runSimpleVoicePrompt(btn.dataset.svPrompt));
+    });
+    document.addEventListener("keydown", (e) => {
+      const view = $("simpleVoiceView");
+      if (!view || view.hidden) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSimpleVoice();
+        return;
+      }
+      if (e.key === "Tab") trapSimpleVoiceFocus(e);
+    }, true);
 
     if ($("judgeVisualBtn")) $("judgeVisualBtn").addEventListener("click", runJudgeVisualRead);
     if ($("judgeTalkBtn")) $("judgeTalkBtn").addEventListener("click", focusJudgeTalkToBhav);
@@ -4577,6 +5322,9 @@
           ? state.inspectorData.page + "/" + state.inspectorNumPages
           : inspectorPageCounterText(state.inspectorData.page, state.inspectorNumPages);
       }
+      syncSimpleVoiceTalkLabel();
+      syncSimpleVoiceMicNote();
+      refreshLivingProof();
     });
 
     try {
@@ -4593,6 +5341,7 @@
 
     initConcallAndMarketUi();
     await refreshFilings("hdfc_bank_q2_fy27");
+    refreshLivingProof();
     if (window.BhavI18n && typeof window.BhavI18n.getLanguage === "function") {
       const savedLang = window.BhavI18n.getLanguage();
       if ($("concallLangSelect")) $("concallLangSelect").value = savedLang;
@@ -4748,6 +5497,7 @@
     if (state.marketStripKey === fid) {
       renderMarketStrip(q);
     }
+    if (fid === "hdfc_bank_q2_fy27") renderLivingProofQuote(q);
     loadLiveBseUpdates(fid, seq);
     ensureMarketAutoRefresh();
   }
@@ -4805,6 +5555,9 @@
         if (q) _applyScorecardQuote(fid, q);
       }
       if (concallSym && byKey[concallSym]) renderLiveConcallQuote(concallSym, byKey[concallSym]);
+      if (state.marketQuotes && state.marketQuotes.hdfc_bank_q2_fy27) {
+        renderLivingProofQuote(state.marketQuotes.hdfc_bank_q2_fy27);
+      }
     } finally {
       _marketRefreshInFlight = false;
       btns.forEach((b) => b.classList.remove("is-refreshing"));

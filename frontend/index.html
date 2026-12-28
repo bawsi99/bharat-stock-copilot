@@ -59,9 +59,20 @@
           <p class="hero-subcopy" data-i18n="home.subcopy">
             Verify stock tips, spot red flags, and jump to the exact PDF page in your language.
           </p>
+          <div class="hero-mode-grid" id="heroModeGrid">
+            <button type="button" id="heroSimpleVoiceBtn" class="hero-mode-card hero-mode-voice">
+              <span class="hero-mode-kicker" data-i18n="home.modeVoiceKicker">Simple Voice Mode</span>
+              <span class="hero-mode-title" data-i18n="home.modeVoiceTitle">Talk to Bhav</span>
+              <span class="hero-mode-meta" data-i18n="home.modeVoiceMeta">Speak a question. Every figure stays tied to the filing.</span>
+            </button>
+            <button type="button" id="heroEnterTerminalBtn" class="hero-mode-card hero-mode-research btn-primary-hero">
+              <span class="hero-mode-kicker" data-i18n="home.modeResearchKicker">Full Research Mode</span>
+              <span class="hero-mode-title" data-i18n="home.modeResearchTitle">Explore Filings &amp; Check a Tip</span>
+              <span class="hero-mode-meta" data-i18n="home.ctaPrimary">Search 5,738 NSE/BSE stocks →</span>
+            </button>
+          </div>
           <div class="hero-actions">
-            <button type="button" id="heroEnterTerminalBtn" data-i18n="home.ctaPrimary" class="btn-primary-hero">Search 5,738 NSE/BSE stocks →</button>
-            <button type="button" id="heroVerifyTipBtn" data-i18n="home.ctaTip" class="btn-secondary-hero btn-tip-hero">Check a tip</button>
+            <button type="button" id="heroVerifyTipBtn" data-i18n="home.ctaTip" class="btn-secondary-hero btn-tip-hero hero-tip-link">Check a tip</button>
           </div>
         </div>
       </div>
@@ -91,6 +102,30 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <section class="home-section living-proof-section" id="livingProofCard" aria-labelledby="livingProofTitle">
+      <article class="living-proof-card">
+        <div class="living-proof-copy">
+          <p class="living-proof-kicker" data-i18n="proof.kicker">Living Proof</p>
+          <h2 class="living-proof-title" id="livingProofTitle" data-i18n="proof.title">HDFC Bank PAT jumped 20% YoY?</h2>
+          <p class="living-proof-claim" data-i18n="proof.claim">A WhatsApp forward, checked against the Q2 FY27 filing.</p>
+        </div>
+        <div class="living-proof-verdict" id="livingProofVerdict" role="status">
+          <p class="living-proof-stamp" id="livingProofStamp" data-i18n="proof.false">This tip is FALSE</p>
+          <p class="living-proof-fact" id="livingProofFact" data-i18n="proof.fact">4.7% YoY (₹19,510 Cr)</p>
+          <p class="living-proof-explainer" id="livingProofExplainer" data-i18n="proof.explainer">Standalone PAT grew 4.7% YoY to ₹19,510 Cr. The 20% claim does not match the filing.</p>
+          <div class="living-proof-meta">
+            <div class="living-proof-nse" id="livingProofNse" aria-live="polite">
+              <span class="living-proof-nse-kicker" data-i18n="proof.nse">NSE</span>
+              <span class="living-proof-symbol">HDFCBANK</span>
+              <span class="living-proof-price" id="livingProofPrice" hidden></span>
+              <span class="living-proof-chg" id="livingProofChange" hidden></span>
+            </div>
+            <button type="button" class="source-link cite-pill" id="livingProofPageBtn" data-fid="hdfc_bank_q2_fy27" data-page="4" data-i18n="proof.page">Page 4</button>
+          </div>
+        </div>
+      </article>
     </section>
 
     <section class="home-section">
@@ -589,6 +624,72 @@
       </div>
       <div id="benchmarksBody" class="benchmarks-body">
         <div class="empty-state"><span class="spinner"></span> Loading measured benchmarks…</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="simpleVoiceView" class="simple-voice-view" role="dialog" aria-modal="true" aria-labelledby="simpleVoiceTitle" data-i18n-aria="aria.simpleVoice" aria-label="Simple Voice Mode" hidden>
+    <div class="simple-voice-panel">
+      <div class="sv-top">
+        <button type="button" id="simpleVoiceCloseBtn" class="sv-text-btn" data-i18n="svm.close" data-i18n-aria="aria.closeSimpleVoice" aria-label="Close Simple Voice Mode">Back</button>
+        <button type="button" id="simpleVoiceResearchBtn" class="sv-text-btn sv-research-btn" data-i18n="svm.research">Full Research Mode</button>
+      </div>
+      <p class="sv-kicker" data-i18n="svm.kicker">Simple Voice Mode</p>
+      <h2 class="sv-title" id="simpleVoiceTitle" data-i18n="svm.title">Talk to Bhav</h2>
+      <p class="sv-powered" data-i18n="svm.powered">Powered by Sarvam's Live Voice Agent (Samvaad)</p>
+
+      <div class="simple-voice-lang" id="simpleVoiceLangPicker">
+        <span class="home-lang-label" data-i18n="svm.langLabel">Choose your language</span>
+        <div class="home-lang-pills" role="group" data-i18n-aria="aria.languages11" aria-label="11 Indian languages">
+          <button type="button" class="home-lang-pill active" data-lang="en-IN" aria-pressed="true">English</button>
+          <button type="button" class="home-lang-pill" data-lang="hi-IN" aria-pressed="false">हिन्दी</button>
+          <button type="button" class="home-lang-pill" data-lang="ta-IN" aria-pressed="false">தமிழ்</button>
+          <button type="button" class="home-lang-pill" data-lang="te-IN" aria-pressed="false">తెలుగు</button>
+          <button type="button" class="home-lang-pill" data-lang="kn-IN" aria-pressed="false">ಕನ್ನಡ</button>
+          <button type="button" class="home-lang-pill" data-lang="mr-IN" aria-pressed="false">मराठी</button>
+          <button type="button" class="home-lang-pill" data-lang="bn-IN" aria-pressed="false">বাংলা</button>
+          <button type="button" class="home-lang-pill" data-lang="gu-IN" aria-pressed="false">ગુજરાતી</button>
+          <button type="button" class="home-lang-pill" data-lang="ml-IN" aria-pressed="false">മലയാളം</button>
+          <button type="button" class="home-lang-pill" data-lang="pa-IN" aria-pressed="false">ਪੰਜਾਬੀ</button>
+          <button type="button" class="home-lang-pill" data-lang="od-IN" aria-pressed="false">ଓଡ଼ିଆ</button>
+        </div>
+      </div>
+
+      <div class="sv-orb" id="simpleVoiceOrb" aria-hidden="true">
+        <div class="sv-orb-core"></div>
+        <div class="sv-waveform" id="simpleVoiceWaveform">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <div class="sv-call-row">
+        <button type="button" id="simpleVoiceTalkBtn" class="sv-talk" aria-pressed="false" data-i18n-aria="aria.simpleVoiceTalk" aria-label="Talk to Bhav">Talk</button>
+        <button type="button" id="simpleVoiceLiveBtn" class="sv-live" data-i18n="svm.startLive">Start live call</button>
+      </div>
+      <div id="simpleVoiceAgentMount" class="simple-voice-agent-mount" hidden></div>
+      <p id="simpleVoiceMicNote" class="sv-mic-note" hidden></p>
+
+      <form id="simpleVoiceTextForm" class="sv-text-form">
+        <label for="simpleVoiceTextInput" data-i18n="svm.typeLabel">Or type a question</label>
+        <div class="sv-text-row">
+          <input type="text" id="simpleVoiceTextInput" data-i18n-placeholder="svm.placeholder" placeholder="Type a question about the filing…" maxlength="500" autocomplete="off" />
+          <button type="submit" data-i18n="svm.ask">Ask</button>
+        </div>
+      </form>
+
+      <div class="sv-prompts" id="simpleVoicePrompts">
+        <button type="button" class="sv-prompt" data-sv-prompt="tip" data-i18n="svm.promptTip">Check a WhatsApp tip</button>
+        <button type="button" class="sv-prompt" data-sv-prompt="explain" data-i18n="svm.promptExplain">Explain HDFC Bank results</button>
+        <button type="button" class="sv-prompt" data-sv-prompt="compare" data-i18n="svm.promptCompare">Compare HDFC &amp; ICICI</button>
+        <button type="button" class="sv-prompt" data-sv-prompt="risks" data-i18n="svm.promptRisks">What are the key risks?</button>
+      </div>
+
+      <div id="simpleVoiceTranscript" class="sv-transcript" aria-live="polite"></div>
+      <div id="simpleVoiceAnswer" class="sv-answer"></div>
+      <div id="simpleVoiceSources" class="sv-sources"></div>
+      <div class="sv-listen-row">
+        <button type="button" id="simpleVoiceListenBtn" class="sv-listen" data-i18n="svm.listen" hidden>Listen</button>
+        <span id="simpleVoiceListenNote" class="sv-listen-note" aria-live="polite"></span>
       </div>
     </div>
   </div>
