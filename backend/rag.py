@@ -2092,7 +2092,7 @@ async def compare_filings(
             "Keep PAT definition and the YoY Growth row meaning consistent across EVERY company column (do not mix PAT growth for one company with revenue growth for another). "
             "Never confuse PAT with net revenue. If a requested metric or YoY change is not explicitly printed in a company's excerpt, write 'Not disclosed in excerpt' instead of guessing or extrapolating.\n"
             "4f. UNIT NORMALIZATION: Present monetary values consistently in ₹ crore for apples-to-apples comparison across Indian companies, in BOTH the prose and the table. "
-            "If a filing reports in ₹ billion (1 billion = 100 crore, e.g. HDFC Bank ₹ 346.2 bn), write the value in ₹ crore, e.g. '₹ 34,620 crore' (₹ 195.1 bn = ₹ 19,510 crore — NEVER ₹ 1,951 crore). "
+            "If a filing reports in ₹ billion (1 billion = 100 crore, e.g. HDFC Bank ₹ 346.2 bn), write the value in ₹ crore, e.g. '₹ 34,620 crore' (₹ 195.1 bn = ₹ 19,510 crore — NEVER ₹ 1,951 crore; ₹ 31,664 bn = ₹ 31,66,400 crore — NEVER ₹ 31,664 crore; never replace 'bn' with 'crore' without multiplying by 100). "
             "1 million = 0.1 crore; 1 lakh = 0.01 crore. Write each currency symbol once per value (never '₹ 484.5 ₹ bn').\n"
             "4g. Always include a clean Markdown comparison table even when responding in Hindi, Telugu, or any other Indian language — localize the Metric header and row labels, and keep digits exact. For non-English answers write the unit in the answer language's own script "
             f"(e.g. {INDIC_CRORE_WORDS.get(language_code, 'crore')} / {INDIC_LAKH_WORDS.get(language_code, 'lakh')}) instead of the English words crore / lakh.\n"
@@ -2382,6 +2382,27 @@ _DIR_LATIN_VERSUS_RE = re.compile(
     r"(?P<mid2>" + _DIR_GAP + r")(?:\bversus\b|\bvs\.?\b|\bagainst\b)\s+(?P<b>" + _DIR_NUM + r")",
     re.IGNORECASE,
 )
+_DIR_COMP_UP = ("higher", "greater", "more", "larger", "above")
+_DIR_COMP_DOWN = ("lower", "less", "smaller", "below")
+_DIR_COMP_SWAP = {
+    "higher": "lower", "greater": "less", "more": "less", "larger": "smaller", "above": "below",
+    "lower": "higher", "less": "greater", "smaller": "larger", "below": "above",
+}
+_DIR_SIGNED_NUM = r"(?:[-+]\s*)?" + _DIR_NUM
+_DIR_COMP_GAP = (
+    r"(?:(?![.;!?\n\[]|(?:₹|rs\.?|inr|\$|us\$)\s*\d|"
+    r"\d[\d,]*(?:\.\d+)?\s*(?:%|crores?|cr\b|bn\b|billion|mn\b|million|lakhs?|tn\b|trillion|"
+    r"करोड़|लाख|கோடி|కోట్లు|ಕೋಟಿ|কোটি|કરોડ|കോടി|ਕਰੋੜ|କୋଟି)).){0,80}?"
+)
+_DIR_LATIN_COMP_THAN_RE = re.compile(
+    r"(?P<a>" + _DIR_SIGNED_NUM + r")"
+    r"(?P<mid1>" + _DIR_COMP_GAP + r")"
+    r"\b(?P<comp>" + "|".join(_DIR_COMP_UP + _DIR_COMP_DOWN) + r")\s+than\b"
+    r"(?P<mid2>" + _DIR_COMP_GAP + r")"
+    r"(?P<b>" + _DIR_SIGNED_NUM + r")",
+    re.IGNORECASE,
+)
+_DIR_NEGATION_BEFORE_COMP_RE = re.compile(r"\b(?:not|no|never|neither|nor)\s+(?:\w+\s+){0,2}$", re.IGNORECASE)
 _DIR_NATIVE_VERB_RE = "|".join(sorted(map(re.escape, list(_DIR_NATIVE_UP) + list(_DIR_NATIVE_DOWN)), key=len, reverse=True))
 # Hindi: "X से घटकर Y" / "X से बढ़कर Y" (from X, decreasing/increasing, to Y)
 _DIR_NATIVE_SE_RE = re.compile(
@@ -2645,6 +2666,44 @@ def check_numerical_direction(text: str) -> dict[str, Any]:
         whole = m.group(0)
         return whole[:start] + new_verb + whole[end:]
 
+    def _signed_val(token: str) -> float | None:
+        v = _dir_value(token)
+        if v is None:
+            return None
+        return -v if (token or "").lstrip().startswith("-") else v
+
+    def _fix_comp_than(m: re.Match[str]) -> str:
+        nonlocal flipped_to_up
+        comp = m.group("comp")
+        mid1 = m.group("mid1") or ""
+        if _DIR_NEGATION_BEFORE_COMP_RE.search(mid1):
+            return m.group(0)
+        a_txt, b_txt = m.group("a"), m.group("b")
+        ua, ub = _dir_unit(a_txt), _dir_unit(b_txt)
+        # Require an explicit matching unit (e.g. both %, both crore, both bn) so bare years/quarters never match.
+        if not ua or ua != ub:
+            return m.group(0)
+        va, vb = _signed_val(a_txt), _signed_val(b_txt)
+        if va is None or vb is None or abs(va - vb) <= 1e-9:
+            return m.group(0)
+        low = comp.lower()
+        sign = 1 if low in _DIR_COMP_UP else -1
+        actual = 1 if va > vb else -1
+        if actual == sign:
+            return m.group(0)
+        repl = _DIR_COMP_SWAP.get(low, comp)
+        if comp.isupper():
+            repl = repl.upper()
+        elif comp[:1].isupper():
+            repl = repl[:1].upper() + repl[1:]
+        corrections.append({"claim": m.group(0), "verb": comp, "corrected_verb": repl})
+        if actual == 1:
+            flipped_to_up = True
+        start = m.start("comp") - m.start()
+        end = m.end("comp") - m.start()
+        whole = m.group(0)
+        return whole[:start] + repl + whole[end:]
+
     out = text
     for pattern in (
         _DIR_LATIN_BY_TO_FROM_RE,
@@ -2657,6 +2716,7 @@ def check_numerical_direction(text: str) -> dict[str, Any]:
         _DIR_TA_FROM_RE,
     ):
         out = pattern.sub(_fix, out)
+    out = _DIR_LATIN_COMP_THAN_RE.sub(_fix_comp_than, out)
     return {
         "text": out,
         "inconsistent": bool(corrections),
@@ -3085,7 +3145,7 @@ async def scan_red_flags(
             f"You are Bhav, a sharp institutional equity analyst scanning {company}'s filing for investor watch-outs.\n"
             "STRICT RULES:\n"
             "1. Extract 4 to 5 concrete, number-backed watch-outs, red flags, margin/growth decelerations, debt/asset-quality points, or guidance shifts.\n"
-            "2. EVERY number and fact MUST come directly from the provided excerpts. NEVER invent or estimate figures. Preserve exact +/- signs and QoQ/YoY direction.\n"
+            "2. EVERY number and fact MUST come directly from the provided excerpts. NEVER invent or estimate figures. Preserve exact +/- signs, QoQ/YoY direction, and mathematical comparisons (never call a larger figure lower than a smaller one — e.g. 12.6% is higher than 4.7%, never lower).\n"
             "3. Assign each item a severity: 'high', 'medium', or 'watch', an exact integer 'page', a concise 'metric' callout (e.g. '₹117,140 Cr Net Debt' or '13.8% Attrition'), and a grounded 'detail' with [Page X].\n"
             f"4. {script_rule}\n"
             "5. Ground every flag in the CURRENT quarter only: this quarter versus the year-ago quarter (YoY) or the immediately previous quarter (QoQ). "
@@ -6555,8 +6615,17 @@ def ensure_compare_markdown_table(
     return (body + "\n\n" + table).strip() if body else table
 
 
+_CRORE_UNIT_ALT = r"crores?|cr\b|करोड़|कोटी|কোটি|કરોડ|ਕਰੋੜ|କୋଟି|கோடி|కోట్లు|ಕೋಟಿ|കോടി"
 _CRORE_AMOUNT_RE = re.compile(
-    r"(₹|Rs\.?|INR)\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?:crore|crores|cr\b|करोड़)",
+    r"(?P<sym>₹|Rs\.?|INR)?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>" + _CRORE_UNIT_ALT + r")",
+    re.IGNORECASE,
+)
+_CRORE_PAREN_AMOUNT_RE = re.compile(
+    r"(?P<num>\d[\d,]*(?:\.\d+)?)\s*\(\s*(?:₹|Rs\.?|INR)?\s*(?:in\s+)?(?:crores?|cr\b|करोड़)\s*\)",
+    re.IGNORECASE,
+)
+_CRORE_TABLE_HEADER_RE = re.compile(
+    r"(?:₹|rs\.?|inr)?\s*(?:in\s+)?(?:crores?|cr\b)|करोड़",
     re.IGNORECASE,
 )
 _BN_AMOUNT_RE = re.compile(
@@ -6617,10 +6686,50 @@ def _close(a: float, b: float, rel: float = 0.01) -> bool:
     return abs(a - b) <= max(abs(b) * rel, 1.0)
 
 
-def verify_compare_unit_scale(answer: str, context_text: str = "") -> dict[str, Any]:
-    """Detect and correct clean 10x / 0.1x ₹ crore mismatches vs source ₹ bn figures.
+def _crore_source_values(ctx: str) -> list[float]:
+    """Collect explicit ₹ crore figures from filing context so valid crore values are never rescaled."""
+    vals: list[float] = []
 
-    1 billion = 100 crore. HDFC PAT ₹195.1 bn must never appear as ₹1,951 crore.
+    def _add(v: float) -> None:
+        if v > 0 and v not in vals:
+            vals.append(v)
+
+    for m in _CRORE_AMOUNT_RE.finditer(ctx):
+        if not m.group("sym") and m.group("unit").lower() == "cr":
+            continue
+        _add(float(m.group("num").replace(",", "")))
+    for m in _CRORE_PAREN_AMOUNT_RE.finditer(ctx):
+        _add(float(m.group("num").replace(",", "")))
+    in_crore_table = False
+    for line in ctx.split("\n"):
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            if stripped:
+                in_crore_table = False
+            continue
+        cells = _split_md_row(stripped)
+        if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+            continue
+        if _CRORE_TABLE_HEADER_RE.search(stripped) and not _BN_TABLE_HEADER_RE.search(stripped) and not any(
+            _BN_CELL_NUM_RE.match(c) for c in cells[1:] if c
+        ):
+            in_crore_table = True
+            continue
+        if not in_crore_table:
+            continue
+        for c in cells[1:]:
+            m = _BN_CELL_NUM_RE.match(c.strip())
+            if m:
+                _add(float(m.group(1).replace(",", "")))
+    return vals
+
+
+def verify_compare_unit_scale(answer: str, context_text: str = "") -> dict[str, Any]:
+    """Detect and correct clean 100x / 10x / 0.1x ₹ crore mismatches vs source ₹ bn figures.
+
+    1 billion = 100 crore. HDFC PAT ₹195.1 bn must never appear as ₹1,951 crore, and HDFC
+    Average Deposits ₹31,664 bn / Average Advances ₹31,872 bn must never appear as ₹31,664 crore
+    or ₹31,872 crore (missing the 100x bn -> crore factor).
     """
     if not answer:
         return {"text": answer, "corrected": False, "unverified": False, "fixes": []}
@@ -6629,40 +6738,63 @@ def verify_compare_unit_scale(answer: str, context_text: str = "") -> dict[str, 
     for v in _bn_source_values(answer):
         if v not in bn_vals:
             bn_vals.append(v)
+    crore_vals = _crore_source_values(ctx)
     fixes: list[dict[str, Any]] = []
     out = answer
 
     def _sub(m: re.Match[str]) -> str:
+        sym = (m.group("sym") or "").strip()
+        raw_unit = m.group("unit")
+        # Require an explicit currency symbol before bare "cr" so unrelated abbreviations stay untouched.
+        if not sym and raw_unit.lower() == "cr":
+            return m.group(0)
         crore_val = float(m.group("num").replace(",", ""))
-        # Already consistent with some source bn figure → leave untouched.
-        if any(_close(crore_val, bn * 100.0) for bn in bn_vals):
+        # Already matches an explicit crore figure in a compared filing (e.g. ICICI Bank) → leave untouched.
+        if any(_close(crore_val, cr, rel=0.005) for cr in crore_vals):
+            return m.group(0)
+        # Already an exact/tight bn * 100 conversion → leave untouched.
+        if any(_close(crore_val, bn * 100.0, rel=0.001) for bn in bn_vals):
             return m.group(0)
         best: tuple[float, float, float] | None = None  # (relative error, bn, expected)
+        # Exact 100x slip (e.g. HDFC ₹31,664 bn written verbatim as ₹31,664 crore) takes priority
+        # over a loose 1% coincidence against an unrelated bn figure (e.g. 315.5 bn * 100 = 31,550).
         for bn in bn_vals:
-            expected = bn * 100.0
-            for scaled in (crore_val * 10.0, crore_val / 10.0):
-                if _close(scaled, expected):
-                    err = abs(scaled - expected) / max(expected, 1.0)
-                    # Prefer the closest (most precise) source figure: 195.1 bn over ₹ 195 bn.
-                    if best is None or err < best[0] - 1e-12:
-                        best = (err, bn, expected)
+            if abs(crore_val - bn) <= max(abs(bn) * 0.0005, 0.05):
+                expected = bn * 100.0
+                err = abs(crore_val - bn) / max(abs(bn), 1.0)
+                if best is None or err < best[0] - 1e-12:
+                    best = (err, bn, expected)
+        if best is None:
+            # Fuzzy 1% bn * 100 match (e.g. rounded ₹19,500 crore for ₹195.1 bn) → leave untouched.
+            if any(_close(crore_val, bn * 100.0, rel=0.01) for bn in bn_vals):
+                return m.group(0)
+            for bn in bn_vals:
+                expected = bn * 100.0
+                for factor in (10.0, 0.1):
+                    scaled = crore_val * factor
+                    if _close(scaled, expected, rel=0.002):
+                        err = abs(scaled - expected) / max(expected, 1.0)
+                        # Prefer the closest (most precise) source figure: 195.1 bn over ₹ 195 bn.
+                        if best is None or err < best[0] - 1e-12:
+                            best = (err, bn, expected)
         if best is None:
             return m.group(0)
         _, bn, expected = best
         fixed_num = _scale_to_crore(f"{bn}", "bn")
-        unit = "करोड़" if "करोड़" in m.group(0) else "crore"
+        unit = raw_unit if not raw_unit.isascii() else "crore"
         fixes.append({"from": crore_val, "to": expected, "bn": bn})
-        return f"{m.group(1)} {fixed_num} {unit}"
+        return f"{sym} {fixed_num} {unit}" if sym else f"{fixed_num} {unit}"
 
     if bn_vals:
         out = _CRORE_AMOUNT_RE.sub(_sub, out)
     # Also catch the classic HDFC PAT slip even without context: 195.1 mentioned near 1,951 crore.
     if re.search(r"195\.1", out) and re.search(r"1,?951", out):
         def _hdfc(m: re.Match[str]) -> str:
-            unit = "करोड़" if "करोड़" in m.group(0) else "crore"
+            raw_u = m.group(2)
+            unit = raw_u if not raw_u.isascii() else "crore"
             return f"{m.group(1)} 19,510 {unit}"
         out2 = re.sub(
-            r"(₹|Rs\.?)\s*1,?951(?:\.0+)?\s*(?:crore|crores|cr\b|करोड़)",
+            r"(₹|Rs\.?)\s*1,?951(?:\.0+)?\s*(" + _CRORE_UNIT_ALT + r")",
             _hdfc,
             out,
             flags=re.IGNORECASE,
@@ -6671,8 +6803,10 @@ def verify_compare_unit_scale(answer: str, context_text: str = "") -> dict[str, 
             fixes.append({"from": 1951.0, "to": 19510.0, "bn": 195.1})
             out = out2
     unverified = False
-    # If a remaining crore figure is still a clean 10x off a nearby bn parenthetical, mark unverified.
+    # If a remaining crore figure is still a clean 100x / 10x / 0.1x off a nearby bn parenthetical, mark unverified.
     for m in _CRORE_AMOUNT_RE.finditer(out):
+        if not m.group("sym") and m.group("unit").lower() == "cr":
+            continue
         crore_val = float(m.group("num").replace(",", ""))
         window = out[max(0, m.start() - 40) : m.end() + 40]
         bn_m = re.search(r"(\d[\d,]*(?:\.\d+)?)\s*(?:bn|billion|बिलियन)", window, re.I)
@@ -6681,7 +6815,8 @@ def verify_compare_unit_scale(answer: str, context_text: str = "") -> dict[str, 
         bn = float(bn_m.group(1).replace(",", ""))
         expected = bn * 100.0
         if abs(crore_val - expected) > max(expected * 0.02, 1.0) and (
-            abs(crore_val * 10 - expected) <= max(expected * 0.02, 1.0)
+            abs(crore_val * 100 - expected) <= max(expected * 0.02, 1.0)
+            or abs(crore_val * 10 - expected) <= max(expected * 0.02, 1.0)
             or abs(crore_val / 10 - expected) <= max(expected * 0.02, 1.0)
         ):
             unverified = True
@@ -8349,7 +8484,7 @@ _NPA_LABEL_GAP = 36
 # Gap text that directly attaches a following / preceding percentage to an NPA label.
 _NPA_FORWARD_GAP_RE = re.compile(
     r"^[\s:=\-–—()]*(?:(?:ratio|rate|was|is|at|of|stood|around|about|near|to|remained|improved|declined|"
-    r"अनुपात|रहा|रही|है|था|थी|விகிதம்|నిష్పత్తి)\b[\s:=\-–—()]*)*$",
+    r"अनुपात|रहा|रही|है|था|थी|விகிதம்|నిష్పత్తి|ગુણોત્તર|અનુપાત|ଅନୁପାତ)\b[\s:=\-–—()]*)*$",
     re.IGNORECASE,
 )
 _NPA_BACKWARD_GAP_RE = re.compile(r"^[\s(\-–—:]*$")
@@ -8366,6 +8501,10 @@ _NPA_LABEL_SPECS: tuple[tuple[str, re.Pattern[str], str, str], ...] = (
     ("net", re.compile(r"நிகர\s*(?:NPA|என்\.?\s*பி\.?\s*ஏ\.?)"), "மொத்த NPA", "நிகர NPA"),
     ("gross", re.compile(r"స్థూల\s*(?:NPA|ఎన్\.?\s*పీ\.?\s*ఏ\.?)"), "స్థూల NPA", "నికర NPA"),
     ("net", re.compile(r"నికర\s*(?:NPA|ఎన్\.?\s*పీ\.?\s*ఏ\.?)"), "స్థూల NPA", "నికర NPA"),
+    ("gross", re.compile(r"(?:કુલ|ગ્રોસ)\s*(?:NPA|એન\.?\s*પી\.?\s*એ\.?)"), "કુલ NPA", "નેટ NPA"),
+    ("net", re.compile(r"(?:નેટ|શુદ્ધ)\s*(?:NPA|એન\.?\s*પી\.?\s*એ\.?)"), "કુલ NPA", "નેટ NPA"),
+    ("gross", re.compile(r"(?:ମୋଟ|ଗ୍ରସ୍|ଗ୍ରସ)\s*(?:NPA|ଏନ୍‌?\.?\s*ପି\.?\s*ଏ\.?)"), "ମୋଟ NPA", "ନେଟ୍ NPA"),
+    ("net", re.compile(r"(?:ନେଟ୍|ନେଟ|ନିଟ୍|ଶୁଦ୍ଧ)\s*(?:NPA|ଏନ୍‌?\.?\s*ପି\.?\s*ଏ\.?)"), "ମୋଟ NPA", "ନେଟ୍ NPA"),
 )
 
 
@@ -8936,7 +9075,8 @@ def fix_reversed_ratio_comparisons(text: str) -> str:
         return sent
 
     parts = re.split(r"(?<=[।.!?])(\s+)", text)
-    return "".join(_fix_sentence(p) if i % 2 == 0 else p for i, p in enumerate(parts))
+    out = "".join(_fix_sentence(p) if i % 2 == 0 else p for i, p in enumerate(parts))
+    return check_numerical_direction(out)["text"] if _DIR_LATIN_COMP_THAN_RE.search(out) else out
 
 
 _RISING_TITLE_RE = re.compile(r"बढ़ते\s+हुए|बढ़ता\s+हुआ|बढ़ती\s+हुई|rising|increasing", re.IGNORECASE)
