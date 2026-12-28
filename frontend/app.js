@@ -13,6 +13,8 @@
     inspectorNumPages: 1,
     inspectorView: "pdf",
     inspectorData: null,
+    citeCallout: null,
+    week52BySymbol: {},
     visualResult: null,
     visualError: null,
     visualBusy: false,
@@ -169,24 +171,328 @@
   // KPI deltas / values such as "57.9% Margin", "3.32% on IEA", "vs 4.30% YoY", "Adv ₹…", "₹19,510 cr".
   function localizeKpiText(text) {
     let s = String(text || "");
-    if (!s || uiLangCode() === "en-IN") return s;
-    const rep = (re, key, fb) => { s = s.replace(re, i18nT(key, fb)); };
-    rep(/\bMargin\b/g, "delta.margin", "Margin");
-    rep(/\bYoY\b/g, "delta.yoy", "YoY");
-    rep(/\bQoQ\b/g, "delta.qoq", "QoQ");
-    rep(/\bon IEA\b/g, "delta.onIea", "on IEA");
-    rep(/\bvs\b/g, "delta.vs", "vs");
-    rep(/\bAdv\b/g, "delta.adv", "Adv");
-    rep(/\bCash\b/g, "delta.cash", "Cash");
-    rep(/\bIndia\b/g, "delta.india", "India");
-    rep(/\bAfrica\b/g, "delta.africa", "Africa");
-    rep(/\bLarge Deals\b/g, "delta.largeDeals", "Large Deals");
-    rep(/\bGuide\b/g, "delta.guide", "Guide");
-    s = s.replace(/(\d)\s*(cr|Cr)\b/g, (m, d) => d + " " + i18nT("unit.cr", "Cr"));
-    s = s.replace(/(\d)B\b/g, (m, d) => d + " " + i18nT("unit.bn", "B"));
-    s = s.replace(/(\d)\s*(Mn|M)\b/g, (m, d) => d + " " + i18nT("unit.mn", "Mn"));
+    if (!s) return s;
+    // "Q3 Guide" is earnings guidance; say it in plain language in every language.
+    s = s.replace(/\bGuide\b/g, i18nT("delta.guide", "Guide"));
+    // Dollar billions stay dollars. Never fold $ amounts into crore.
+    s = formatUsdBillions(s);
+    if (uiLangCode() !== "en-IN") {
+      const rep = (re, key, fb) => { s = s.replace(re, i18nT(key, fb)); };
+      rep(/\bMargin\b/g, "delta.margin", "Margin");
+      rep(/\bon IEA\b/g, "delta.onIea", "on IEA");
+      rep(/\bvs\b/g, "delta.vs", "vs");
+      rep(/\bAdv\b/g, "delta.adv", "Adv");
+      rep(/\bCash\b/g, "delta.cash", "Cash");
+      rep(/\bIndia\b/g, "delta.india", "India");
+      rep(/\bAfrica\b/g, "delta.africa", "Africa");
+      rep(/\bLarge Deals\b/g, "delta.largeDeals", "Large Deals");
+      s = s.replace(/(\d)\s*(Mn|M)\b/g, (m, d) => d + " " + i18nT("unit.mn", "Mn"));
+    }
+    return polishDisplayText(s);
+  }
+
+  /* P1.2 display helpers */
+  // Dollar billions stay in dollars (e.g. "$2.57–2.63 billion"). Never convert $ to crore.
+  function formatUsdBillions(text) {
+    let s = String(text || "");
+    if (!s || s.indexOf("$") < 0) return s;
+    const word = i18nT("unit.usdBillion", "billion");
+    s = s.replace(/\$(\d[\d,]*(?:\.\d+)?)\s*[-–—]\s*(\d[\d,]*(?:\.\d+)?)\s*(?:billions?|bn|B)\b/gi, (_, a, b) => "$" + a + "–" + b + " " + word);
+    s = s.replace(/\$(\d[\d,]*(?:\.\d+)?)\s*(?:billions?|bn|B)\b/gi, (_, a) => "$" + a + " " + word);
     return s;
   }
+
+  function formatIndianDigits(digits) {
+    const s = String(digits || "").replace(/^0+(?=\d)/, "") || "0";
+    if (s.length <= 3) return s;
+    const head = s.slice(0, -3);
+    const tail = s.slice(-3);
+    const groups = [];
+    for (let i = head.length; i > 0; i -= 2) {
+      const start = Math.max(0, i - 2);
+      groups.unshift(head.slice(start, i));
+    }
+    return groups.join(",") + "," + tail;
+  }
+
+  function croreFromBillionString(numStr) {
+    const clean = String(numStr || "").replace(/,/g, "").trim();
+    const bits = clean.split(".");
+    const whole = (bits[0] || "0").replace(/\D/g, "") || "0";
+    const frac = (bits[1] || "").replace(/\D/g, "");
+    const scale = frac.length;
+    const n = BigInt(whole + frac) * 100n;
+    const div = 10n ** BigInt(scale);
+    const q = n / div;
+    const r = n % div;
+    if (r === 0n) return formatIndianDigits(q.toString());
+    let scaled = (r * 100n) / div;
+    const rem = (r * 100n) % div;
+    if (rem * 2n >= div) scaled += 1n;
+    if (scaled >= 100n) return formatIndianDigits((q + 1n).toString());
+    if (scaled === 0n) return formatIndianDigits(q.toString());
+    const dec = scaled.toString().padStart(2, "0").replace(/0+$/, "");
+    return formatIndianDigits(q.toString()) + "." + dec;
+  }
+
+  function displayCroreWord() {
+    if (uiLangCode() === "en-IN") return "crore";
+    return i18nT("unit.cr", "crore") || "crore";
+  }
+
+  function polishDisplayText(text) {
+    let s = String(text || "");
+    if (!s) return s;
+    if (uiLangCode() !== "en-IN") s = formatUsdBillions(s);
+    const billionUnit = "billions?|bn|B|b|अरब|अब्ज|பில்லியன்|బిలియన్|ಶತಕೋಟಿ|ಬಿಲಿಯನ್|বিলিয়ন|અબજ|ബില്യൺ|ਅਰਬ|ବିଲିୟନ";
+    const billionRe = new RegExp("₹\\s*(\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:" + billionUnit + ")(?![A-Za-z\\u0900-\\u0D7F])", "g");
+    s = s.replace(billionRe, (_, num) => "₹" + croreFromBillionString(num) + " crore");
+    const croreWords = "cr|Cr|CR|crores?|Crores?|करोड़|கோடி|కోట్లు|ಕೋಟಿ|कोटी|কোটি|કરોડ|കോടി|ਕਰੋੜ|କୋଟି";
+    const dedupe = (value) => {
+      const dedupeRe = new RegExp("(₹[\\d,]+(?:\\.\\d+)?)\\s*(?:" + croreWords + ")\\s*\\(\\s*\\1\\s*(?:" + croreWords + ")\\s*\\)", "g");
+      return value.replace(dedupeRe, (_, amt) => amt + " " + displayCroreWord());
+    };
+    s = dedupe(s);
+    const croreRe = new RegExp("(₹\\s*[\\d,]+(?:\\.\\d+)?)\\s*(?:" + croreWords + ")(?![A-Za-z\\u0900-\\u0D7F])", "g");
+    s = s.replace(croreRe, (_, amt) => String(amt).replace(/\s+/g, "") + " " + displayCroreWord());
+    s = s.replace(/₹\s*(\d[\d,]*)(\.\d+)?/g, (_, intPart, dec) => {
+      const digits = String(intPart).replace(/,/g, "");
+      if (!/^\d+$/.test(digits)) return "₹" + intPart + (dec || "");
+      return "₹" + formatIndianDigits(digits) + (dec || "");
+    });
+    s = dedupe(s);
+    s = unifyRoundedInrTwins(s);
+    s = normalizePageLabels(s);
+    s = expandPlainJargon(s);
+    return s;
+  }
+
+  function unifyRoundedInrTwins(s) {
+    const re = /₹(\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3})(?!\d)/g;
+    const amounts = [];
+    let m;
+    while ((m = re.exec(s))) {
+      const val = Number(m[1].replace(/,/g, ""));
+      if (!Number.isFinite(val)) continue;
+      amounts.push({ index: m.index, text: m[0], val: val });
+    }
+    if (amounts.length < 2) return s;
+    const replacements = [];
+    amounts.forEach((a) => {
+      if (a.val % 100 !== 0) return;
+      let best = null;
+      amounts.forEach((b) => {
+        if (b === a || b.val % 100 === 0) return;
+        const diff = Math.abs(b.val - a.val);
+        if (diff > 0 && diff <= 50 && (!best || diff < Math.abs(best.val - a.val))) best = b;
+      });
+      if (!best) return;
+      const formatted = "₹" + formatIndianDigits(String(best.val));
+      if (formatted !== a.text) replacements.push({ index: a.index, from: a.text, to: formatted });
+    });
+    replacements.sort((x, y) => y.index - x.index);
+    replacements.forEach((r) => {
+      s = s.slice(0, r.index) + r.to + s.slice(r.index + r.from.length);
+    });
+    return s;
+  }
+
+  function normalizePageLabels(s) {
+    const word = i18nT("inspector.pageWord", "Page");
+    const shorts = [
+      /पृ\.\s*(\d+)/g,
+      /पेज\s*(\d+)/g,
+      /पान\s*(\d+)/g,
+      /পৃ\.\s*(\d+)/g,
+      /পাতা\s*(\d+)/g,
+      /பக்\.\s*(\d+)/g,
+      /పే\.\s*(\d+)/g,
+      /ಪು\.\s*(\d+)/g,
+      /પૃ\.\s*(\d+)/g,
+      /പേ\.\s*(\d+)/g,
+      /ਪੰ\.\s*(\d+)/g,
+      /ପୃ\.\s*(\d+)/g,
+      /\bp\.\s*(\d+)/gi,
+      /\bPages?\s+(\d+)/gi,
+    ];
+    shorts.forEach((re) => {
+      s = s.replace(re, (_, n) => word + " " + n);
+    });
+    return s;
+  }
+
+  function expandPlainJargon(s) {
+    const lang = uiLangCode();
+    s = s.replace(/(?<!\()\bGross\s+NPA\b/gi, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
+    s = s.replace(/जी\.एन\.पी\.ए\.?/g, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
+    s = s.replace(/जीएनपीए/g, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
+    s = s.replace(/\bGNPA\b/g, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
+    s = s.replace(/\bYoY\b/g, i18nT("plain.yoy", "from last year"));
+    // Hindi (and similar) metrics already say "YoY से नीचे"; drop the doubled postposition.
+    s = s.replace(/(पिछले साल से|पिछली तिमाही से)\s+से(?=\s|$|[।,.])/g, "$1");
+    s = s.replace(/\bQoQ\b/g, i18nT("plain.qoq", "from last quarter"));
+    s = s.replace(/कोष व्यापार लाभ/g, i18nT("plain.treasury", "gains from buying and selling government bonds"));
+    if (lang !== "en-IN") {
+      s = s.replace(/\bNet interest income\b/gi, i18nT("plain.nii", "Net interest income"));
+      s = s.replace(/\bProfit after tax\b/gi, i18nT("plain.pat", "Profit after tax"));
+      s = s.replace(/\bOperating margin\b/gi, i18nT("plain.opMargin", "Operating margin"));
+      s = s.replace(/\bNet revenue\b/gi, i18nT("compare.netRevenue", "Net revenue"));
+      s = s.replace(/treasury trading gains/gi, i18nT("plain.treasury", "gains from buying and selling government bonds"));
+    }
+    return s;
+  }
+  /* /P1.2 display helpers */
+
+  /* P1.3 display helpers */
+  function capitalizeSentenceStarts(text) {
+    return String(text || "").replace(/(^|[\n\r]|[.!?।]\s+)(\p{Ll})/gu, (_, lead, ch) => lead + ch.toUpperCase());
+  }
+
+  function polishLineText(text) {
+    return capitalizeSentenceStarts(polishDisplayText(text));
+  }
+
+  function positiveInrAmount(val) {
+    if (val === null || val === undefined) return null;
+    if (typeof val === "string") {
+      const t = val.trim();
+      if (!t || /^(?:null|undefined|none|n\/a|na|—|–|-)$/i.test(t)) return null;
+    }
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return n;
+  }
+
+  function week52CacheKeys(q) {
+    const out = [];
+    const add = (v) => {
+      const s = String(v || "").trim().toUpperCase();
+      if (!s) return;
+      if (out.indexOf(s) < 0) out.push(s);
+      const bare = s.replace(/\.(NS|BO)$/i, "");
+      if (bare && out.indexOf(bare) < 0) out.push(bare);
+    };
+    if (q) {
+      add(q.symbol);
+      add(q.filing_id);
+    }
+    return out;
+  }
+
+  function resolvedWeek52(cache, q) {
+    const box = cache || {};
+    const hi = positiveInrAmount(q && q.week52_high_inr);
+    const lo = positiveInrAmount(q && q.week52_low_inr);
+    const keys = week52CacheKeys(q);
+    if (hi && lo) {
+      keys.forEach((k) => { box[k] = { lo: lo, hi: hi }; });
+      return { lo: lo, hi: hi };
+    }
+    for (let i = 0; i < keys.length; i++) {
+      const hit = box[keys[i]];
+      if (hit && positiveInrAmount(hit.lo) && positiveInrAmount(hit.hi)) return { lo: hit.lo, hi: hit.hi };
+    }
+    return null;
+  }
+
+  function week52RangeLabel(q, cache, label, withColon) {
+    const pair = resolvedWeek52(cache, q);
+    if (!pair) return "";
+    const range = _fmtInrPrice(pair.lo) + " – " + _fmtInrPrice(pair.hi);
+    if (!range || /[—–]\s*[—–]/.test(range) || /\bnull\b/i.test(range)) return "";
+    const name = label || "52W";
+    return withColon ? name + ": " + range : name + " " + range;
+  }
+
+  function clipCiteSnippet(text) {
+    const s = String(text || "").replace(/\s+/g, " ").trim();
+    if (s.length <= 220) return s;
+    return s.slice(0, 217).replace(/\s+\S*$/, "").trim() + "…";
+  }
+
+  function isPageChrome(text) {
+    const s = String(text || "").replace(/\s+/g, " ").trim();
+    if (!s) return true;
+    if (/[₹$%]/.test(s)) return false;
+    const pageWord = "(?:p\\.?|pages?|पृष्ठ|पृ\\.|पेज|पान|பக்கம்|పేజీ|ಪುಟ|পৃষ্ঠা|পাতা|પાનું|പേജ്|ਪੰਨਾ|ପୃଷ୍ଠା)";
+    if (new RegExp("^" + pageWord + "\\s*\\d+\\b", "i").test(s) && s.length < 56) return true;
+    if (new RegExp("^(?:verify|check|see|जाँचें|जांचें|देखें|पहा)\\b.{0,24}" + pageWord + "\\s*\\d+\\b", "i").test(s) && s.length < 56) return true;
+    return false;
+  }
+
+  function snippetHasSignal(text) {
+    const s = String(text || "").replace(/\s+/g, " ").trim();
+    if (s.length < 2 || isPageChrome(s)) return false;
+    return /[₹$%]/.test(s) || /\d/.test(s) || s.length > 18;
+  }
+
+  function textOf(el) {
+    if (!el) return "";
+    return String(el.textContent || "").replace(/\s+/g, " ").trim();
+  }
+
+  function citationSnippetFrom(btn) {
+    if (!btn || typeof btn.closest !== "function") return "";
+    const accept = (raw) => {
+      const clipped = clipCiteSnippet(raw);
+      return snippetHasSignal(clipped) ? clipped : "";
+    };
+    const tile = btn.closest(".mc-tile");
+    if (tile && typeof tile.querySelector === "function") {
+      const metric = textOf(tile.querySelector(".mc-metric"));
+      const title = textOf(tile.querySelector(".mc-tile-title"));
+      const picked = accept(metric) || accept([title, metric].filter(Boolean).join(" "));
+      if (picked) return picked;
+    }
+    const kpi = btn.closest(".kpi-cell");
+    if (kpi && typeof kpi.querySelector === "function") {
+      const label = textOf(kpi.querySelector(".kpi-cell-label"));
+      const value = textOf(kpi.querySelector(".kpi-cell-value"));
+      const delta = textOf(kpi.querySelector(".kpi-cell-delta"));
+      const picked = accept([label, value, delta].filter(Boolean).join(" "));
+      if (picked) return picked;
+    }
+    const proof = btn.closest("#livingProofCard");
+    if (proof && typeof proof.querySelector === "function") {
+      const fact = textOf(proof.querySelector("#livingProofFact"));
+      const expl = textOf(proof.querySelector("#livingProofExplainer"));
+      const picked = accept([fact, expl].filter(Boolean).join(" "));
+      if (picked) return picked;
+    }
+    const row = btn.closest("tr");
+    if (row && typeof row.querySelectorAll === "function") {
+      const cells = Array.prototype.map.call(row.querySelectorAll("td, th"), textOf).filter(Boolean);
+      const picked = accept(cells.join(" "));
+      if (picked) return picked;
+    }
+    const host = btn.closest("li, p, .flag-metric, .sv-flag-metric, .mc-detail, .claim-fact-box, .sv-fact, .sv-prose");
+    if (host && host !== btn) {
+      const picked = accept(textOf(host));
+      if (picked) return picked;
+    }
+    const voice = btn.closest("#simpleVoiceView");
+    if (voice && typeof voice.querySelector === "function") {
+      const ans = voice.querySelector("#simpleVoiceAnswer");
+      if (ans && typeof ans.querySelector === "function") {
+        const fact = textOf(ans.querySelector(".sv-fact"));
+        const metric = textOf(ans.querySelector(".sv-flag-metric"));
+        const prose = textOf(ans.querySelector(".sv-prose, .sv-headline"));
+        const picked = accept(fact) || accept(metric) || accept(prose) || accept(textOf(ans));
+        if (picked) return picked;
+      }
+    }
+    const sources = btn.closest(".sources-row");
+    if (sources) {
+      const card = btn.closest(".msg-card, .claim-result, .flag-card") || sources.parentElement;
+      const box = card && typeof card.querySelector === "function"
+        ? (card.querySelector(".claim-fact-box") || card.querySelector(".flag-metric") || card.querySelector(".msg-body"))
+        : null;
+      const picked = accept(textOf(box));
+      if (picked) return picked;
+    }
+    return "";
+  }
+  /* /P1.3 display helpers */
 
   const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const MONTHS_BY_LANG = {
@@ -704,7 +1010,7 @@
     return state.activeFilingId;
   }
 
-  const LOCALIZED_PAGE_WORDS = "Pages?|പേജ്|पेज|पृष्ठ|பக்கம்|పేజీ|ಪುಟ|পৃষ্ঠা|પાનું|ਪੰਨਾ|ପୃଷ୍ଠା";
+  const LOCALIZED_PAGE_WORDS = "Pages?|പേജ്|पेज|पृष्ठ|पान|பக்கம்|పేజీ|ಪುಟ|পৃষ্ঠা|পাতা|પાનું|ਪੰਨਾ|ପୃଷ୍ଠା";
   const SINGLE_PAGE_CITE_RE = new RegExp("\\[(?:" + LOCALIZED_PAGE_WORDS + ")\\s*(\\d+)\\]", "gi");
   const COMP_PAGE_CITE_RE = new RegExp("\\[([^\\],]+),\\s*(?:" + LOCALIZED_PAGE_WORDS + ")\\s*(\\d+)\\]", "gi");
   const MULTI_PAGE_CITE_RE = new RegExp("\\[(?:" + LOCALIZED_PAGE_WORDS + ")\\s*\\d+(?:\\s*(?:,|&|and)\\s*(?:(?:" + LOCALIZED_PAGE_WORDS + ")\\s*)?\\d+)+\\]", "gi");
@@ -795,7 +1101,7 @@
   }
 
   function renderRichMarkdown(mdText, defaultFilingId) {
-    mdText = sanitizeUserFacingText(mdText);
+    mdText = polishLineText(sanitizeUserFacingText(mdText));
     state.tableFilingId = defaultFilingId || null;
     const lines = String(mdText || "").split("\n");
     let html = "";
@@ -1263,9 +1569,253 @@
     return seen.join(", ");
   }
 
+  function pctToken(delta) {
+    const m = String(delta || "").match(/([+-]?\d+(?:\.\d+)?)\s*%/);
+    if (!m) return "";
+    return m[1].replace(/^\+/, "") + "%";
+  }
+
+  function deltaDirection(delta) {
+    const d = String(delta || "");
+    if (/[-−]\s*\d/.test(d)) return "down";
+    if (/\+\s*\d/.test(d)) return "up";
+    return "";
+  }
+
+  function scorecardMarginTone(data) {
+    if (!data) return "";
+    const items = data.items || [];
+    const blobs = [];
+    items.forEach((it) => {
+      const hay = String(it.key || "") + " " + String(it.title || "") + " " + String(it.metric || "");
+      if (/margin|\bnim\b/i.test(hay)) blobs.push([it.metric, it.detail].join(" "));
+    });
+    blobs.push(String(data.overall_verdict || ""));
+    const low = blobs.join(" \n ").toLowerCase();
+    if (!/margin|\bnim\b|मार्जिन|மார்ஜின்|మార్జిన్|ಮಾರ್ಜಿನ್|মার্জিন|માર્જિન|മാർജിൻ|ਮਾਰਜਿਨ|ମାର୍ଜିନ/.test(low)) return "";
+    if (/\bdown\b|\bdeclin|\bcompress|\bdrift|\beas(?:e|ing|ed)|\bsoften|\bpressure\b|घट|गिरा|दबाव|संकुच|नीचे|சரிவு|குறை|తగ్గ|ಕುಸಿ|कमी|ঘট|চাপ|ઘટ|കുറഞ|ਘਟ|ଘଟ/.test(low)) return "down";
+    if (/\bimprov|\bexpand|\bwiden|\brose\b|बढ़|सुधर|அதிக|పెరిగ|ಏರ/.test(low)) return "up";
+    return "steady";
+  }
+
+  function scorecardNpaTone(data) {
+    const items = (data && data.items) || [];
+    const it = items.find((i) => /npa|asset|balance/i.test(String(i.key || "") + " " + String(i.title || "") + " " + String(i.metric || "")));
+    if (!it) return "";
+    const blob = String(it.metric || "") + " " + String(it.detail || "");
+    if (!/npa|gnpa|bad loan|डूबा|வாரா|చెడ్డ|ಕೆಟ್ಟ|बुडीत|ডুবে|બૂડ|കിട്ടാ|ਡੁੱਬ|ବୁଡ଼/i.test(blob)) return "";
+    const m = String(it.metric || "").match(/(\d+(?:\.\d+)?)\s*%/);
+    const v = m ? Number(m[1]) : null;
+    if (v != null && v < 3) return "low";
+    if (v != null && v >= 3) return "high";
+    return "";
+  }
+
+  function buildPlainVerdictParts(filing, scorecard) {
+    const parts = [];
+    const kpis = (filing && filing.kpis) || [];
+    const findKpi = (re) => kpis.find((k) => re.test(String(k.label || "")));
+    const profit = findKpi(/\bpat\b|profit after tax|net income|net profit/i);
+    const revenue = findKpi(/revenue|net interest income|\bnii\b/i);
+    let driver = null;
+    let profitish = false;
+    if (profit && pctToken(profit.delta) && deltaDirection(profit.delta)) {
+      driver = profit;
+      profitish = true;
+    } else if (revenue && pctToken(revenue.delta) && deltaDirection(revenue.delta)) {
+      driver = revenue;
+    }
+    if (driver) {
+      const pct = pctToken(driver.delta);
+      const dir = deltaDirection(driver.delta);
+      if (dir === "up") {
+        parts.push({ id: "move", text: i18nT(profitish ? "verdict.profitUp" : "verdict.revenueUp", profitish ? "Profit up {pct}" : "Revenue up {pct}", { pct: pct }) });
+      } else if (dir === "down") {
+        parts.push({ id: "move", text: i18nT(profitish ? "verdict.profitDown" : "verdict.revenueDown", profitish ? "Profit down {pct}" : "Revenue down {pct}", { pct: pct }) });
+      }
+    }
+    const npa = findKpi(/npa|gnpa/i);
+    if (npa) {
+      const raw = String(npa.value || "").replace(/,/g, "");
+      const num = raw.match(/(\d+(?:\.\d+)?)/);
+      const v = num ? Number(num[1]) : null;
+      if (v != null && v < 3) parts.push({ id: "npa", text: i18nT("verdict.npaLow", "Bad loans are low") });
+      else if (v != null && v >= 3) parts.push({ id: "npa", text: i18nT("verdict.npaHigh", "Bad loans are high") });
+    } else if (scorecard) {
+      const tone = scorecardNpaTone(scorecard);
+      if (tone === "low") parts.push({ id: "npa", text: i18nT("verdict.npaLow", "Bad loans are low") });
+      else if (tone === "high") parts.push({ id: "npa", text: i18nT("verdict.npaHigh", "Bad loans are high") });
+    }
+    let marginTone = "";
+    const margin = findKpi(/margin|\bnim\b/i);
+    if (margin) marginTone = deltaDirection(margin.delta);
+    if (scorecard) {
+      const fromCard = scorecardMarginTone(scorecard);
+      if (fromCard) marginTone = fromCard;
+    }
+    if (marginTone === "down") parts.push({ id: "margin", text: i18nT("verdict.marginDown", "Margin eased a little") });
+    else if (marginTone === "up") parts.push({ id: "margin", text: i18nT("verdict.marginUp", "Margin improved") });
+    else if (marginTone === "steady") parts.push({ id: "margin", text: i18nT("verdict.marginSteady", "Margin is steady") });
+    return parts;
+  }
+
+  function renderPlainVerdict() {
+    const el = $("plainVerdictText");
+    if (!el) return;
+    const listen = $("plainVerdictListen");
+    if (listen && !listen.classList.contains("is-playing")) {
+      const label = i18nT("verdict.listen", "Listen");
+      listen.textContent = label;
+      listen.dataset.defaultLabel = label;
+    }
+    const fid = state.activeFilingId;
+    const lang = uiLangCode();
+    const filing = (state.filings || []).find((f) => f.filing_id === fid);
+    const key = fid + "|" + lang;
+    const card = state.lastMoneyCheckData && fid ? state.lastMoneyCheckData[fid] : null;
+    const scorecard = state.lastMoneyCheckKey === key ? card : null;
+    if (state.activeLiveStock && !filing) {
+      el.textContent = i18nT("verdict.live", "The latest filing is open. The plain-language read appears with the numbers.");
+      return;
+    }
+    const parts = buildPlainVerdictParts(filing, scorecard);
+    if (parts.length) {
+      el.textContent = parts.map((p) => p.text).join(", ");
+      return;
+    }
+    if (scorecard && scorecard.overall_verdict) {
+      const sentence = polishLineText(String(scorecard.overall_verdict)).split(/(?<=[.।])\s+/)[0];
+      el.textContent = sentence || i18nT("verdict.pending", "Reading this filing…");
+      return;
+    }
+    el.textContent = i18nT("verdict.pending", "Reading this filing…");
+  }
+
+  function syncWsLangPill() {
+    const code = uiLangCode();
+    const pill = $("wsLangPill");
+    if (pill) pill.textContent = LANG_SHORT[code] || code;
+    const picker = $("wsLangPicker");
+    if (!picker) return;
+    picker.querySelectorAll("[data-lang]").forEach((btn) => {
+      const on = btn.getAttribute("data-lang") === code;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  }
+
+  function syncVoiceAgentButtonText() {
+    const label = i18nT("voice.button", "Talk to Bhav");
+    document.querySelectorAll("sarvam-widget").forEach((widget) => widget.setAttribute("button-text", label));
+  }
+
+  function syncConcallOptionLabels() {
+    const sel = $("concallLangSelect");
+    if (!sel) return;
+    const keys = {
+      "hi-IN": ["concall.optHi", "Hindi (hi-IN)"],
+      "ta-IN": ["concall.optTa", "Tamil (ta-IN)"],
+      "te-IN": ["concall.optTe", "Telugu (te-IN)"],
+      "kn-IN": ["concall.optKn", "Kannada (kn-IN)"],
+      "bn-IN": ["concall.optBn", "Bengali (bn-IN)"],
+      "mr-IN": ["concall.optMr", "Marathi (mr-IN)"],
+      "gu-IN": ["concall.optGu", "Gujarati (gu-IN)"],
+      "ml-IN": ["concall.optMl", "Malayalam (ml-IN)"],
+      "pa-IN": ["concall.optPa", "Punjabi (pa-IN)"],
+      "od-IN": ["concall.optOd", "Odia (od-IN)"],
+      "en-IN": ["concall.optEn", "English (en-IN)"],
+    };
+    Array.from(sel.options).forEach((opt) => {
+      const pair = keys[opt.value];
+      if (!pair) return;
+      opt.textContent = i18nT(pair[0], pair[1]);
+    });
+  }
+
+  function syncWorkspaceFolds() {
+    const desktop = window.matchMedia("(min-width: 901px)").matches;
+    ["moreNumbers", "moreQuestions"].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      if (desktop) el.open = true;
+      else if (el.dataset.userSet !== "1") el.open = false;
+    });
+  }
+
+  function initWorkspaceA11y() {
+    const listen = $("plainVerdictListen");
+    if (listen && !listen.dataset.bound) {
+      listen.dataset.bound = "1";
+      listen.addEventListener("click", () => {
+        const text = ($("plainVerdictText") && $("plainVerdictText").textContent) || "";
+        playSpokenSummary(listen, text, $("plainVerdictNote"), {
+          defaultLabel: i18nT("verdict.listen", "Listen"),
+          languageCode: uiLangCode(),
+        });
+      });
+    }
+    const pill = $("wsLangPill");
+    const picker = $("wsLangPicker");
+    if (pill && picker && !pill.dataset.bound) {
+      pill.dataset.bound = "1";
+      pill.addEventListener("click", () => {
+        const open = picker.hidden;
+        picker.hidden = !open;
+        pill.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+      picker.querySelectorAll("[data-lang]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const chosen = btn.getAttribute("data-lang");
+          if (window.BhavI18n && typeof window.BhavI18n.applyLanguage === "function") {
+            window.BhavI18n.applyLanguage(chosen);
+          }
+          picker.hidden = true;
+          pill.setAttribute("aria-expanded", "false");
+        });
+      });
+      document.addEventListener("click", (e) => {
+        if (picker.hidden) return;
+        if (picker.contains(e.target) || pill.contains(e.target)) return;
+        picker.hidden = true;
+        pill.setAttribute("aria-expanded", "false");
+      });
+    }
+    const largeBtn = $("wsLargeTextBtn");
+    if (largeBtn && !largeBtn.dataset.bound) {
+      largeBtn.dataset.bound = "1";
+      let on = false;
+      try { on = window.localStorage.getItem("bhav_large_text") === "1"; } catch (_) {}
+      document.body.classList.toggle("ws-large-text", on);
+      largeBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      largeBtn.addEventListener("click", () => {
+        const next = largeBtn.getAttribute("aria-pressed") !== "true";
+        document.body.classList.toggle("ws-large-text", next);
+        largeBtn.setAttribute("aria-pressed", next ? "true" : "false");
+        try { window.localStorage.setItem("bhav_large_text", next ? "1" : "0"); } catch (_) {}
+      });
+    }
+    ["moreNumbers", "moreQuestions"].forEach((id) => {
+      const el = $(id);
+      if (!el || el.dataset.bound) return;
+      el.dataset.bound = "1";
+      el.addEventListener("toggle", () => {
+        if (!window.matchMedia("(min-width: 901px)").matches) el.dataset.userSet = "1";
+      });
+    });
+    syncConcallOptionLabels();
+    syncWorkspaceFolds();
+    const foldMq = window.matchMedia("(min-width: 901px)");
+    if (foldMq.addEventListener) foldMq.addEventListener("change", syncWorkspaceFolds);
+    syncWsLangPill();
+    renderPlainVerdict();
+  }
+
   function renderKpiLedger() {
     const strip = $("kpiLedger");
-    if (!strip) return;
+    if (!strip) {
+      renderPlainVerdict();
+      return;
+    }
     if (state.activeLiveStock) {
       const st = state.activeLiveStock;
       strip.classList.add("is-live-stock");
@@ -1319,12 +1869,16 @@
           if (openBtn) openBtn.click();
         });
       }
+      renderPlainVerdict();
       return;
     }
 
     strip.classList.remove("is-live-stock");
     const filing = state.filings.find((f) => f.filing_id === state.activeFilingId);
-    if (!filing) return;
+    if (!filing) {
+      renderPlainVerdict();
+      return;
+    }
     const kpis = (filing.kpis || []).slice(0, 5);
     let html =
       '<div class="kpi-entity-cell">' +
@@ -1341,6 +1895,7 @@
         "</button>";
     });
     strip.innerHTML = html;
+    renderPlainVerdict();
   }
 
   function renderSamplePrompts() {
@@ -1382,29 +1937,29 @@
   // v11.9: Tips sample chips follow the active company instead of always listing HDFC/Airtel/ICICI/Reliance.
   const CURATED_CLAIM_PRESETS = {
     hdfc_bank_q2_fy27: [
-      ["WhatsApp tip: HDFC PAT +20%?", "WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27"],
-      ["HDFC NII grew YoY?", "Tip: HDFC Bank net interest income grew year-on-year in Q2 FY27"],
-      ["HDFC Gross NPA under 1.5%?", "Claim: HDFC Bank Gross NPA is below 1.5%"],
+      ["claim.hdfcPat", "WhatsApp tip: HDFC PAT +20%?", "WhatsApp forward: HDFC Bank PAT jumped 20% YoY in Q2 FY27"],
+      ["claim.hdfcNii", "HDFC NII grew YoY?", "Tip: HDFC Bank net interest income grew year-on-year in Q2 FY27"],
+      ["claim.hdfcGnpa", "HDFC Gross NPA under 1.5%?", "Claim: HDFC Bank Gross NPA is below 1.5%"],
     ],
     bharti_airtel_q2_fy27: [
-      ["Tip: Airtel debt got worse?", "Tip: Bharti Airtel net debt-to-EBITDA got worse this quarter"],
-      ["Airtel revenue grew YoY?", "Headline: Bharti Airtel revenue grew year-on-year in Q2 FY27"],
-      ["Airtel profitable this quarter?", "Claim: Bharti Airtel reported a net profit in Q2 FY27"],
+      ["claim.airtelDebt", "Tip: Airtel debt got worse?", "Tip: Bharti Airtel net debt-to-EBITDA got worse this quarter"],
+      ["claim.airtelRev", "Airtel revenue grew YoY?", "Headline: Bharti Airtel revenue grew year-on-year in Q2 FY27"],
+      ["claim.airtelProfit", "Airtel profitable this quarter?", "Claim: Bharti Airtel reported a net profit in Q2 FY27"],
     ],
     icici_bank_q2_fy27: [
-      ["Claim: ICICI Gross NPA > 2%?", "Claim: ICICI Bank Gross NPA is above 2%"],
-      ["ICICI PAT grew YoY?", "Tip: ICICI Bank standalone PAT grew year-on-year in Q2 FY27"],
-      ["ICICI NII increased?", "Headline: ICICI Bank net interest income increased in Q2 FY27"],
+      ["claim.iciciGnpa", "Claim: ICICI Gross NPA > 2%?", "Claim: ICICI Bank Gross NPA is above 2%"],
+      ["claim.iciciPat", "ICICI PAT grew YoY?", "Tip: ICICI Bank standalone PAT grew year-on-year in Q2 FY27"],
+      ["claim.iciciNii", "ICICI NII increased?", "Headline: ICICI Bank net interest income increased in Q2 FY27"],
     ],
     reliance_q2_fy27: [
-      ["Headline: Reliance PAT > ₹29k cr?", "Headline: Reliance Industries quarterly PAT crossed ₹29,000 crore in Q2 FY27"],
-      ["Reliance revenue grew YoY?", "Tip: Reliance Industries revenue grew year-on-year in Q2 FY27"],
-      ["Reliance debt reduced?", "Claim: Reliance Industries reduced its net debt this quarter"],
+      ["claim.reliancePat", "Headline: Reliance PAT > ₹29k cr?", "Headline: Reliance Industries quarterly PAT crossed ₹29,000 crore in Q2 FY27"],
+      ["claim.relianceRev", "Reliance revenue grew YoY?", "Tip: Reliance Industries revenue grew year-on-year in Q2 FY27"],
+      ["claim.relianceDebt", "Reliance debt reduced?", "Claim: Reliance Industries reduced its net debt this quarter"],
     ],
     wipro_q2_fy27: [
-      ["Wipro revenue grew QoQ?", "Tip: Wipro IT services revenue grew sequentially in Q2 FY27"],
-      ["Wipro margin improved?", "Claim: Wipro IT services operating margin improved in Q2 FY27"],
-      ["Wipro profitable this quarter?", "Headline: Wipro reported a net profit in Q2 FY27"],
+      ["claim.wiproRev", "Wipro revenue grew QoQ?", "Tip: Wipro IT services revenue grew sequentially in Q2 FY27"],
+      ["claim.wiproMargin", "Wipro margin improved?", "Claim: Wipro IT services operating margin improved in Q2 FY27"],
+      ["claim.wiproProfit", "Wipro profitable this quarter?", "Headline: Wipro reported a net profit in Q2 FY27"],
     ],
   };
 
@@ -1417,12 +1972,12 @@
     if (live) {
       const name = String(live.company || live.resolvedSymbol || live.symbol || "this company").replace(/\s+(Ltd\.?|Limited)$/i, "");
       chips = [
-        ["Is " + name + " profitable?", "Tip: " + name + " is profitable this quarter"],
-        [name + " revenue grew YoY?", "Headline: " + name + " revenue grew year-on-year this quarter"],
-        [name + " margins improved?", "Claim: " + name + " operating margin improved this quarter"],
+        [i18nT("chip.tip.liveProfit", "Is {name} profitable?", { name: name }), "Tip: " + name + " is profitable this quarter"],
+        [i18nT("chip.tip.liveRevenue", "{name} revenue grew YoY?", { name: name }), "Headline: " + name + " revenue grew year-on-year this quarter"],
+        [i18nT("chip.tip.liveMargin", "{name} margins improved?", { name: name }), "Claim: " + name + " operating margin improved this quarter"],
       ];
     } else if (fid && CURATED_CLAIM_PRESETS[fid]) {
-      chips = CURATED_CLAIM_PRESETS[fid];
+      chips = CURATED_CLAIM_PRESETS[fid].map(([key, label, claim]) => [i18nT(key, label), claim]);
     }
     if (!chips) return;
     box.innerHTML = chips
@@ -1455,8 +2010,8 @@
       box.appendChild(hint);
     }
     hint.textContent = atCap
-      ? "Max 3 filings selected — uncheck one to swap"
-      : "Select 2–3 filings (" + checked.length + "/3)";
+      ? i18nT("compare.maxSelected", "Max 3 filings selected — uncheck one to swap")
+      : i18nT("compare.selectCount", "Select 2–3 filings ({n}/3)", { n: checked.length });
   }
 
   // v11.10: Compare starts from the company currently open in the workspace + one relevant peer.
@@ -1819,7 +2374,12 @@
     }
   }
 
-  async function loadInspectorPage(filingId, pageNum, flash) {
+  async function loadInspectorPage(filingId, pageNum, flash, opts) {
+    opts = opts || {};
+    const requestedPage = Math.max(1, Number(pageNum) || 1);
+    // Prev/next and other page moves drop the citation callout. A citation click passes keepCallout.
+    if (!opts.keepCallout) state.citeCallout = null;
+    else if (state.citeCallout && Number(state.citeCallout.page) !== requestedPage) state.citeCallout = null;
     // Always follow the company currently chosen in the filing dropdown when no
     // explicit filing is given, and ignore stale responses from earlier loads so
     // a slow previous page can never overwrite the newly selected company.
@@ -1828,15 +2388,14 @@
       filingId = (sel && sel.value) || state.activeFilingId;
     }
     const seq = ++inspectorLoadSeq;
-    const nextPage = Math.max(1, Number(pageNum) || 1);
-    if (filingId !== state.inspectorFilingId || nextPage !== state.inspectorPage) {
+    if (filingId !== state.inspectorFilingId || requestedPage !== state.inspectorPage) {
       state.visualSeq++;
       state.visualResult = null;
       state.visualError = null;
       state.visualBusy = false;
     }
     state.inspectorFilingId = filingId;
-    state.inspectorPage = nextPage;
+    state.inspectorPage = requestedPage;
     const body = $("inspectorBody");
     body.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("inspector.rendering", "Rendering page…")) + '</div>';
     try {
@@ -1872,6 +2431,42 @@
     }
   }
 
+  function citeCalloutIsCurrent(page) {
+    const c = state.citeCallout;
+    if (!c || !c.snippet) return false;
+    if (Number(c.page) !== Number(page)) return false;
+    if (c.fid && state.inspectorFilingId && c.fid !== state.inspectorFilingId) return false;
+    return true;
+  }
+
+  function buildCiteCallout(page) {
+    if (!citeCalloutIsCurrent(page)) return null;
+    const c = state.citeCallout;
+    const el = document.createElement("div");
+    el.className = "cite-callout";
+    el.setAttribute("role", "status");
+    const label = i18nT("cite.lookFor", "Look for this on page {page}", { page: c.page });
+    el.innerHTML =
+      '<div class="cite-callout-body"><span class="cite-callout-label">' + escapeHtml(label) + "</span>" +
+      '<span class="cite-callout-snippet">' + escapeHtml(c.snippet) + "</span></div>" +
+      '<button type="button" class="cite-callout-dismiss" aria-label="' + escapeHtml(i18nT("cite.dismiss", "Dismiss")) + '">×</button>';
+    const dismiss = el.querySelector(".cite-callout-dismiss");
+    if (dismiss) {
+      dismiss.addEventListener("click", () => {
+        state.citeCallout = null;
+        el.remove();
+        document.querySelectorAll(".pdf-stage.cite-pulse").forEach((node) => node.classList.remove("cite-pulse"));
+      });
+    }
+    return el;
+  }
+
+  function showInspectorMarkdownView() {
+    state.inspectorView = "markdown";
+    document.querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === "markdown"));
+    if (state.inspectorData) renderInspectorView();
+  }
+
   function renderInspectorView() {
     const data = state.inspectorData;
     const body = $("inspectorBody");
@@ -1883,45 +2478,87 @@
     const renderPdfStage = () => {
       const stage = document.createElement("div");
       stage.className = "pdf-stage";
+      if (citeCalloutIsCurrent(data.page)) stage.classList.add("cite-pulse");
       const img = document.createElement("img");
       img.alt = inspectorTitleText(data.title, data.page);
       // P0.5: never assign an empty/undefined src — that paints a broken-image icon.
       img.classList.add("is-loading");
-      const imageUrl = typeof data.image_url === "string" ? data.image_url.trim() : "";
-      if (imageUrl && imageUrl !== "undefined" && imageUrl !== "null") {
-        img.src = imageUrl;
-      } else {
-        img.removeAttribute("src");
-        img.hidden = true;
-      }
-      img.addEventListener("error", () => {
-        img.hidden = true;
-        img.removeAttribute("src");
-      });
       img.style.width = state.zoomPct + "%";
       img.style.height = "auto";
       // Fit the whole page width at or below 100% zoom; allow overflow only when zoomed in.
       img.style.maxWidth = state.zoomPct <= 100 ? "100%" : "none";
+      const imageUrl = typeof data.image_url === "string" ? data.image_url.trim() : "";
+      const usableUrl = imageUrl && imageUrl !== "undefined" && imageUrl !== "null" ? imageUrl : "";
       // v11.10: never show a blank black panel while the page image downloads.
       const loader = document.createElement("div");
       loader.className = "pdf-page-loading";
       loader.setAttribute("role", "status");
-      loader.innerHTML = '<span class="spinner"></span> ' + escapeHtml(i18nT("loading.pageImage", "Loading page image…"));
-      const done = () => {
+      let attempt = 0;
+      const maxAttempts = 3;
+      const cacheBust = (url, n) => {
+        const join = url.indexOf("?") >= 0 ? "&" : "?";
+        return url + join + "retry=" + n + "&t=" + Date.now();
+      };
+      let imageFailed = false;
+      const showImageFailure = () => {
+        if (imageFailed) return;
+        imageFailed = true;
+        img.hidden = true;
+        img.removeAttribute("src");
+        img.classList.remove("is-loading");
+        stage.classList.remove("is-loading");
+        stage.classList.add("is-image-error");
+        loader.className = "pdf-page-loading is-error";
+        if (!stage.contains(loader)) stage.appendChild(loader);
+        loader.innerHTML =
+          '<div class="pdf-page-error"><p>' + escapeHtml(i18nT("inspector.pageImageFailed", "Could not load the page image.")) + "</p>" +
+          '<div class="pdf-page-error-actions">' +
+          '<button type="button" class="pdf-page-retry">' + escapeHtml(i18nT("inspector.retryImage", "Retry")) + "</button>" +
+          '<button type="button" class="pdf-page-text-fallback">' + escapeHtml(i18nT("inspector.viewMd", "Vision MD")) + "</button>" +
+          "</div></div>";
+        const retryBtn = loader.querySelector(".pdf-page-retry");
+        if (retryBtn) {
+          retryBtn.addEventListener("click", () => {
+            attempt = 0;
+            startImageLoad();
+          });
+        }
+        const textBtn = loader.querySelector(".pdf-page-text-fallback");
+        if (textBtn) textBtn.addEventListener("click", () => showInspectorMarkdownView());
+      };
+      const startImageLoad = () => {
+        imageFailed = false;
+        if (!usableUrl) {
+          showImageFailure();
+          return;
+        }
+        attempt += 1;
+        stage.classList.remove("is-image-error");
+        stage.classList.add("is-loading");
+        img.hidden = false;
+        img.classList.add("is-loading");
+        loader.className = "pdf-page-loading";
+        loader.innerHTML = '<span class="spinner"></span> ' + escapeHtml(i18nT("loading.pageImage", "Loading page image…"));
+        if (!stage.contains(loader)) stage.insertBefore(loader, img);
+        img.src = attempt > 1 ? cacheBust(usableUrl, attempt) : usableUrl;
+      };
+      img.addEventListener("load", () => {
+        if (!(img.naturalWidth > 0)) return;
         loader.remove();
         img.classList.remove("is-loading");
         stage.classList.remove("is-loading");
-      };
-      if (!(img.complete && img.naturalWidth > 0)) {
-        img.classList.add("is-loading");
-        stage.classList.add("is-loading");
-        stage.appendChild(loader);
-        img.addEventListener("load", done, { once: true });
-        img.addEventListener("error", () => {
-          loader.innerHTML = "Could not load the page image.";
-        }, { once: true });
-      }
+        stage.classList.remove("is-image-error");
+      });
+      img.addEventListener("error", () => {
+        if (attempt < maxAttempts && usableUrl) {
+          startImageLoad();
+          return;
+        }
+        showImageFailure();
+      });
+      stage.appendChild(loader);
       stage.appendChild(img);
+      startImageLoad();
       return stage;
     };
 
@@ -1947,6 +2584,8 @@
       return panel;
     };
 
+    const citeCallout = buildCiteCallout(data.page);
+    if (citeCallout) body.appendChild(citeCallout);
     if (effectiveView === "pdf") {
       body.appendChild(renderPdfStage());
     } else if (effectiveView === "markdown") {
@@ -2175,8 +2814,8 @@
     $("questionInput").value = "";
     appendChatMessage("user", q, { isVoice: Boolean(options.isVoice), lang: options.detectedLang || lang });
     const loadingMsg = options.speak
-      ? '<span class="spinner"></span> ' + escapeHtml(i18nT("qa.loadingVoice", "Querying Sarvam Vision index & Sarvam 105B → Bulbul voice reply…"))
-      : '<span class="spinner"></span> ' + escapeHtml(i18nT("qa.loading", "Querying Sarvam Vision index & Sarvam 105B…"));
+      ? '<span class="spinner"></span> ' + escapeHtml(i18nT("qa.loadingVoice", "Checking the filing and preparing a spoken reply…"))
+      : '<span class="spinner"></span> ' + escapeHtml(i18nT("qa.loading", "Checking the filing and preparing an answer…"));
     const loading = appendChatMessage("assistant", loadingMsg);
     const priorHistory = (state.chatHistoryByFiling[fid] || []).slice(-6);
     try {
@@ -2542,7 +3181,7 @@
 
       card.innerHTML =
         '<div class="msg-meta"><span>' + escapeHtml(i18nT("card.audioBrief60s", "60s Audio Brief")) + " · " + escapeHtml(lang) + "</span>" + caption + "</div>" +
-        '<div class="spoken-script-box"><strong>' + escapeHtml(i18nT("brief.spokenScript", "Spoken script")) + '</strong>' + escapeHtml(sanitizeUserFacingText(data.spoken_text || qa.spoken_summary) || "") + "</div>" +
+        '<div class="spoken-script-box"><strong>' + escapeHtml(i18nT("brief.spokenScript", "Spoken script")) + '</strong>' + escapeHtml(polishDisplayText(sanitizeUserFacingText(data.spoken_text || qa.spoken_summary) || "")) + "</div>" +
         '<div class="msg-body">' + bodyHtml + "</div>" +
         sourcesRow(missing);
       if (data.audio_base64) {
@@ -2598,8 +3237,8 @@
           ? sourcesRow([{ fid: fid, page: flag.page, label: citePageLabel(flag.page) }])
           : "";
         card.innerHTML =
-          '<div class="flag-header"><span class="flag-title">' + escapeHtml(flag.title) + '</span><span class="sev-tag ' + escapeHtml(sev) + '"><i aria-hidden="true"></i>' + sevLabel + "</span></div>" +
-          (flag.metric ? '<div class="flag-metric">' + escapeHtml(flag.metric) + "</div>" : "") +
+          '<div class="flag-header"><span class="flag-title">' + escapeHtml(polishLineText(flag.title)) + '</span><span class="sev-tag ' + escapeHtml(sev) + '"><i aria-hidden="true"></i>' + sevLabel + "</span></div>" +
+          (flag.metric ? '<div class="flag-metric">' + escapeHtml(polishLineText(flag.metric)) + "</div>" : "") +
           '<div class="msg-body" style="font-size:13px;">' + detailHtml + "</div>" +
           flagSources;
         out.appendChild(card);
@@ -2625,7 +3264,7 @@
   function preferredCompareCitation(data, selected, answerText) {
     const ids = (selected || []).filter(Boolean);
     const cites = [];
-    const re = /\[([^\],]+),\s*(?:Pages?|पेज|पृष्ठ|பக்கம்|పేజీ|ಪುಟ|পৃষ্ঠা|પાનું|ਪੰਨਾ|ପୃଷ୍ଠା)\s*(\d+)/gi;
+    const re = /\[([^\],]+),\s*(?:Pages?|पेज|पृष्ठ|पान|பக்கம்|పేజీ|ಪುಟ|পৃষ্ঠা|পাতা|પાનું|ਪੰਨਾ|ପୃଷ୍ଠା)\s*(\d+)/gi;
     let m;
     const text = String(answerText || (data && data.answer) || "");
     while ((m = re.exec(text))) {
@@ -2658,7 +3297,7 @@
     if (!q) return;
     const lang = $("langSelect").value;
     $("runCompareBtn").disabled = true;
-    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.compare", "Running multi-filing comparison via Sarvam 105B…")) + '</div>';
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.compare", "Comparing these filings…")) + '</div>';
     try {
       const res = await fetch("/api/compare", {
         method: "POST",
@@ -2696,11 +3335,11 @@
         ? '<div class="compare-takeaway"><div class="compare-takeaway-label">' +
           escapeHtml(data.takeaway_label || i18nT("compare.takeaway", "What this means for you")) +
           "</div>" +
-          takeawayText.split(/\n+/).map((line) => "<p>" + escapeHtml(line.trim()) + "</p>").join("") +
+          takeawayText.split(/\n+/).map((line) => "<p>" + escapeHtml(polishDisplayText(line.trim())) + "</p>").join("") +
           "</div>"
         : "";
       card.innerHTML =
-        '<div class="msg-meta"><span>Comparison · ' + selected.length + " filings</span>" +
+        '<div class="msg-meta"><span>' + escapeHtml(i18nT("compare.meta", "Comparison · {n} filings", { n: selected.length })) + "</span>" +
         metaCaption(data.grounding, [typeof data.latency_ms === "number" ? fmtSecs(data.latency_ms) : ""]) +
         "</div>" +
         takeawayHtml +
@@ -2877,12 +3516,14 @@
     if (!btn) return;
     const fid = btn.dataset.fid || state.activeFilingId;
     const pg = Number(btn.dataset.page) || 1;
+    const snippet = citationSnippetFrom(btn);
+    state.citeCallout = snippet ? { fid: fid, page: pg, snippet: snippet } : null;
     const fromDualMode = btn.closest("#simpleVoiceView, #livingProofCard");
     if (fromDualMode) {
-      openCitedFilingFromSurface(fid, pg);
+      openCitedFilingFromSurface(fid, pg, { keepCallout: true });
       return;
     }
-    loadInspectorPage(fid, pg, true);
+    loadInspectorPage(fid, pg, true, { keepCallout: true });
     // On phones the inspector is its own pane — bring the cited page straight into view.
     if (isMobileWorkspace()) revealInspectorOnMobile();
   });
@@ -3337,6 +3978,7 @@
 
   async function playSpokenSummary(btn, text, noteEl, opts) {
     opts = opts || {};
+    text = polishDisplayText(text);
     if (!btn || !text) return;
     if (_activeVerdictBtn === btn && _activeVerdictAudio) {
       _stopVerdictAudio();
@@ -3496,6 +4138,7 @@
       state.lastMoneyCheckKey = fid + "|" + lang;
       state.lastMoneyCheckData = state.lastMoneyCheckData || {};
       state.lastMoneyCheckData[fid] = data;
+      renderPlainVerdict();
       const items = data.items || [];
       const prismDec = (data.prism && data.prism.decisions) || {};
       const prismParts = Object.keys(prismDec).slice(0, 3).map((k) => k.replace(/_/g, " ") + ": " + prismDec[k]);
@@ -3511,10 +4154,10 @@
         return (
           '<div class="mc-tile mc-' + escapeHtml(badge) + '">' +
           '<div class="mc-tile-head">' +
-          '<span class="mc-tile-title">' + escapeHtml(it.title || it.key) + "</span>" +
+          '<span class="mc-tile-title">' + escapeHtml(polishLineText(it.title || it.key)) + "</span>" +
           '<span class="mc-badge mc-badge-' + escapeHtml(badge) + '">' + escapeHtml(badgeLabel) + "</span>" +
           "</div>" +
-          '<div class="mc-metric">' + escapeHtml(it.metric || "") + "</div>" +
+          '<div class="mc-metric">' + escapeHtml(polishLineText(it.metric || "")) + "</div>" +
           '<div class="mc-detail">' + renderRichMarkdown(it.detail || "", fid) + "</div>" +
           '<div class="mc-tile-foot">' +
           '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(verifyLabel) + "</button>" +
@@ -3535,7 +4178,7 @@
         '<div class="msg-meta"><span>' + escapeHtml(i18nT("card.beforeYouBuy", "Before you buy")) + " · " + escapeHtml(data.company || fid) + "</span>" +
         '<span class="meta-caption"><span class="meta-verified">' + escapeHtml(verifiedNote) + "</span>" +
         '<span class="meta-dot">·</span><span>' + fmtSecs(data.latency_ms) + "</span></span></div>" +
-        '<div class="mc-verdict" style="margin-top:0;margin-bottom:8px;padding-top:0;border-top:none;"><strong>' + escapeHtml(i18nT("card.summaryLabel", "Summary:")) + "</strong> " + escapeHtml(data.overall_verdict || "") + "</div>" +
+        '<div class="mc-verdict" style="margin-top:0;margin-bottom:8px;padding-top:0;border-top:none;"><strong>' + escapeHtml(i18nT("card.summaryLabel", "Summary:")) + "</strong> " + escapeHtml(polishLineText(data.overall_verdict || "")) + "</div>" +
         '<div class="card-action-row" style="margin-top:0;margin-bottom:10px;">' +
         '<button type="button" class="btn-card-action" id="mcHearBtn">' + escapeHtml(hearLabel) + "</button>" +
         '<button type="button" class="btn-card-action" id="mcSavePngBtn">' + escapeHtml(savePngLabel) + "</button>" +
@@ -3802,7 +4445,7 @@
         '<button type="button" class="claim-copy-btn" id="claimHearBtn">' + escapeHtml(i18nT("card.hearSummary", "Hear summary")) + "</button>" +
         "</div>" +
         '<div class="claim-quote">“' + escapeHtml(claim) + "”</div>" +
-        '<h4 class="claim-headline">' + escapeHtml(data.headline || "") + "</h4>" +
+        '<h4 class="claim-headline">' + escapeHtml(polishLineText(data.headline || "")) + "</h4>" +
         '<div class="claim-explanation">' + renderRichMarkdown(data.explanation || "", fid) + "</div>" +
         '<div class="claim-fact-box"><strong>' + escapeHtml(i18nT("card.actualFilingFact", "Actual Filing Fact:")) + "</strong> " + renderRichMarkdown(data.actual_filing_fact || "", fid) + "</div>" +
         '<div class="hear-summary-note" id="claimHearNote" aria-live="polite"></div>' +
@@ -4260,7 +4903,7 @@
     widget.setAttribute("org-id", cfg.org_id);
     widget.setAttribute("workspace-id", cfg.workspace_id);
     widget.setAttribute("user-id", voiceAgentUserId());
-    widget.setAttribute("button-text", "Talk to Bhav");
+    widget.setAttribute("button-text", i18nT("voice.button", "Talk to Bhav"));
     widget.setAttribute("interaction-type", "call");
     widget.setAttribute("button-color", "#d8b36a");
     widget.setAttribute("button-hover-color", "#e7cb8f");
@@ -4577,7 +5220,7 @@
       '<span class="claim-verdict-banner-text">' + escapeHtml(banner) + "</span>" +
       (explainer ? '<span class="claim-verdict-explainer">' + escapeHtml(explainer) + "</span>" : "") +
       "</div>" +
-      '<h3 class="sv-headline">' + escapeHtml(sanitizeUserFacingText(data.headline || "")) + "</h3>" +
+      '<h3 class="sv-headline">' + escapeHtml(polishDisplayText(sanitizeUserFacingText(data.headline || ""))) + "</h3>" +
       '<div class="sv-fact"><strong>' + escapeHtml(i18nT("card.actualFilingFact", "Actual Filing Fact:")) + "</strong> " +
       renderRichMarkdown(data.actual_filing_fact || "", fid) + "</div>" +
       (data.explanation ? '<div class="sv-prose">' + renderRichMarkdown(data.explanation, fid) + "</div>" : "");
@@ -4590,8 +5233,8 @@
     const verdict = sanitizeUserFacingText((data && data.overall_verdict) || "");
     const items = (data && data.items) || [];
     const bits = items.map((it) => {
-      return '<div class="sv-flag"><div class="sv-flag-title">' + escapeHtml(it.title || it.key || "") + "</div>" +
-        (it.metric ? '<div class="sv-flag-metric">' + escapeHtml(it.metric) + "</div>" : "") +
+      return '<div class="sv-flag"><div class="sv-flag-title">' + escapeHtml(polishDisplayText(it.title || it.key || "")) + "</div>" +
+        (it.metric ? '<div class="sv-flag-metric">' + escapeHtml(polishDisplayText(it.metric)) + "</div>" : "") +
         '<div class="sv-prose">' + renderRichMarkdown(it.detail || "", fid) + "</div></div>";
     }).join("");
     const cites = dedupeCites(items.map((it) => {
@@ -4603,7 +5246,7 @@
     })));
     renderSimpleVoiceResult({
       transcript: i18nT("svm.promptExplain", "Explain HDFC Bank results"),
-      html: '<h3 class="sv-headline">' + escapeHtml(verdict) + "</h3>" + bits,
+      html: '<h3 class="sv-headline">' + escapeHtml(polishDisplayText(verdict)) + "</h3>" + bits,
       cites: cites,
       spoken: verdict,
     });
@@ -4616,7 +5259,7 @@
     const norm = (t) => String(t || "").replace(/\s+/g, " ").trim();
     if (takeaway && norm(answer).startsWith(norm(takeaway))) takeaway = "";
     const html =
-      (takeaway ? '<p class="sv-headline">' + escapeHtml(takeaway) + "</p>" : "") +
+      (takeaway ? '<p class="sv-headline">' + escapeHtml(polishDisplayText(takeaway)) + "</p>" : "") +
       '<div class="sv-prose">' + renderRichMarkdown(answer, SIMPLE_VOICE_FILING) + "</div>";
     renderSimpleVoiceResult({
       transcript: i18nT("svm.promptCompare", "Compare HDFC & ICICI"),
@@ -4630,8 +5273,8 @@
     const summary = sanitizeUserFacingText((data && data.spoken_summary) || "");
     const flags = (data && data.flags) || [];
     const bits = flags.map((flag) => {
-      return '<div class="sv-flag"><div class="sv-flag-title">' + escapeHtml(flag.title || "") + "</div>" +
-        (flag.metric ? '<div class="sv-flag-metric">' + escapeHtml(flag.metric) + "</div>" : "") +
+      return '<div class="sv-flag"><div class="sv-flag-title">' + escapeHtml(polishDisplayText(flag.title || "")) + "</div>" +
+        (flag.metric ? '<div class="sv-flag-metric">' + escapeHtml(polishDisplayText(flag.metric)) + "</div>" : "") +
         '<div class="sv-prose">' + renderRichMarkdown(flag.detail || "", fid) + "</div></div>";
     }).join("");
     const cites = dedupeCites(flags.map((flag) => {
@@ -4997,12 +5640,15 @@
     simpleVoiceReturnFocus = null;
   }
 
-  async function openCitedFilingFromSurface(fid, page) {
+  async function openCitedFilingFromSurface(fid, page, opts) {
     const voice = $("simpleVoiceView");
     if (voice && !voice.hidden) closeSimpleVoice({ restoreFocus: false });
+    const savedCallout = state.citeCallout;
     if (fid) selectActiveFiling(fid);
+    // selectActiveFiling opens page 1 and drops the callout. Put it back for this citation.
+    if ((opts && opts.keepCallout) && savedCallout) state.citeCallout = savedCallout;
     switchView("workspace", { skipAutoScorecard: true });
-    await loadInspectorPage(fid, page, true);
+    await loadInspectorPage(fid, page, true, opts || { keepCallout: true });
     if (isMobileWorkspace()) revealInspectorOnMobile();
   }
 
@@ -5322,6 +5968,11 @@
           ? state.inspectorData.page + "/" + state.inspectorNumPages
           : inspectorPageCounterText(state.inspectorData.page, state.inspectorNumPages);
       }
+      syncWsLangPill();
+      syncCompareCheckboxCap();
+      syncVoiceAgentButtonText();
+      syncConcallOptionLabels();
+      renderPlainVerdict();
       syncSimpleVoiceTalkLabel();
       syncSimpleVoiceMicNote();
       refreshLivingProof();
@@ -5339,6 +5990,7 @@
       $("apiStatusText").textContent = i18nT("header.offline", "Offline mode");
     }
 
+    initWorkspaceA11y();
     initConcallAndMarketUi();
     await refreshFilings("hdfc_bank_q2_fy27");
     refreshLivingProof();
@@ -5396,6 +6048,11 @@
     return true;
   }
 
+  function _week52Label(q, withColon) {
+    state.week52BySymbol = state.week52BySymbol || {};
+    return week52RangeLabel(q, state.week52BySymbol, i18nT("market.week52", "52W"), !!withColon);
+  }
+
   function buildScorecardMarketHtml(q, fid) {
     fid = fid || (q && q.filing_id) || state.activeFilingId || "";
     if (!q) {
@@ -5409,9 +6066,7 @@
       );
     }
     const chgCls = _fmtChangeClass(q.change_inr);
-    const w52 = (q.week52_low_inr && q.week52_high_inr)
-      ? i18nT("market.week52", "52W") + " " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
-      : "";
+    const w52 = _week52Label(q, false);
     return (
       '<span class="mc-ms-left">' +
       _marketFreshnessBadgeHtml(q) +
@@ -5449,9 +6104,7 @@
       return;
     }
     const chgCls = _fmtChangeClass(q.change_inr);
-    const w52 = (q.week52_low_inr && q.week52_high_inr)
-      ? i18nT("market.week52", "52W") + ": " + _fmtInrPrice(q.week52_low_inr) + " – " + _fmtInrPrice(q.week52_high_inr)
-      : "";
+    const w52 = _week52Label(q, true);
     const metaParts = [q.company, w52, localizeDateText(q.as_of_ist)].filter(Boolean);
     main.innerHTML =
       _marketFreshnessBadgeHtml(q) +
@@ -5482,6 +6135,8 @@
       state.marketQuotes[key] = data;
       if (origKey) state.marketQuotes[origKey] = data;
       if (data.filing_id) state.marketQuotes[data.filing_id] = data;
+      state.week52BySymbol = state.week52BySymbol || {};
+      resolvedWeek52(state.week52BySymbol, data);
       return data;
     } catch {
       return { live: false, symbol: key.toUpperCase(), note: i18nT("market.quoteUnavailable", "Live NSE quote temporarily unavailable") };
@@ -5973,8 +6628,7 @@
     // v11.9: the first thing shown is the takeaways in the chosen language.
     const takeawaysLabel =
       "Key Management Takeaways" +
-      (targetLang !== "en-IN" ? " · " + langName : "") +
-      " · Sarvam 105B";
+      (targetLang !== "en-IN" ? " · " + langName : "");
     const englishTakeaways = Array.isArray(data.takeaways_en) ? data.takeaways_en : [];
     const englishDetailsHtml =
       takeawaysTranslated && englishTakeaways.length

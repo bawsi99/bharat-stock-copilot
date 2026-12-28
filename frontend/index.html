@@ -256,7 +256,7 @@
           <input type="text" id="marketTickerInput" data-i18n-placeholder="header.searchPlaceholder" class="market-ticker-input" placeholder="Search any of 5,738 NSE / BSE stocks (e.g. INFY, Zomato, 500180)" maxlength="60" data-i18n-aria="aria.search" aria-label="Search any of 5,738 NSE or BSE stocks" aria-controls="unifiedStockMenu" />
           <button type="submit" data-i18n="header.searchBtn" class="market-ticker-btn">Search</button>
         </form>
-        <select id="langSelect" class="ws-select" data-i18n-aria="aria.language" aria-label="Select Language">
+        <select id="langSelect" class="ws-select ws-lang-fallback" data-i18n-aria="aria.language" aria-label="Select Language">
           <option value="en-IN">English</option>
           <option value="hi-IN">हिन्दी · Hindi</option>
           <option value="ta-IN">தமிழ் · Tamil</option>
@@ -271,6 +271,31 @@
         </select>
       </div>
     </header>
+
+    <section id="plainVerdict" class="plain-verdict" aria-live="polite">
+      <div class="plain-verdict-main">
+        <p id="plainVerdictText" class="plain-verdict-text" data-i18n="verdict.pending">Reading this filing…</p>
+        <div class="plain-verdict-actions">
+          <button type="button" id="plainVerdictListen" class="plain-verdict-listen" data-i18n="verdict.listen" data-i18n-aria="verdict.listenAria" aria-label="Listen to this verdict">Listen</button>
+          <button type="button" id="wsLangPill" class="ws-lang-pill" aria-haspopup="listbox" aria-expanded="false" aria-controls="wsLangPicker" data-i18n-aria="a11y.chooseLanguage" aria-label="Choose language">English</button>
+          <button type="button" id="wsLargeTextBtn" class="ws-large-text-btn" aria-pressed="false" data-i18n-aria="a11y.largeText" aria-label="Larger text">A+</button>
+        </div>
+      </div>
+      <p id="plainVerdictNote" class="plain-verdict-note" aria-live="polite"></p>
+      <div id="wsLangPicker" class="ws-lang-picker" role="listbox" hidden>
+        <button type="button" class="ws-lang-option" role="option" data-lang="en-IN">English</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="hi-IN">हिन्दी</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="ta-IN">தமிழ்</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="te-IN">తెలుగు</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="kn-IN">ಕನ್ನಡ</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="bn-IN">বাংলা</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="mr-IN">मराठी</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="gu-IN">ગુજરાતી</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="ml-IN">മലയാളം</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="pa-IN">ਪੰਜਾਬੀ</button>
+        <button type="button" class="ws-lang-option" role="option" data-lang="od-IN">ଓଡ଼ିଆ</button>
+      </div>
+    </section>
 
     <!-- 90s Guided Tour Stepper Banner -->
     <section id="judgeTourBanner" class="judge-tour-banner" data-i18n-aria="aria.walkthrough" aria-label="Guided walkthrough" hidden>
@@ -287,6 +312,9 @@
       </div>
     </section>
 
+    <details id="moreNumbers" class="fold-section">
+      <summary class="fold-summary" data-i18n="fold.moreNumbers">More numbers</summary>
+      <div class="fold-body">
     <section id="kpiLedger" class="kpi-ledger" data-i18n-aria="aria.kpis" aria-label="Headline Filing KPIs"></section>
     <section id="marketStrip" class="market-strip" data-i18n-aria="aria.marketSnapshot" aria-label="Live NSE Market Snapshot">
       <div class="market-strip-main" id="marketStripMain">
@@ -306,11 +334,14 @@
       </button>
       <div id="liveBseUpdatesList" class="live-bse-list" hidden></div>
     </section>
+      </div>
+    </details>
 
     <!-- Sarvam Voice Agents (Samvaad): compact live earnings voice bar. -->
     <section id="voiceAgentBar" class="voice-agent-bar" data-i18n-aria="aria.voiceAgent" aria-label="Talk to Bhav live earnings voice analyst" hidden>
       <div class="voice-agent-copy">
         <span class="voice-agent-dot" aria-hidden="true"></span>
+        <span class="voice-agent-kicker" data-i18n="voice.assistant">Sarvam Voice Assistant</span>
         <h2 class="voice-agent-title" data-i18n-title-pair="voice.titleLead|voice.titleEm">Talk to Bhav · <em>Live Earnings Call</em></h2>
         <span class="voice-agent-sub" data-i18n="voice.sub">5 Nifty 50 filings · 10 Indian languages + English · 3-min call</span>
       </div>
@@ -340,6 +371,9 @@
         </nav>
 
         <div id="tab-ask" class="tab-panel active">
+          <details id="moreQuestions" class="fold-section">
+            <summary class="fold-summary" data-i18n="fold.moreQuestions">More questions</summary>
+            <div class="fold-body">
           <div id="samplePrompts" class="prompt-strip"></div>
           <div class="judge-try-row" id="judgeTryRow" data-i18n-aria="aria.quickChecks" aria-label="Quick checks">
             <span class="judge-try-label" data-i18n="ask.quickChecks">Quick checks</span>
@@ -348,6 +382,8 @@
             <button type="button" class="judge-try-btn" id="judgeConcallBtn" data-i18n="ask.concallLive" data-i18n-title="title.concallLive" title="Translate &amp; fact-check a Q2 FY27 earnings call in 10 Indian languages">Concall Live</button>
             <button type="button" class="judge-try-btn" id="judgeTalkBtn" data-i18n="ask.liveVoice" data-i18n-title="title.liveVoice" title="Jump to the Talk to Bhav live voice call">Live voice call</button>
           </div>
+            </div>
+          </details>
           <div id="chatFeed" class="scroll-feed">
             <div class="empty-state">
               <h3 data-i18n="ask.emptyTitle">Ask about this filing</h3>
@@ -413,7 +449,7 @@
             <div class="live-concall-bar" data-i18n-aria="aria.liveConcall" aria-label="Fetch live latest concall for any NSE or BSE stock">
               <div class="live-concall-head">
                 <span class="concall-samples-label" data-i18n="concall.liveLabel">Fetch live latest concall (any NSE/BSE stock)</span>
-                <span class="live-concall-meta">BSE India · Screener.in fallback</span>
+                <span class="live-concall-meta" data-i18n="concall.sourceBadge">BSE India · Screener.in fallback</span>
               </div>
               <form id="liveConcallForm" class="live-concall-form">
                 <input
@@ -448,17 +484,17 @@
               <label class="concall-lang-wrap">
                 <span data-i18n="concall.translateTo">Translate to</span>
                 <select id="concallLangSelect" class="ws-select concall-lang-select" data-i18n-aria="aria.concallLang" aria-label="Concall target language">
-                  <option value="hi-IN" selected>Hindi (hi-IN)</option>
-                  <option value="ta-IN">Tamil (ta-IN)</option>
-                  <option value="te-IN">Telugu (te-IN)</option>
-                  <option value="kn-IN">Kannada (kn-IN)</option>
-                  <option value="bn-IN">Bengali (bn-IN)</option>
-                  <option value="mr-IN">Marathi (mr-IN)</option>
-                  <option value="gu-IN">Gujarati (gu-IN)</option>
-                  <option value="ml-IN">Malayalam (ml-IN)</option>
-                  <option value="pa-IN">Punjabi (pa-IN)</option>
+                  <option value="hi-IN" selected data-i18n="concall.optHi">Hindi (hi-IN)</option>
+                  <option value="ta-IN" data-i18n="concall.optTa">Tamil (ta-IN)</option>
+                  <option value="te-IN" data-i18n="concall.optTe">Telugu (te-IN)</option>
+                  <option value="kn-IN" data-i18n="concall.optKn">Kannada (kn-IN)</option>
+                  <option value="bn-IN" data-i18n="concall.optBn">Bengali (bn-IN)</option>
+                  <option value="mr-IN" data-i18n="concall.optMr">Marathi (mr-IN)</option>
+                  <option value="gu-IN" data-i18n="concall.optGu">Gujarati (gu-IN)</option>
+                  <option value="ml-IN" data-i18n="concall.optMl">Malayalam (ml-IN)</option>
+                  <option value="pa-IN" data-i18n="concall.optPa">Punjabi (pa-IN)</option>
                   <option value="od-IN">Odia (od-IN)</option>
-                  <option value="en-IN">English (en-IN)</option>
+                  <option value="en-IN" data-i18n="concall.optEn">English (en-IN)</option>
                 </select>
               </label>
 
@@ -522,11 +558,14 @@
               <button type="button" class="prompt-chip cmp-preset" data-q="Compare operating margins, profitability, and balance sheet strength (cash, debt, or capital adequacy) across these companies." data-i18n="compare.preset2">Margins &amp; Balance Sheet</button>
               <button type="button" class="prompt-chip cmp-preset" data-q="Summarize the single biggest growth driver and biggest risk for each company in Q2 FY27." data-i18n="compare.preset3">Drivers vs. Risks</button>
             </div>
+            <p class="compare-prompt-hint" data-i18n="compare.promptHint">The question sent with the filings you select.</p>
             <form id="compareForm" style="display:flex;gap:10px;">
               <input
                 type="text"
                 id="compareInput"
                 class="composer-input"
+                data-i18n-placeholder="compare.placeholder"
+                placeholder="Ask how revenue, profit, and growth compare across these filings…"
                 value="Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table."
               />
               <button type="submit" id="runCompareBtn" data-i18n="compare.btn" class="btn-action">Compare</button>
