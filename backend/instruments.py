@@ -610,6 +610,36 @@ def search_instruments(query: str, limit: int = 10, *, load: bool = True) -> lis
     m = _SUFFIX_RE.search(q)
     if m:
         q = q[: m.start()]
+    if _has_indic_chars(q):
+        native_hits = native_alias_symbols(q)
+        if native_hits:
+            native_results: list[dict[str, Any]] = []
+            for sym, alias in native_hits:
+                rec = _record_for_symbol(sym)
+                if rec is None:
+                    continue
+                item = _public(rec)
+                item["symbol"] = rec.get("nse_symbol") or rec.get("bse_symbol") or rec.get("bse_code")
+                item["matched_alias"] = alias
+                item["fuzzy"] = False
+                item["exchange_label"] = " + ".join(rec["exchanges"]) if len(rec["exchanges"]) > 1 else (
+                    f"{rec['exchanges'][0]} only" if rec["exchanges"] else ""
+                )
+                native_results.append(item)
+                # Tata Motors demerger: show the passenger-vehicle listing right after.
+                if sym == "TMCV":
+                    pv = _record_for_symbol("TMPV")
+                    if pv is not None:
+                        extra = _public(pv)
+                        extra["symbol"] = pv.get("nse_symbol") or pv.get("bse_symbol") or pv.get("bse_code")
+                        extra["matched_alias"] = alias
+                        extra["fuzzy"] = False
+                        extra["exchange_label"] = " + ".join(pv["exchanges"]) if len(pv["exchanges"]) > 1 else (
+                            f"{pv['exchanges'][0]} only" if pv["exchanges"] else ""
+                        )
+                        native_results.append(extra)
+            if native_results:
+                return native_results[:limit]
     qu = q.upper().strip()
     qn = _norm_name(q)
     alias_target = TICKER_ALIASES.get(qu)
@@ -670,3 +700,178 @@ def search_instruments(query: str, limit: int = 10, *, load: bool = True) -> lis
         )
         results.append(item)
     return results
+
+# ---------------------------------------------------------------------------
+# v12.5 P1: native-script company search ("स्टेट बैंक", "टाटा मोटर्स", "இன்ஃபோசிஸ்").
+# The Latin-only normalizer drops Indic characters, so native queries returned [].
+# ---------------------------------------------------------------------------
+
+# v12.5 P1: native-script company names -> NSE symbols. Keys are matched after
+# _norm_native() (whitespace collapsed, punctuation/zero-width joiners removed).
+NATIVE_COMPANY_ALIASES: dict[str, list[str]] = {
+    "SBIN": [
+        "स्टेट बैंक", "भारतीय स्टेट बैंक", "स्टेट बैंक ऑफ इंडिया", "एसबीआई",
+        "ஸ்டேட் பேங்க்", "பாரத ஸ்டேட் வங்கி", "எஸ்பிஐ",
+        "స్టేట్ బ్యాంక్", "స్టేట్ బ్యాంక్ ఆఫ్ ఇండియా", "ఎస్బీఐ",
+        "স্টেট ব্যাংক", "ভারতীয় স্টেট ব্যাংক", "এসবিআই",
+        "સ્ટેટ બેંક", "સ્ટેટ બેંક ઓફ ઇન્ડિયા", "એસબીઆઈ",
+        "ಸ್ಟೇಟ್ ಬ್ಯಾಂಕ್", "ಸ್ಟೇಟ್ ಬ್ಯಾಂಕ್ ಆಫ್ ಇಂಡಿಯಾ", "ಎಸ್ಬಿಐ",
+        "സ്റ്റേറ്റ് ബാങ്ക്", "സ്റ്റേറ്റ് ബാങ്ക് ഓഫ് ഇന്ത്യ", "എസ്ബിഐ",
+        "ਸਟੇਟ ਬੈਂਕ", "ਸਟੇਟ ਬੈਂਕ ਆਫ਼ ਇੰਡੀਆ", "ਐਸਬੀਆਈ",
+        "ଷ୍ଟେଟ ବ୍ୟାଙ୍କ", "ଷ୍ଟେଟ ବ୍ୟାଙ୍କ ଅଫ ଇଣ୍ଡିଆ", "ଏସବିଆଇ",
+    ],
+    "TMCV": [
+        "टाटा मोटर्स", "டாடா மோட்டார்ஸ்", "టాటా మోటార్స్", "টাটা মোটরস", "ટાટા મોટર્સ",
+        "ಟಾಟಾ ಮೋಟಾರ್ಸ್", "ടാറ്റ മോട്ടോഴ്സ്", "ਟਾਟਾ ਮੋਟਰਜ਼", "ଟାଟା ମୋଟର୍ସ",
+    ],
+    "INFY": [
+        "इंफोसिस", "इन्फोसिस", "இன்ஃபோசிஸ்", "ఇన్ఫోసిస్", "ইনফোসিস", "ઇન્ફોસિસ",
+        "ಇನ್ಫೋಸಿಸ್", "ഇൻഫോസിസ്", "ਇਨਫੋਸਿਸ", "ଇନଫୋସିସ",
+    ],
+    "HDFCBANK": [
+        "एचडीएफसी बैंक", "एचडीएफसी", "ஹெச்டிஎஃப்சி வங்கி", "எச்டிஎப்சி வங்கி", "హెచ్డీఎఫ్సీ బ్యాంక్",
+        "এইচডিএফসি ব্যাংক", "એચડીએફસી બેંક", "ಎಚ್ಡಿಎಫ್ಸಿ ಬ್ಯಾಂಕ್", "എച്ച്ഡിഎഫ്സി ബാങ്ക്",
+        "ਐਚਡੀਐਫਸੀ ਬੈਂਕ", "ଏଚଡିଏଫସି ବ୍ୟାଙ୍କ",
+    ],
+    "ICICIBANK": [
+        "आईसीआईसीआई बैंक", "आईसीआईसीआई", "ஐசிஐசிஐ வங்கி", "ఐసీఐసీఐ బ్యాంక్", "আইসিআইসিআই ব্যাংক",
+        "આઈસીઆઈસીઆઈ બેંક", "ಐಸಿಐಸಿಐ ಬ್ಯಾಂಕ್", "ഐസിഐസിഐ ബാങ്ക്", "ਆਈਸੀਆਈਸੀਆਈ ਬੈਂਕ", "ଆଇସିଆଇସିଆଇ ବ୍ୟାଙ୍କ",
+    ],
+    "RELIANCE": [
+        "रिलायंस", "रिलायंस इंडस्ट्रीज", "रिलायंस इंडस्ट्रीज़", "ரிலையன்ஸ்", "రిలయన్స్", "রিলায়েন্স",
+        "રિલાયન્સ", "ರಿಲಯನ್ಸ್", "റിലയൻസ്", "ਰਿਲਾਇੰਸ", "ରିଲାଏନ୍ସ",
+    ],
+    "TCS": [
+        "टीसीएस", "टाटा कंसल्टेंसी सर्विसेज", "टाटा कंसल्टेंसी", "டிசிஎஸ்", "టీసీఎస్", "টিসিএস", "ટીસીએસ",
+        "ಟಿಸಿಎಸ್", "ടിസിഎസ്", "ਟੀਸੀਐਸ", "ଟିସିଏସ",
+    ],
+    "WIPRO": [
+        "विप्रो", "விப்ரோ", "విప్రో", "উইপ্রো", "વિપ્રો", "ವಿಪ್ರೋ", "വിപ്രോ", "ਵਿਪਰੋ", "ଵିପ୍ରୋ", "ଉଇପ୍ରୋ",
+    ],
+    "BHARTIARTL": [
+        "भारती एयरटेल", "एयरटेल", "பார்தி ஏர்டெல்", "பாரதி ஏர்டெல்", "ஏர்டெல்", "భారతీ ఎయిర్టెల్", "ఎయిర్టెల్",
+        "ভারতী এয়ারটেল", "এয়ারটেল", "ભારતી એરટેલ", "એરટેલ", "ಭಾರತಿ ಏರ್ಟೆಲ್", "ಏರ್ಟೆಲ್", "ഭാരതി എയർടെൽ", "എയർടെൽ",
+        "ਭਾਰਤੀ ਏਅਰਟੈਲ", "ਏਅਰਟੈਲ", "ଭାରତୀ ଏୟାରଟେଲ", "ଏୟାରଟେଲ",
+    ],
+    "ITC": [
+        "आईटीसी", "ஐடிசி", "ఐటీసీ", "আইটিসি", "આઈટીસી", "ಐಟಿಸಿ", "ഐടിസി", "ਆਈਟੀਸੀ", "ଆଇଟିସି",
+    ],
+    "LT": [
+        "लार्सन एंड टुब्रो", "लार्सन एण्ड टुब्रो", "एल एंड टी", "லார்சன் & டூப்ரோ", "எல் & டி", "లార్సెన్ & టుబ్రో", "లార్సెన్ అండ్ టుబ్రో", "লার্সেন অ্যান্ড টুব্রো",
+        "લાર્સન એન્ડ ટુબ્રો", "ಲಾರ್ಸನ್ & ಟುಬ್ರೊ", "ലാർസൺ & ടൂബ്രോ", "ਲਾਰਸਨ ਐਂਡ ਟੁਬਰੋ", "ଲାର୍ସନ ଆଣ୍ଡ ଟୁବ୍ରୋ",
+    ],
+    "BAJFINANCE": [
+        "बजाज फाइनेंस", "बजाज फाइनान्स", "பஜாஜ் ஃபைனான்ஸ்", "బజాజ్ ఫైనాన్స్", "বাজাজ ফাইন্যান্স", "બજાજ ફાઇનાન્સ",
+        "ಬಜಾಜ್ ಫೈನಾನ್ಸ್", "ബജാജ് ഫിനാൻസ്", "ਬਜਾਜ ਫਾਈਨਾਂਸ", "ବଜାଜ ଫାଇନାନ୍ସ",
+    ],
+    "KOTAKBANK": [
+        "कोटक महिंद्रा बैंक", "कोटक बैंक", "கோடக் மஹிந்திரா வங்கி", "కోటక్ మహీంద్రా బ్యాంక్", "কোটাক মহিন্দ্রা ব্যাংক",
+        "કોટક મહિન્દ્રા બેંક", "ಕೋಟಕ್ ಮಹೀಂದ್ರಾ ಬ್ಯಾಂಕ್", "കോട്ടക് മഹീന്ദ്ര ബാങ്ക്", "ਕੋਟਕ ਮਹਿੰਦਰਾ ਬੈਂਕ", "କୋଟକ ମହିନ୍ଦ୍ରା ବ୍ୟାଙ୍କ",
+    ],
+    "AXISBANK": [
+        "एक्सिस बैंक", "ऐक्सिस बैंक", "ஆக்சிஸ் வங்கி", "యాక్సిస్ బ్యాంక్", "অ্যাক্সিস ব্যাংক", "એક્સિસ બેંક",
+        "ಆಕ್ಸಿಸ್ ಬ್ಯಾಂಕ್", "ആക്സിസ് ബാങ്ക്", "ਐਕਸਿਸ ਬੈਂਕ", "ଆକ୍ସିସ ବ୍ୟାଙ୍କ",
+    ],
+    "MARUTI": [
+        "मारुति सुजुकी", "मारुति", "மாருதி சுசுகி", "மாருதி", "మారుతి సుజుకి", "মারুতি সুজুকি", "મારુતિ સુઝુકી",
+        "ಮಾರುತಿ ಸುಜುಕಿ", "മാരുതി സുസുക്കി", "ਮਾਰੂਤੀ ਸੁਜ਼ੂਕੀ", "ମାରୁତି ସୁଜୁକି",
+    ],
+    "HINDUNILVR": [
+        "हिंदुस्तान यूनिलीवर", "हिंदुस्तान यूनिलिवर", "இந்துஸ்தான் யூனிலீவர்", "హిందుస్తాన్ యూనిలీవర్", "হিন্দুস্তান ইউনিলিভার",
+        "હિન્દુસ્તાન યુનિલિવર", "ಹಿಂದೂಸ್ತಾನ್ ಯುನಿಲಿವರ್", "ഹിന്ദുസ്ഥാൻ യൂണിലിവർ", "ਹਿੰਦੁਸਤਾਨ ਯੂਨੀਲੀਵਰ", "ହିନ୍ଦୁସ୍ତାନ ଯୁନିଲିଭର",
+    ],
+    "SUNPHARMA": [
+        "सन फार्मा", "सन फार्मास्युटिकल", "சன் பார்மா", "సన్ ఫార్మా", "সান ফার্মা", "સન ફાર્મા",
+        "ಸನ್ ಫಾರ್ಮಾ", "സൺ ഫാർമ", "ਸਨ ਫਾਰਮਾ", "ସନ ଫାର୍ମା",
+    ],
+    "ADANIENT": [
+        "अडानी एंटरप्राइजेज", "अडानी", "அதானி எண்டர்பிரைசஸ்", "அதானி", "అదానీ ఎంటర్‌ప్రైజెస్", "আদানি এন্টারপ্রাইজেস",
+        "અદાણી એન્ટરપ્રાઇઝિસ", "ಅದಾನಿ ಎಂಟರ್‌ಪ್ರೈಸಸ್", "അദാനി എന്റർപ്രൈസസ്", "ਅਡਾਨੀ ਐਂਟਰਪ੍ਰਾਈਜ਼ਿਜ਼", "ଅଦାନୀ ଏଣ୍ଟରପ୍ରାଇଜେସ",
+    ],
+    "NTPC": [
+        "एनटीपीसी", "என்டிபிசி", "ఎన్టీపీసీ", "এনটিপিসি", "એનટીપીસી", "ಎನ್ಟಿಪಿಸಿ", "എൻടിപിസി", "ਐਨਟੀਪੀਸੀ", "ଏନଟିପିସି",
+    ],
+    "POWERGRID": [
+        "पावर ग्रिड", "பவர் கிரிட்", "పవర్ గ్రిడ్", "পাওয়ার গ্রিড", "પાવર ગ્રીડ", "ಪವರ್ ಗ್ರಿಡ್", "പവർ ഗ്രിഡ്", "ਪਾਵਰ ਗਰਿੱਡ", "ପାୱାର ଗ୍ରିଡ",
+    ],
+    "HCLTECH": [
+        "एचसीएल टेक", "एचसीएल टेक्नोलॉजीज", "ஹெச்சிஎல் டெக்", "ఎచ్సీఎల్ టెక్", "এইচসিএল টেক", "એચસીએલ ટેક",
+        "ಎಚ್ಸಿಎಲ್ ಟೆಕ್", "എച്ച്സിഎൽ ടെക്", "ਐਚਸੀਐਲ ਟੈਕ", "ଏଚସିଏଲ ଟେକ",
+    ],
+    "TECHM": [
+        "टेक महिंद्रा", "டெக் மஹிந்திரா", "టెక్ మహీంద్రా", "টেক মহিন্দ্রা", "ટેક મહિન્દ્રા", "ಟೆಕ್ ಮಹೀಂದ್ರಾ",
+        "ടെക് മഹീന്ദ്ര", "ਟੈਕ ਮਹਿੰਦਰਾ", "ଟେକ ମହିନ୍ଦ୍ରା",
+    ],
+    "TITAN": [
+        "टाइटन", "டைட்டன்", "టైటాన్", "টাইটান", "ટાઇટન", "ಟೈಟಾನ್", "ടൈറ്റൻ", "ਟਾਈਟਨ", "ଟାଇଟାନ",
+    ],
+    "ASIANPAINT": [
+        "एशियन पेंट्स", "ஏசியன் பெயிண்ட்ஸ்", "ఆసియన్ పెయింట్స్", "এশিয়ান পেইন্টস", "એશિયન પેઇન્ટ્સ", "ಏಷ್ಯನ್ ಪೇಂಟ್ಸ್",
+        "ഏഷ്യൻ പെയിന്റ്സ്", "ਏਸ਼ੀਅਨ ਪੇਂਟਸ", "ଏସିଆନ ପେଣ୍ଟସ",
+    ],
+    "ETERNAL": [
+        "जोमैटो", "ज़ोमैटो", "ஜொமேட்டோ", "జొమాటో", "জোমাটো", "ઝોમેટો", "ಜೊಮಾಟೊ", "സൊമാറ്റോ", "ਜ਼ੋਮੈਟੋ", "ଜୋମାଟୋ",
+    ],
+    "PAYTM": [
+        "पेटीएम", "பேடிஎம்", "పేటీఎం", "পেটিএম", "પેટીએમ", "ಪೇಟಿಎಂ", "പേടിഎം", "ਪੇਟੀਐਮ", "ପେଟିଏମ",
+    ],
+}
+
+def _norm_native(value: str) -> str:
+    text = str(value or "")
+    text = text.replace("\u200c", "").replace("\u200d", "")
+    text = text.replace("&", " ")
+    text = re.sub(r"[.,;:!?()\[\]{}'\"/\\-]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip().casefold()
+
+
+def _has_indic_chars(value: str) -> bool:
+    return any(0x0900 <= ord(ch) <= 0x0D7F for ch in value or "")
+
+
+_NATIVE_ALIAS_INDEX: dict[str, str] | None = None
+
+
+def _native_alias_index() -> dict[str, str]:
+    global _NATIVE_ALIAS_INDEX
+    if _NATIVE_ALIAS_INDEX is None:
+        idx: dict[str, str] = {}
+        for sym, names in NATIVE_COMPANY_ALIASES.items():
+            for name in names:
+                key = _norm_native(name)
+                if key:
+                    idx.setdefault(key, sym)
+        _NATIVE_ALIAS_INDEX = idx
+    return _NATIVE_ALIAS_INDEX
+
+
+def native_alias_symbols(query: str) -> list[tuple[str, str]]:
+    """Return [(symbol, matched_alias)] for a native-script company query, best first."""
+    if not _has_indic_chars(query):
+        return []
+    q = _norm_native(query)
+    if not q:
+        return []
+    idx = _native_alias_index()
+    if q in idx:
+        return [(idx[q], q)]
+    # Prefix / containment: "स्टेट" -> State Bank, "இன்ஃபோசிஸ் லிமிடெட்" -> Infosys.
+    hits: list[tuple[int, str, str]] = []
+    for alias, sym in idx.items():
+        if len(q) >= 3 and alias.startswith(q):
+            hits.append((0, alias, sym))
+        elif len(alias) >= 3 and (q.startswith(alias + " ") or f" {alias} " in f" {q} "):
+            hits.append((1, alias, sym))
+    hits.sort(key=lambda t: (t[0], len(t[1])))
+    out: list[tuple[str, str]] = []
+    for _, alias, sym in hits:
+        if sym not in [s for s, _ in out]:
+            out.append((sym, alias))
+    return out
+
+
+def _record_for_symbol(sym: str) -> dict[str, Any] | None:
+    target = sym
+    if not _active_symbol_exists(sym):
+        target = resolve_alias(sym) or sym
+    return _STATE["by_nse"].get(target) or _STATE["by_bse_symbol"].get(target)

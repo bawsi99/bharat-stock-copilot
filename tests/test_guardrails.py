@@ -71,7 +71,7 @@ def test_seed_cache_serves_recorded_samples_without_key() -> None:
     data = ask.json()
     assert data["cached"] is True
     assert data["model"] == "sarvam-105b"
-    assert "346.2" in data["answer"]
+    assert "34,620" in data["answer"] and "(346.2)" not in data["answer"]
 
     # Normalization: casing / punctuation / whitespace differences still hit.
     variant = client.post(

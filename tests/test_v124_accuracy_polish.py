@@ -351,14 +351,14 @@ def test_tamil_ask_bn_is_normalized_to_localized_crore() -> None:
     out = normalize_indic_billion_units(
         "நிகர வட்டி வருமானம் ₹ 346.2 bn ஆக இருந்தது, நிகர லாபம் ₹ 195.1 bn.", "ta-IN"
     )
-    assert "₹ 34,620 கோடி (346.2)" in out
-    assert "₹ 19,510 கோடி (195.1)" in out
+    assert "₹ 34,620 கோடி" in out and "(346.2)" not in out
+    assert "₹ 19,510 கோடி" in out and "(195.1)" not in out
     assert "bn" not in out
 
 
 def test_hindi_billion_grouping_is_indian_style() -> None:
     from backend.rag import normalize_hindi_billion_units
-    assert normalize_hindi_billion_units("औसत जमा ₹ 31,664 bn") == "औसत जमा ₹31,66,400 करोड़ (31,664)"
+    assert normalize_hindi_billion_units("औसत जमा ₹ 31,664 bn") == "औसत जमा ₹31,66,400 करोड़"
 
 
 def test_ask_refine_tamil_live_answer_uses_localized_crore() -> None:

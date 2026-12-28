@@ -259,9 +259,9 @@ def test_indic_nii_questions_pin_hdfc_page_4(question: str) -> None:
 
 
 def test_dedupe_crore_formatting() -> None:
-    assert dedupe_crore_formatting("₹ 19,500 करोड़ (₹19,500 करोड़ (195.1))") == "₹ 19,500 करोड़ (195.1)"
+    assert dedupe_crore_formatting("₹ 19,500 करोड़ (₹19,500 करोड़ (195.1))") == "₹ 19,500 करोड़"
     assert dedupe_crore_formatting("₹ 19,500 करोड़ (₹19,500 करोड़)") == "₹ 19,500 करोड़"
-    assert normalize_hindi_billion_units("₹ 195.1 bn") == "₹19,510 करोड़ (195.1)"
+    assert normalize_hindi_billion_units("₹ 195.1 bn") == "₹19,510 करोड़"
 
 
 def test_grounding_accepts_bn_to_crore_but_rejects_10x_and_crore_only_100x() -> None:

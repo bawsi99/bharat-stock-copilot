@@ -6183,3 +6183,40 @@ html:not([lang="en-IN"]):not([lang="en"]) .home-lang-label {
     align-items: center;
   }
 }
+
+
+/* ==========================================================================
+   Bhav v12.5 P1 — mobile polish
+   ========================================================================== */
+@media (max-width: 720px) {
+  /* Tamil (and other long Indic) suggestion chips wrap onto new lines instead of
+     running off the right edge of a 390px screen. */
+  #samplePrompts.prompt-strip,
+  .prompt-strip {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    max-width: 100%;
+  }
+  #samplePrompts .prompt-chip,
+  .prompt-strip .prompt-chip {
+    flex: 0 1 auto;
+    white-space: normal;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Keep the "choose your language" label clear of the 3D filing cards above it. */
+  .home-lang-picker {
+    position: relative;
+    z-index: 6;
+    margin-top: 10px;
+  }
+  .home-lang-label {
+    display: block;
+    line-height: 1.5;
+    padding-top: 2px;
+  }
+}

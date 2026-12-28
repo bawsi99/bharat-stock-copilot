@@ -150,8 +150,8 @@ def test_generate_money_check_translates_english_llm_drift_for_hi_and_ta() -> No
 
         async def translate_text(self, text, *, source_language_code="en-IN", target_language_code="hi-IN", model=None, mode="formal"):
             if target_language_code == "hi-IN":
-                return SimpleNamespace(translated_text=f"हिंदी अनुवाद: {text[:24]}")
-            return SimpleNamespace(translated_text=f"தமிழ் மொழிபெயர்ப்பு: {text[:24]}")
+                return SimpleNamespace(translated_text="हिंदी अनुवाद: यह हिंदी में स्कोरकार्ड का अनुवाद है और इसमें सभी सत्यापित आंकड़े सुरक्षित रखे गए हैं: " + text)
+            return SimpleNamespace(translated_text="தமிழ் மொழிபெயர்ப்பு: இது தமிழில் மதிப்பெண் அட்டையின் மொழிபெயர்ப்பு மற்றும் சரிபார்க்கப்பட்ட அனைத்து எண்களும் பாதுகாக்கப்பட்டுள்ளன: " + text)
 
         async def prism_classify(self, *args, **kwargs):
             return SimpleNamespace(decisions={"grounded": "yes"}, latency_ms=10.0, model="sarvam-prism")

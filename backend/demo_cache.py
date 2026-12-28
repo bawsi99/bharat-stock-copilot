@@ -17,7 +17,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from backend.rag import COMPARE_CACHE_SCHEMA_VERSION, has_expected_script, looks_like_raw_json
+from backend.rag import COMPARE_CACHE_SCHEMA_VERSION, SCORECARD_CACHE_SCHEMA_VERSION, has_expected_script, looks_like_raw_json
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SEED_CACHE_PATH = ROOT_DIR / "data" / "demo_cache.json"
@@ -44,6 +44,10 @@ def make_key(endpoint: str, filing_ids: list[str] | str, question: str | None, l
     # v12.3: version Compare cache keys so stale bad Hindi/Indic answers cannot persist.
     if normalize_text(endpoint) == "compare":
         parts.append(normalize_text(COMPARE_CACHE_SCHEMA_VERSION))
+    # v12.5: version Money Check / Claim Check keys so stale drifted Indic scorecards and
+    # subsidiary-growth claim answers regenerate from the canonical verified scorecard.
+    if normalize_text(endpoint) in {"money-check", "claim-check"}:
+        parts.append(normalize_text(SCORECARD_CACHE_SCHEMA_VERSION))
     return "|".join(parts)
 
 

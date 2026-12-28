@@ -5,16 +5,16 @@
 <p align="center">
   <a href="https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/"><strong>▶ Try the Live Demo</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://youtu.be/v-Ikyu2-WM8"><strong>🎬 Watch the Launch Video (1080p)</strong></a>
+  <a href="https://youtu.be/k-WLKwlmxBU"><strong>🎬 Watch the Launch Video (1080p)</strong></a>
 </p>
 
 <p align="center">
   <a href="https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/"><img alt="Live demo" src="https://img.shields.io/badge/Live%20Demo-Bhav%20on%20AWS%20Mumbai-d8b36a?style=for-the-badge"></a>
-  <a href="https://youtu.be/v-Ikyu2-WM8"><img alt="Launch video (1080p)" src="https://img.shields.io/badge/Launch%20Video-1080p%20on%20YouTube-ff0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
+  <a href="https://youtu.be/k-WLKwlmxBU"><img alt="Launch video (1080p)" src="https://img.shields.io/badge/Launch%20Video-1080p%20on%20YouTube-ff0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
   <a href="https://github.com/bawsi99/bharat-stock-copilot"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-bawsi99%2Fbharat--stock--copilot-181717?style=for-the-badge&logo=github"></a>
 </p>
 
-**Live demo:** [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/) &nbsp;|&nbsp; **Launch video (1080p):** [https://youtu.be/v-Ikyu2-WM8](https://youtu.be/v-Ikyu2-WM8)
+**Live demo:** [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/) &nbsp;|&nbsp; **Launch video (1080p):** [https://youtu.be/k-WLKwlmxBU](https://youtu.be/k-WLKwlmxBU)
 
 Bhav is a vernacular research terminal for Indian equities. Ask hard numeric questions about NSE/BSE earnings releases, investor presentations, and annual reports in **10 Indian languages + English (11 total)**, by voice or text, and inspect every cited PDF page, extracted table, red flag, cross-company comparison, and 60-second executive audio brief in one workspace.
 
@@ -22,7 +22,7 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 > **2027 Money Resolution — *"Never buy a stock without checking the actual filing first."*** (*Read the filing before you buy.*) Built for Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns 300-page BSE/NSE releases into a 60-second pre-buy discipline check in your own Indian language, backed by clickable PDF page citations and zero-hallucination guardrails.
 
-### New in v12.2 — 11-language-first research workspace
+### New in v12.5 — 11-language-first research workspace
 - **11-language-first Stranger Test rebuild:** the landing page opens with a native-script picker for all 11 languages (English + 10 Indian languages, including Odia `od-IN`). The whole UI — landing, workspace, Before You Buy scorecard, citations, and mobile labels — switches instantly on the client, and a question typed in an Indic script is answered in that script.
 - **Zero-English-flip Indic audio:** 60-second Hindi and other Indic audio briefs stay in the native script end to end, with Latin/Hinglish finance phrases rewritten before **Bulbul TTS** speaks them.
 - **Deterministic numerical-direction verification on Red Flags:** when a red flag says a figure moved "to X from Y" (or "from Y to X"), Bhav checks the direction against the cited page, corrects a reversed verb, and drops the verified stamp if the direction cannot be confirmed.
@@ -208,7 +208,7 @@ Evaluated across 108 pages of official Q2 FY27 Nifty 50 filings (**HDFC Bank**, 
 
 | Measure | Result |
 | --- | --- |
-| Automated offline pytest suite | 382+ passing pytest tests, 0 failures (`pytest -q`) |
+| Automated offline pytest suite | 599 passing pytest tests, 0 failures (`pytest -q`) |
 | Unified NSE + BSE instrument master | 5,738 companies (3,266 NSE · 5,017 BSE · 2,472 BSE-only) |
 | Typeahead search latency | ~11–13 ms per query |
 | Grounding on the curated live benchmark set | 0 ungrounded figures across 41 measured cases |

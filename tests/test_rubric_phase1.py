@@ -45,8 +45,8 @@ def test_hdfc_hinglish_demo_cites_page_4_with_precise_pat() -> None:
     )
     assert res.status_code == 200
     data = res.json()
-    assert "195.1" in data["answer"]
-    assert "346.2" in data["answer"]
+    assert "19,510" in data["answer"] and "(195.1)" not in data["answer"]
+    assert "34,620" in data["answer"] and "(346.2)" not in data["answer"]
     assert "[Page 4]" in data["answer"]
     assert "[Page 2]" not in data["answer"]
     assert sorted({c["page"] for c in data["citations"]}) == [4]

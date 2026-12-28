@@ -345,13 +345,20 @@ def sanitize_hindi_wording(text: str, language_code: str = "en-IN") -> str:
     return normalize_hindi_billion_units(text)
 
 
-_HI_BN = r"(?:bn|billion|बिलियन)"
+_HI_BN = r"(?:bn|billion|बिलियन|अब्ज|अरब)"
+# A USD amount ("US$ 2.1 billion", "$ 2.1 bn", "USD 2.1 billion") is never converted to ₹ crore.
+_USD_BEFORE_RE = re.compile(
+    r"(?:US\s*\$|\$|\bUSD\b|\bUS\b\s*\$?|\bdollars?\b|डॉलर|அமெரிக்க"
+    # "in US dollar terms 2.1 billion" / "dollar terms: 2.1 bn" is a USD amount too.
+    r"|\b(?:us\s+)?dollars?\s+terms?\b|\busd\s+terms?\b|डॉलर\s*(?:में|मे))\s*[:\-]?\s*$",
+    re.IGNORECASE,
+)
 # "₹ 207.0 bn (₹ 2,070 करोड़)" -> "₹ 2,070 करोड़"
 _HI_BN_WITH_CRORE_RE = re.compile(
     r"(?:₹\s*)?\d[\d,]*(?:\.\d+)?\s*" + _HI_BN + r"\b\s*\(\s*(₹\s*\d[\d,]*(?:\.\d+)?\s*(?:करोड़|crores?))\s*\)",
     re.IGNORECASE,
 )
-_HI_BN_ONLY_RE = re.compile(r"(₹\s*)?(\d[\d,]*(?:\.\d+)?)\s*" + _HI_BN + r"\b", re.IGNORECASE)
+_HI_BN_ONLY_RE = re.compile(r"(₹\s*)?(\d[\d,]*(?:\.\d+)?)\s*" + _HI_BN + r"(?:ने|चा|ची|चे|ांचा)?(?![A-Za-z\u0900-\u097F])", re.IGNORECASE)
 # "₹ 19,500 करोड़ (₹19,500 करोड़ (195.1))" → "₹ 19,500 करोड़ (195.1)"
 _HI_DUP_CRORE_NESTED_RE = re.compile(
     r"(₹\s*\d[\d,]*(?:\.\d+)?\s*करोड़)"
@@ -377,9 +384,9 @@ def dedupe_crore_formatting(text: str) -> str:
     """Collapse duplicated crore wrappers like '₹19,500 करोड़ (₹19,500 करोड़ (195.1))'."""
     if not text or "करोड़" not in text:
         return text
-    out = _HI_DUP_CRORE_NESTED_RE.sub(r"\1 (\3)", text)
+    out = _HI_DUP_CRORE_NESTED_RE.sub(r"\1", text)
     out = _HI_DUP_CRORE_FLAT_RE.sub(r"\1", out)
-    return out
+    return cleanup_money_unit_echoes(out)
 
 
 def normalize_hindi_billion_units(text: str) -> str:
@@ -387,8 +394,14 @@ def normalize_hindi_billion_units(text: str) -> str:
     if not text:
         return text
     text = _HI_BN_WITH_CRORE_RE.sub(lambda m: m.group(1) + " (" + re.search(r"\d[\d,]*(?:\.\d+)?", m.group(0)).group(0) + ")", text)
-    text = _HI_BN_ONLY_RE.sub(lambda m: "₹" + _bn_to_crore(m.group(2)) + " करोड़ (" + m.group(2) + ")", text)
-    return dedupe_crore_formatting(text)
+    def _hi_bn(m: re.Match[str]) -> str:
+        if _USD_BEFORE_RE.search(text[: m.start()]):
+            return m.group(0)
+        # v12.5: no raw "(195.1)" echo of the bn figure after the crore amount.
+        return "₹" + _bn_to_crore(m.group(2)) + " करोड़"
+
+    text = _HI_BN_ONLY_RE.sub(_hi_bn, text)
+    return cleanup_money_unit_echoes(dedupe_crore_formatting(text))
 
 
 def build_pipeline_trace(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1403,6 +1416,13 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
         if out.get("spoken_summary"):
             out["spoken_summary"] = spoken
         out["citations"] = _dedupe_citations(citations)
+        # v12.5: rounded "₹ 195 bn" -> precise "195.1" printed in the filing P&L.
+        _src_all = "\n".join(page_texts.values())
+        for _k in ("answer", "spoken_summary"):
+            if isinstance(out.get(_k), str):
+                out[_k] = restore_bn_precision(out[_k], _src_all)
+        answer = str(out.get("answer") or "")
+        spoken = str(out.get("spoken_summary") or spoken)
         # v11.10 / v12.3: cached Hindi answers also get Indian-numbering normalization (bn -> करोड़)
         # and duplicated crore wrappers are collapsed.
         if re.search(r"[\u0900-\u097F]", str(out.get("answer") or "")):
@@ -1428,6 +1448,16 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
                     g["source_direction_corrections"] = list(g.get("source_direction_corrections") or []) + res["corrections"]
                     out["grounding"] = g
         out = apply_derived_total_guard(out, source_text)
+        for key in ("answer", "spoken_summary"):
+            if isinstance(out.get(key), str):
+                cleaned = cleanup_money_unit_echoes(out[key])
+                if lang == "en-IN":
+                    cleaned = normalize_inr_to_crore(cleaned)
+                # v12.5 review: safe PAT precision restore (₹19,500 करोड़ -> ₹19,510 करोड़).
+                cleaned = restore_rounded_crore_precision(cleaned, _src_all)
+                # v12.5 P1: USD million amounts mangled into "crore dollars" are restored.
+                cleaned = restore_usd_million_amounts(cleaned, filing_source_text(index) or _src_all)
+                out[key] = cleaned
         return out
     except Exception:
         return payload
@@ -1791,7 +1821,8 @@ async def compare_filings(
             if p1 is not None:
                 hits = list(hits) + [(p1, 0.5)]
         # Ensure Gross NPA / asset-quality chunks (e.g. ICICI Bank Page 3: Gross NPA 1.20%) are never missed
-        if re.search(r"\b(npa|gnpa|nnpa|asset\s*quality|gross\s*npa|bank)\b", question, re.IGNORECASE):
+        # v12.5 P1: also recognise Indic-script asset-quality wording (Tamil "மொத்த வாராக்கடன்").
+        if question_asks_asset_quality(question):
             existing_ids = {c.chunk_id for c, _ in hits}
             for ch in idx.chunks:
                 if ch.chunk_id in existing_ids:
@@ -1829,6 +1860,9 @@ async def compare_filings(
             "For banks, use the bank's reported Net Interest Income (NII) / net revenue when gross revenue is requested, and label the row accordingly — NEVER substitute PAT for revenue or invent a revenue total not printed in the excerpt.\n"
             "4d. Preserve the direction of every change: if the filing says a figure decreased or declined YoY, write the growth as negative (e.g. -1.9%), never as a positive number. "
             "Do not put citation tags in the table header row.\n"
+            "4d-iii. COMPLETENESS: Keep the prose before the table to at most 3 short sentences, then write the FULL table. "
+            "Every table row must be finished with every company's cell and a closing '|'; never stop mid-row or mid-citation. "
+            "Before writing 'Not disclosed in excerpt' for a company, re-check ALL of that company's excerpts (including later pages) for the metric.\n"
             "4d-ii. TABLE ALIGNMENT: Every table row (header, separator and each metric row) must contain exactly the same number of pipe-separated cells as there are columns, "
             "and every row must end with a closing '|'. Never close a metric row before writing every company's cell; if a company does not disclose a metric write 'Not disclosed in excerpt'. "
             "Put each company's value under that company's own column, and never place one metric's value in another metric's row.\n"
@@ -1854,7 +1888,7 @@ async def compare_filings(
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            max_tokens=1100,
+            max_tokens=COMPARE_MAX_TOKENS,
         )
         parsed = _parse_llm_json(chat_res.content)
         model_used = chat_res.model
@@ -2090,7 +2124,9 @@ _DIR_LOWER_IS_BETTER_RE = re.compile(
     r"\b("
     r"gnpa|nnpa|gross\s*npa|net\s*npa|\bnpa\b|"
     r"cost[- ]to[- ]income|cost/income|"
-    r"attrition|slippages?|credit\s*costs?|debt[- ]to[- ]equity|d/e\b|leverage"
+    r"attrition|slippages?|credit\s*costs?|debt[- ]to[- ]equity|d/e\b|leverage|"
+    # v12.5: "Net debt-to-EBITDA improved to 1.18 from 1.63" is a true improvement (Bharti).
+    r"net[- ]debt|debt[- ]to[- ]ebitdaa?l?|debt/ebitdaa?l?|gross[- ]debt|borrowings?"
     r")\b",
     re.IGNORECASE,
 )
@@ -2273,6 +2309,52 @@ def _tone_corrections_direction(corrections: list[dict[str, Any]]) -> bool | Non
     return ups.pop()
 
 
+_DIR_GROWTH_MARKER_RE = re.compile(
+    r"\byoy\b|\by-o-y\b|\by/y\b|\byr\b|year[-\s]on[-\s]year|year[-\s]over[-\s]year|\bqoq\b|\bq-o-q\b|\bq/q\b|"
+    r"quarter[-\s]on[-\s]quarter|sequential(?:ly)?|\bgrowth\b|\bgrown\b",
+    re.IGNORECASE,
+)
+_DIR_OTHER_BASIS_RE = re.compile(
+    r"ex[-\s]?treasury|excluding|excl\.?|\bconsolidated\b|\badjusted\b|\breported\b|\bunderlying\b|\bcore\b|"
+    r"constant[-\s]currency|\bguidance\b|\bestimate",
+    re.IGNORECASE,
+)
+
+
+def _dir_versus_compares_growth_rates(m: "re.Match[str]") -> bool:
+    """True for "grew 4.7% YoY vs 12.6% ex-treasury" / "grew 9.4% YoY vs 16.7% consolidated".
+
+    In "<verb> X% [YoY] vs Y%" the first figure is the change itself (a growth rate), not the
+    current-period level, so X < Y says nothing about the direction. The skip applies ONLY when
+    the first figure is clearly a growth rate: a YoY/QoQ/growth marker sits between the verb and
+    "vs", the verb is "grew"/"grown" or is followed by "by", or the text after "vs" names another
+    basis (ex-treasury, consolidated, excluding, adjusted, reported). Otherwise the pair is a
+    level comparison ("NIM rose 3.16% vs 3.30% a year ago") and is still checked.
+    """
+    whole = m.group(0)
+    if not re.search(r"(?:\bversus\b|\bvs\.?|\bagainst\b)\s*(?:(?:₹|rs\.?|inr)\s*)?\d", whole, re.IGNORECASE):
+        return False
+    try:
+        a_txt = m.group("a")
+        verb = m.group("verb") or ""
+        mid1 = m.group("mid1") or ""
+    except IndexError:
+        return False
+    if "%" not in a_txt:
+        return False
+    before_a = whole[: m.start("a") - m.start()]
+    if re.search(r"\bto\b", before_a, re.IGNORECASE):
+        return False  # "rose to 4.7% vs 3.1%": explicit level
+    between = whole[m.end("verb") - m.start(): m.start("a") - m.start()]
+    if _DIR_GROWTH_MARKER_RE.search(between):
+        return True
+    if verb.lower() in {"grew", "grown"} or re.search(r"\bby\b", mid1, re.IGNORECASE):
+        return True
+    after_b = m.string[m.end("b"): m.end("b") + 32]
+    after_b = re.split(r"[.;,()\n]", after_b, maxsplit=1)[0]
+    return bool(_DIR_OTHER_BASIS_RE.search(after_b))
+
+
 def check_numerical_direction(text: str) -> dict[str, Any]:
     """Detect and correct comparative claims whose verb contradicts the two figures.
 
@@ -2295,6 +2377,8 @@ def check_numerical_direction(text: str) -> dict[str, Any]:
         ua, ub = _dir_unit(m.group("a")), _dir_unit(m.group("b"))
         if ua and ub and ua != ub:
             return m.group(0)  # different units: not comparable deterministically
+        if _dir_versus_compares_growth_rates(m):
+            return m.group(0)
         if abs(later - earlier) <= 1e-9:
             return m.group(0)
         actual = 1 if later > earlier else -1
@@ -2998,7 +3082,8 @@ async def _translate_preserving_pages(
     if not raw or target_lang == "en-IN" or not sarvam.is_configured:
         return raw
     page_tags = [m.group(0) for m in _BRACKET_PAGE_BLOCK_RE.finditer(raw)]
-    stripped = _BRACKET_PAGE_BLOCK_RE.sub("", raw).strip()
+    stripped = _tidy_page_tag_spacing(_BRACKET_PAGE_BLOCK_RE.sub("", raw))
+    stripped = re.sub(r"\s+([.,;:।])", r"\1", stripped).strip()
     if not stripped:
         return raw
     try:
@@ -3014,8 +3099,8 @@ async def _translate_preserving_pages(
         if page_tags:
             for tag in page_tags:
                 if tag not in translated:
-                    translated = f"{translated} {tag}"
-        return translated
+                    translated = f"{translated.rstrip()} {tag}"
+        return _tidy_page_tag_spacing(translated)
     except Exception:
         return raw
 
@@ -3100,7 +3185,7 @@ def _offline_money_check_items(
     return _MONEY_CHECK_OFFLINE_VERDICT_BY_LANG.get(lang, _MONEY_CHECK_OFFLINE_VERDICT_BY_LANG["en-IN"]), items
 
 
-async def generate_money_check_scorecard(
+async def _generate_money_check_scorecard_direct(
     index: FilingIndex,
     *,
     language_code: str = "en-IN",
@@ -3347,6 +3432,201 @@ async def generate_money_check_scorecard(
         "pipeline_trace": mc_trace,
     }
     return verify_scorecard_direction(scorecard, filing_source_text(index))
+
+
+SCORECARD_CANONICAL_VERSION = "v12.5"
+SCORECARD_CACHE_SCHEMA_VERSION = "v12.5"
+_BUNDLED_PAGE_COUNTS = {
+    "hdfc_bank_q2_fy27": 45, "icici_bank_q2_fy27": 7, "bharti_airtel_q2_fy27": 3,
+    "reliance_q2_fy27": 42, "wipro_q2_fy27": 11,
+}
+_CANONICAL_SCORECARDS: dict[str, dict[str, Any]] = {}
+_CANONICAL_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def clear_canonical_scorecards() -> None:
+    _CANONICAL_SCORECARDS.clear()
+
+
+def _canonical_key(index: FilingIndex, client: SarvamClient | None) -> str:
+    mode = "live" if (client is not None and getattr(client, "is_configured", False)) else "auto"
+    return f"{SCORECARD_CANONICAL_VERSION}|{index.filing.filing_id}|{index.filing.num_pages}|{len(index.chunks)}|{mode}"
+
+
+async def get_canonical_money_check(
+    index: FilingIndex,
+    *,
+    client: SarvamClient | None = None,
+) -> dict[str, Any]:
+    """One verified English scorecard per filing (preset when bundled), cached in-process."""
+    import copy
+
+    fid = index.filing.filing_id
+    preset = PRESET_MONEY_CHECKS.get(fid)
+    # Only the real bundled filing uses its verified preset; synthetic/live indexes regenerate.
+    if preset is not None and int(index.filing.num_pages or 0) == _BUNDLED_PAGE_COUNTS.get(fid):
+        base = copy.deepcopy(preset)
+        base.pop("cached", None)
+        return verify_scorecard_direction(base, filing_source_text(index))
+    key = _canonical_key(index, client)
+    hit = _CANONICAL_SCORECARDS.get(key)
+    if hit is not None:
+        return copy.deepcopy(hit)
+    lock = _CANONICAL_LOCKS.setdefault(key, asyncio.Lock())
+    async with lock:
+        hit = _CANONICAL_SCORECARDS.get(key)
+        if hit is not None:
+            return copy.deepcopy(hit)
+        base = await _generate_money_check_scorecard_direct(index, language_code="en-IN", client=client)
+        base = verify_scorecard_direction(base, filing_source_text(index))
+        if str(base.get("model") or "") != "offline-extractive":
+            _CANONICAL_SCORECARDS[key] = copy.deepcopy(base)
+        return base
+
+
+_NUM_TOKEN_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# Native digits: Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam.
+_INDIC_DIGIT_MAP = {
+    ord(ch): str(d)
+    for base in (0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66)
+    for d, ch in enumerate(chr(base + d) for d in range(10))
+}
+
+
+def ascii_digits(text: str) -> str:
+    """Map native Indic digits to ASCII 0-9 so numbers compare across scripts."""
+    return str(text or "").translate(_INDIC_DIGIT_MAP)
+
+
+def _tidy_page_tag_spacing(text: str) -> str:
+    """"gains . [Page 4]" -> "gains. [Page 4]"; collapse spaces left before a [Page N] tag."""
+    if not text or "[" not in text:
+        return text
+    out = re.sub(r"\s+([.,;:।])(?=\s*\[\s*Page)", r"\1", text)
+    out = re.sub(r"[ \t]{2,}(?=\[\s*Page)", " ", out)
+    return out
+
+
+def _has_native_chars(text: str, language_code: str) -> bool:
+    bounds = _NATIVE_SCRIPT_RANGES.get(language_code)
+    if not bounds:
+        return True
+    return any(bounds[0] <= ord(ch) <= bounds[1] for ch in text or "")
+
+
+def restore_missing_numbers(source: str, translated: str) -> str:
+    """Append verified numbers (and [Page N] tags) that a translation dropped, so the
+    localized scorecard still shows every figure of the canonical English scorecard."""
+    def norm(n: str) -> str:
+        return n.replace(",", "").rstrip(".")
+    have = [norm(n) for n in _NUM_TOKEN_RE.findall(_BRACKET_PAGE_BLOCK_RE.sub(" ", translated or ""))]
+    missing: list[str] = []
+    pool = list(have)
+    for n in _NUM_TOKEN_RE.findall(_BRACKET_PAGE_BLOCK_RE.sub(" ", source or "")):
+        k = norm(n)
+        if k in pool:
+            pool.remove(k)
+        elif k not in [norm(x) for x in missing]:
+            missing.append(n)
+    out = translated
+    if missing:
+        out = f"{out} ({', '.join(missing)})"
+    for tag in (m.group(0) for m in _BRACKET_PAGE_BLOCK_RE.finditer(source or "")):
+        if tag not in out:
+            out = f"{out} {tag}"
+    return out
+
+
+def translation_preserves_numbers(source: str, translated: str) -> bool:
+    """Every number in the verified English text must survive translation (commas ignored)."""
+    def nums(t: str) -> list[str]:
+        t = ascii_digits(t or "")
+        return sorted(n.replace(",", "").rstrip(".") for n in _NUM_TOKEN_RE.findall(_BRACKET_PAGE_BLOCK_RE.sub(" ", t)))
+    want = nums(source)
+    got = nums(translated)
+    return all(got.count(n) >= want.count(n) for n in set(want))
+
+
+async def translate_scorecard_from_canonical(
+    canonical: dict[str, Any],
+    language_code: str,
+    client: SarvamClient | None = None,
+) -> dict[str, Any]:
+    """Translate only human-readable text of the verified en-IN scorecard.
+
+    key, badge and page are copied verbatim; numbers and [Page N] tags must survive translation
+    (otherwise the verified English text is kept for that field).
+    """
+    import copy
+
+    sarvam = client or SarvamClient()
+    lang = language_code
+    out = copy.deepcopy(canonical)
+    out["language_code"] = lang
+    titles = _MONEY_CHECK_TITLES_BY_LANG.get(lang, {})
+    fields: list[tuple[str, int, str]] = [("overall_verdict", -1, str(canonical.get("overall_verdict") or ""))]
+    for i, it in enumerate(canonical.get("items") or []):
+        if isinstance(it, dict):
+            fields.append(("metric", i, str(it.get("metric") or "")))
+            fields.append(("detail", i, str(it.get("detail") or "")))
+            if isinstance(it.get("watch_out"), str):
+                fields.append(("watch_out", i, str(it.get("watch_out") or "")))
+    results = await asyncio.gather(*(_translate_preserving_pages(sarvam, text, lang) for _, _, text in fields))
+    lost = 0
+    for (field, idx, src), tr in zip(fields, results):
+        # Accept only a real localization: native script present and not mostly English.
+        localized = bool(tr) and _has_native_chars(tr, lang) and not needs_native_script_localization(tr, lang)
+        value = tr if localized else src
+        if value != src and not translation_preserves_numbers(src, value):
+            # A translation that drops a verified figure falls back to the verified English field
+            # instead of appending a loose "(9.7, 34,620, ...)" number dump.
+            lost += 1
+            value = src
+        value = sanitize_hindi_wording(value, lang)
+        value = _tidy_page_tag_spacing(value)
+        if field == "overall_verdict":
+            out["overall_verdict"] = value
+        else:
+            out["items"][idx][field] = value
+    for it in out.get("items") or []:
+        if isinstance(it, dict):
+            key = str(it.get("key") or "")
+            if key in titles:
+                it["title"] = titles[key]
+    out["canonical_language"] = "en-IN"
+    out["scorecard_version"] = SCORECARD_CANONICAL_VERSION
+    if lost:
+        out["translation_number_mismatch"] = lost
+    return out
+
+
+async def generate_money_check_scorecard(
+    index: FilingIndex,
+    *,
+    language_code: str = "en-IN",
+    client: SarvamClient | None = None,
+) -> dict[str, Any]:
+    """Pre-Buy Money Check scorecard.
+
+    v12.5: English is generated and verified once (canonical). Every other language is a
+    translation of that canonical scorecard, so all 11 languages show the same 4 metrics,
+    badges, pages and numbers.
+    """
+    lang = language_code if language_code in SUPPORTED_LANGUAGES else "en-IN"
+    if lang == "en-IN":
+        fid = index.filing.filing_id
+        if fid in PRESET_MONEY_CHECKS and int(index.filing.num_pages or 0) == _BUNDLED_PAGE_COUNTS.get(fid):
+            # Bundled filings: the verified preset IS the canonical English scorecard.
+            out = await get_canonical_money_check(index, client=client)
+        else:
+            out = await _generate_money_check_scorecard_direct(index, language_code="en-IN", client=client)
+        out["scorecard_version"] = SCORECARD_CANONICAL_VERSION
+        return out
+    t0 = time.perf_counter()
+    canonical = await get_canonical_money_check(index, client=client)
+    out = await translate_scorecard_from_canonical(canonical, lang, client)
+    out["latency_ms"] = round(float(canonical.get("latency_ms") or 0) + (time.perf_counter() - t0) * 1000, 1)
+    return verify_scorecard_direction(out, filing_source_text(index))
 
 
 # ---------------------------------------------------------------------------
@@ -3752,6 +4032,200 @@ def _normalize_claim_verdict(raw: str | None) -> str:
     return "NOT STATED"
 
 
+_CLAIM_KPI_RE = re.compile(
+    r"\bpat\b|profit|revenue|income|\bnii\b|earnings|लाभ|नफा|வருவாய்|லாபம்|ఆదాయం|లాభం", re.IGNORECASE
+)
+_SUBSIDIARY_NAME_RE = re.compile(
+    r"securities|\bHDB\b|\bAMC\b|life insurance|general insurance|subsidiar|सबसिडियरी|उपकंपनी|"
+    r"सहायक|उपकंपनी|துணை|అనుబంధ|ಅಂಗಸಂಸ್ಥೆ|সাবসিডিয়ারি|સહાયક|അനുബന്ധ|ਸਹਾਇਕ|ସହାୟକ",
+    re.IGNORECASE,
+)
+_PARENT_PROFIT_RE = re.compile(
+    r"\bpat\b|profit after tax|net profit|standalone|स्टैंडअलोन|लाभ|नफा|தனி|லாபம்|స్టాండలోన్", re.IGNORECASE
+)
+_PCT_RE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*%")
+
+
+_PRETAX_OR_OPERATING_PROFIT_RE = re.compile(
+    r"profit\s+before\s+tax|before\s+tax|\bpbt\b|operating\s+profit|\bebitda\b|कर\s*पूर्व\s*लाभ|करपूर्व\s*लाभ",
+    re.IGNORECASE,
+)
+_PROFIT_TERM_RE = re.compile(
+    r"\bpat\b|profit\s+after\s+tax|net\s+profit|\bprofits?\b|"
+    r"शुद्ध\s*लाभ|निव्वळ\s*नफा|मुनाफा|नफ़?ा|लाभ|"
+    r"நிகர\s*லாபம்|லாபம்|నికర\s*లాభం|లాభం|ನಿವ್ವಳ\s*ಲಾಭ|ಲಾಭ|নিট\s*লাভ|লাভ|ચોખ્ખો\s*નફો|નફો|"
+    r"അറ്റാദായം|ലാഭം|ਸ਼ੁੱਧ\s*ਲਾਭ|ਲਾਭ|ନିଟ୍\s*ଲାଭ|ଲାଭ",
+    re.IGNORECASE,
+)
+_NON_PAT_METRIC_RE = re.compile(
+    r"deposits?|net\s+interest\s+income|\bnii\b|\bgnpa\b|\bnnpa\b|\bnpa\b|cet\s*1|\bcar\b|capital\s+adequacy|"
+    r"\broa\b|\broe\b|\bnim\b|margin|dividend|payou?t|advances|loans?|revenue|income(?!\s+tax)|"
+    r"जमा|ठेवी|आय|राजस्व|महसूल|एनपीए|लाभांश|कर्ज|ऋण|"
+    r"வைப்பு|வருவாய்|డిపాజిట్|ఆదాయం|ಠೇವಣಿ|ಆದಾಯ|আমানত|রাজস্ব|થાપણ|આવક|നിക്ഷേപ|വരുമാനം|ਜਮ੍ਹਾਂ|ਮਾਲੀਆ|ଜମା|ରାଜସ୍ୱ",
+    re.IGNORECASE,
+)
+_CLAIM_SKIP_BASIS_RE = re.compile(
+    r"\bqoq\b|\bq-o-q\b|\bq/q\b|quarter[-\s]on[-\s]quarter|sequential(?:ly)?|consolidated|consolidation|"
+    r"ex[-\s]?treasury|excl\.?\s*treasury|excluding\s+treasury|"
+    r"तिमाही[-\s]*दर[-\s]*तिमाही|पिछली\s+तिमाही|समेकित|एकत्रित",
+    re.IGNORECASE,
+)
+
+
+def standalone_pat_yoy(source_text: str) -> tuple[float, int] | None:
+    """Standalone PAT YoY from a standalone P&L table whose header has QoQ then YoY columns.
+
+    Only a row labelled exactly "Profit after tax" inside a table headed "P&L" with both a QoQ
+    and a YoY column qualifies, and the YoY value is read from the YoY column (never an
+    arbitrary last percentage). If qualifying rows disagree, or the filing marks the table as
+    consolidated without a standalone marker, nothing is returned.
+    """
+    if not source_text:
+        return None
+    found: set[float] = set()
+    header: list[str] | None = None
+    context = ""
+    for line in source_text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            if stripped:
+                context = (context + " " + stripped)[-400:]
+                header = None
+            continue
+        cells = _split_md_row(stripped)
+        if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+            continue
+        low = [c.strip().lower() for c in cells]
+        if any(re.search(r"p\s*&\s*l|income statement", c) for c in low) and any("yoy" in c or "y-o-y" in c for c in low):
+            header = low
+            header_context = context
+            continue
+        if header is None or not cells:
+            continue
+        if not re.fullmatch(r"profit after tax(?: \(pat\))?", cells[0].strip(), re.IGNORECASE):
+            continue
+        yoy_idx = next((i for i, c in enumerate(header) if c in {"yoy", "y-o-y", "y/y"} or "yoy" in c), None)
+        qoq_idx = next((i for i, c in enumerate(header) if "qoq" in c or "q-o-q" in c), None)
+        if yoy_idx is None or qoq_idx is None or yoy_idx <= qoq_idx or yoy_idx >= len(cells):
+            continue
+        ctx = (header_context + " " + " ".join(header)).lower()
+        if "consolidated" in ctx and "standalone" not in ctx:
+            continue
+        num = re.fullmatch(r"\(?\s*([-+]?\d+(?:\.\d+)?)\s*%\s*\)?", cells[yoy_idx].strip())
+        if not num:
+            continue
+        val = float(num.group(1))
+        if "(" in cells[yoy_idx]:
+            val = -abs(val)
+        found.add(val)
+    if len(found) != 1:
+        return None
+    return found.pop(), 0
+
+
+def _subsidiary_growth_rates(source_text: str) -> set[float]:
+    """Growth percentages printed on subsidiary pages ("Subsidiaries – ... – HDFC Securities")."""
+    rates: set[float] = set()
+    blocks = re.split(r"\n(?=.*GROUP COMPANIES)", source_text or "")
+    for block in blocks:
+        if not re.search(r"subsidiar", block, re.IGNORECASE):
+            continue
+        for m in re.finditer(r"(\d+(?:\.\d+)?)\s*%", block):
+            rates.add(float(m.group(1)))
+    return rates
+
+
+_SEGMENT_SEP_RE = re.compile(
+    r"[,;،]|\s(?:और|तथा|एवं|आणि|மற்றும்|మరియు|ಮತ್ತು|এবং|અને|കൂടാതെ|ਅਤੇ|ଏବଂ|and|while|whereas)\s", re.IGNORECASE
+)
+
+
+def ground_claim_parent_growth(
+    fields: dict[str, str],
+    claim: str,
+    source_text: str,
+    company: str = "",
+) -> dict[str, Any]:
+    """Stop Indic Check-a-Tip from attaching a wrong growth rate to the parent's PAT.
+
+    Live Hindi: "HDFC Bank का Q2 FY27 PAT ... 16.1% बढ़ा है" / "... 26.1% YoY बढ़ा है"; Tamil:
+    "Standalone Net profit-இல் YoY வளர்ச்சி 26.1%". A percentage is rewritten to the verified
+    standalone PAT YoY only when ALL hold:
+    - the claim is about the parent's profit (not a subsidiary);
+    - the filing has one verified standalone P&L "Profit after tax" YoY column;
+    - the nearest metric term before the percentage is an explicit profit/PAT term (never bare
+      "standalone"), and no non-PAT metric (deposits, NII, GNPA, CET1, dividend, revenue...) is nearer;
+    - the sentence states the growth that actually happened ("नहीं बढ़ा, बल्कि X% बढ़ा",
+      "Standalone net profit ... growth X%");
+    - the percentage is not QoQ/sequential, consolidated, or ex-treasury.
+    """
+    out: dict[str, Any] = dict(fields)
+    fixes: list[dict[str, Any]] = []
+    pat = standalone_pat_yoy(source_text)
+    claim_is_profit = bool(_PROFIT_TERM_RE.search(claim or ""))
+    if pat is None or not claim_is_profit or _SUBSIDIARY_NAME_RE.search(claim or ""):
+        out["_fixes"] = fixes
+        return out
+    parent_yoy = pat[0]
+    keep = {abs(parent_yoy)} | {float(x) for x in _PCT_RE.findall(claim or "")}
+    contrast = re.compile(r"बल्कि|बल्की|उलट|instead|rather|மாறாக|బదులుగా|ಬದಲಿಗೆ|বরং|પકરં|പകരം|ਸਗੋਂ|ବରଂ", re.IGNORECASE)
+    standalone_word = re.compile(r"standalone|स्टैंडअलोन|स्टँडअलोन|தனி|స్టాండలోన్", re.IGNORECASE)
+    growth_word = re.compile(
+        r"YoY|year[-\s]on[-\s]year|बढ़|वाढ|वृद्धि|வளர்|அதிகரி|growth|grew|grown|increase|పెర|rise|rose",
+        re.IGNORECASE,
+    )
+    for key in ("headline", "explanation", "actual_filing_fact"):
+        text = str(out.get(key) or "")
+        if not text:
+            continue
+        parts = re.split(r"((?<=[.!?।])\s+|\n+)", text)
+        for i in range(0, len(parts), 2):
+            sent = parts[i]
+            if not sent.strip() or not _PROFIT_TERM_RE.search(sent):
+                continue
+
+            def _sub(m: re.Match[str], sent: str = sent) -> str:
+                val = float(m.group(1))
+                if any(abs(val - k) < 1e-9 for k in keep):
+                    return m.group(0)
+                before = sent[: m.start()]
+                after = sent[m.end(): m.end() + 30]
+                near = before[-70:] + " " + after
+                if _CLAIM_SKIP_BASIS_RE.search(near) or re.search(r"excl|treasury", near, re.IGNORECASE):
+                    return m.group(0)
+                # Nearest metric term before the percentage must be an explicit profit term.
+                prof_pos = max((x.end() for x in _PROFIT_TERM_RE.finditer(before)), default=-1)
+                other_pos = max((x.end() for x in _NON_PAT_METRIC_RE.finditer(before)), default=-1)
+                # "profit before tax" / operating profit / EBITDA are not PAT. If one of those
+                # is the nearest profit-like term, leave the percentage alone.
+                pretax_pos = max((x.end() for x in _PRETAX_OR_OPERATING_PROFIT_RE.finditer(before)), default=-1)
+                if pretax_pos >= 0 and pretax_pos >= prof_pos and pretax_pos >= other_pos:
+                    return m.group(0)
+                # A subsidiary named anywhere in the same comma/conjunction segment owns the figure
+                # ("HDFC Securities ... Net profit ... 26.1%", "सबसिडियरीचा PAT 26.1%").
+                seg_start = max((x.end() for x in _SEGMENT_SEP_RE.finditer(before)), default=0)
+                seg_end_m = _SEGMENT_SEP_RE.search(sent, m.end())
+                seg_end = seg_end_m.start() if seg_end_m else len(sent)
+                if _SUBSIDIARY_NAME_RE.search(sent[seg_start: seg_end]):
+                    return m.group(0)
+                if prof_pos < 0 or other_pos > prof_pos:
+                    return m.group(0)
+                asserted = bool(contrast.search(before[-80:])) or (
+                    bool(standalone_word.search(before)) and bool(growth_word.search(before[-60:] + " " + after))
+                )
+                if not asserted:
+                    return m.group(0)
+                if not growth_word.search(before[-50:] + " " + after):
+                    return m.group(0)
+                fixes.append({"field": key, "from_pct": val, "to_pct": parent_yoy, "sentence": sent.strip()[:180]})
+                return f"{parent_yoy:g}%"
+
+            parts[i] = _PCT_RE.sub(_sub, sent)
+        out[key] = "".join(parts)
+    out["_fixes"] = fixes
+    return out
+
+
 async def verify_claim_against_filing(
     index: FilingIndex,
     claim: str,
@@ -3780,6 +4254,13 @@ async def verify_claim_against_filing(
         if p1 is not None:
             retrieved = [(p1, 1.0)] + list(retrieved[:4])
 
+    # v12.5: Indic claim checks missed the standalone income-statement page (HDFC page 4,
+    # PAT +4.7% YoY) and borrowed a subsidiary's 26.1% growth. Pin the KPI page for such claims.
+    if _CLAIM_KPI_RE.search(claim or ""):
+        retrieved = ensure_kpi_summary_context(f"{claim} profit after tax PAT", list(retrieved), index)
+        for kpi in find_kpi_summary_chunks(index, f"{claim} profit after tax PAT"):
+            if all(c.chunk_id != kpi.chunk_id for c, _ in retrieved):
+                retrieved = list(retrieved) + [(kpi, 1.0)]
     context_blocks: list[str] = []
     valid_pages: set[int] = set()
     for ch, _ in retrieved:
@@ -3811,7 +4292,8 @@ async def verify_claim_against_filing(
             "STRICT RULES:\n"
             "1. Judge the claim ONLY using facts and numbers explicitly printed in the Filing Excerpts below. NEVER invent figures.\n"
             "2. Choose exactly one verdict: TRUE (matches filing), FALSE (contradicted by filing), MISLEADING (cherry-picked or distorted), or NOT STATED (not disclosed in the filing).\n"
-            "3. Keep monetary values in ₹ crore (with exact filing unit in parentheses if reported in ₹ bn, where 1 bn = 100 crore).\n"
+            "3. Keep monetary values in ₹ crore (1 bn = 100 crore). Never convert US$ / USD amounts into ₹ crore.\n"
+            "ENTITY RULE: Attribute each growth rate ONLY to the entity and metric it belongs to. A subsidiary's growth (e.g. HDFC Securities, HDB Financial Services, HDFC AMC) must NEVER be stated as the parent/standalone company's growth. If the claim is about the standalone/parent PAT, quote the standalone PAT YoY printed in the income statement (e.g. the 'YoY' column of the P&L table).\n"
             f"4. Write headline, explanation, and actual_filing_fact strictly in {lang_label}, keeping digits and [Page N] tags exact. In Hindi (hi-IN), NEVER write 'मार्जिनल' when you mean 'मार्जिन'.\n"
             "5. Return ONLY valid JSON with keys: verdict, headline, explanation, actual_filing_fact, cited_pages (list of ints)."
         )
@@ -3861,6 +4343,27 @@ async def verify_claim_against_filing(
     res_data["headline"] = sanitize_hindi_wording(res_data["headline"], lang)
     res_data["explanation"] = sanitize_hindi_wording(res_data["explanation"], lang)
     res_data["actual_filing_fact"] = sanitize_hindi_wording(res_data["actual_filing_fact"], lang)
+    _claim_src = filing_source_text(index)
+    _fixed = ground_claim_parent_growth(
+        {k: res_data[k] for k in ("headline", "explanation", "actual_filing_fact")},
+        claim,
+        _claim_src,
+        company,
+    )
+    claim_growth_fixes = _fixed.pop("_fixes", [])
+    res_data.update(_fixed)
+    for _k in ("headline", "explanation", "actual_filing_fact"):
+        res_data[_k] = cleanup_money_unit_echoes(
+            localize_indic_money_text(
+                normalize_hindi_billion_units(restore_bn_precision(str(res_data[_k]), _claim_src))
+                if lang in {"hi-IN", "mr-IN"} else
+                localize_indic_money_text(restore_bn_precision(str(res_data[_k]), _claim_src), lang, convert_billion=True)
+                if lang in INDIC_CRORE_WORDS else normalize_inr_to_crore(restore_bn_precision(str(res_data[_k]), _claim_src)),
+                lang,
+            )
+        )
+        if _claim_src:
+            res_data[_k] = restore_rounded_crore_precision(res_data[_k], _claim_src)
 
     cited_pages = res_data["cited_pages"]
     citations = _dedupe_citations([
@@ -3878,7 +4381,10 @@ async def verify_claim_against_filing(
         if ch.page in set(cited_pages)
     ])
     combined = f"{res_data['headline']} {res_data['explanation']} {res_data['actual_filing_fact']}"
-    grounding = verify_numeric_grounding(combined, context_text)
+    grounding = verify_numeric_grounding(combined, context_text + "\n" + _claim_src)
+    if claim_growth_fixes:
+        grounding = dict(grounding)
+        grounding["subsidiary_growth_reattributed"] = claim_growth_fixes
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     trace = build_pipeline_trace([
@@ -3981,10 +4487,12 @@ def normalize_inr_to_crore(text: str) -> str:
     out = _CRORE_WITH_BN_PAREN_RE.sub(lambda m: m.group("crore"), text)
 
     def _sub(m: re.Match[str]) -> str:
+        if _USD_BEFORE_RE.search(out[: m.start()]):
+            return m.group(0)
         sym = m.group("sym")
         return f"{sym} {_scale_to_crore(m.group('num'), m.group('unit'))} crore"
 
-    return _INR_UNIT_RE.sub(_sub, out)
+    return cleanup_money_unit_echoes(_INR_UNIT_RE.sub(_sub, out))
 
 
 _MD_SEP_CELL_RE = re.compile(r"^:?-{2,}:?$")
@@ -4621,7 +5129,11 @@ def _compare_company_labels(filing_ids: list[str]) -> list[str]:
     return labels
 
 
-def refine_compare_payload(payload: dict[str, Any], context_text: str = "") -> dict[str, Any]:
+def refine_compare_payload(
+    payload: dict[str, Any],
+    context_text: str = "",
+    sources_by_filing: dict[str, dict[int, str]] | None = None,
+) -> dict[str, Any]:
     """Apply golden override, unit-scale sanity, table repair/localization, and direction checks."""
     ids = list(payload.get("filing_ids") or [])
     lang = str(payload.get("language_code") or "en-IN")
@@ -4636,6 +5148,8 @@ def refine_compare_payload(payload: dict[str, Any], context_text: str = "") -> d
         return merged
     out = dict(payload)
     answer = str(payload.get("answer") or "")
+    # v12.5 P1: close a table cut off mid-row by the token limit.
+    answer = complete_truncated_compare_table(answer, lang)
     scale = verify_compare_unit_scale(answer, context_text or answer)
     answer = scale["text"]
     companies = _compare_company_labels(ids)
@@ -4667,6 +5181,73 @@ def refine_compare_payload(payload: dict[str, Any], context_text: str = "") -> d
     if context_text:
         out = apply_derived_total_guard(out, context_text)
     out = apply_compare_period_guard(out)
+    # v12.5 P1: a GNPA cell/prose saying "not disclosed" is filled from the company's own filing.
+    if sources_by_filing:
+        filled, added = fill_compare_gnpa_from_sources(str(out.get("answer") or ""), ids, sources_by_filing)
+        if added:
+            out["answer"] = filled
+            cites = [dict(c) if isinstance(c, dict) else c for c in (out.get("citations") or [])]
+            by_filing = {k: list(v) for k, v in (out.get("citations_by_filing") or {}).items()}
+            for fid, page in added:
+                if page not in by_filing.get(fid, []):
+                    by_filing.setdefault(fid, []).append(page)
+                    by_filing[fid] = sorted(by_filing[fid])
+                    pages = sources_by_filing.get(fid) or {}
+                    cites.append({
+                        "page": page,
+                        "chunk_id": f"{fid}_p{page}_c0",
+                        "score": 1.0,
+                        "snippet": " ".join((pages.get(page) or "").split())[:220],
+                        "filing_id": fid,
+                        "company": display_company_name(fid, fid),
+                    })
+            out["citations"] = cites
+            out["citations_by_filing"] = by_filing
+    if context_text:
+        # v12.5 P1: USD million amounts mangled into "crore dollars" are restored.
+        for key in ("answer", "spoken_summary"):
+            if isinstance(out.get(key), str):
+                out[key] = restore_usd_million_amounts(out[key], context_text)
+    return out
+
+
+def clean_scorecard_units(payload: dict[str, Any], source_text: str = "") -> dict[str, Any]:
+    """v12.5: scorecard unit hygiene for every language.
+
+    Restores precise bn decimals from the filing, converts INR bn / billion / अब्ज / अरब to
+    crore (localized for Indic languages), never touches USD, and removes raw "(195)" echoes,
+    duplicated "(₹ 24,750 crore)" amounts and "US ₹210 करोड़" mangling.
+    """
+    if not isinstance(payload, dict):
+        return payload
+    lang = str(payload.get("language_code") or "en-IN")
+    out = dict(payload)
+
+    def _fix(text: str) -> str:
+        t = restore_bn_precision(text, source_text) if source_text else text
+        if lang in INDIC_CRORE_WORDS:
+            t = normalize_indic_billion_units(t, lang)
+        else:
+            t = normalize_inr_to_crore(t)
+        if source_text:
+            t = restore_rounded_crore_precision(t, source_text)
+            # v12.5 P1: "$2,595 million" must never surface as "25.9 करोड़ डॉलर".
+            t = restore_usd_million_amounts(t, source_text)
+        return cleanup_money_unit_echoes(t)
+
+    for key in ("overall_verdict", "spoken_summary", "explanation"):
+        if isinstance(out.get(key), str):
+            out[key] = _fix(out[key])
+    items = []
+    for item in out.get("items") or []:
+        if isinstance(item, dict):
+            item = dict(item)
+            for key in ("metric", "detail", "watch_out"):
+                if isinstance(item.get(key), str):
+                    item[key] = _fix(item[key])
+        items.append(item)
+    if "items" in out:
+        out["items"] = items
     return out
 
 
@@ -4679,6 +5260,7 @@ def verify_scorecard_direction(payload: dict[str, Any], source_text: str = "") -
     """
     if not isinstance(payload, dict):
         return payload
+    payload = clean_scorecard_units(payload, source_text)
     payload = localize_scorecard_units(payload)
     if source_text:
         payload = apply_qualitative_direction_to_scorecard(payload, source_text)
@@ -4731,7 +5313,7 @@ INDIC_LAKH_WORDS: dict[str, str] = {
 # Native words for "billion" (used only to spot a bare bn echo such as "(346.2 bn)").
 _INDIC_BILLION_WORDS = (
     "billion", "bn", "बिलियन", "பில்லியன்", "బిలియన్", "ಬಿಲಿಯನ್", "বিলিয়ন", "બિલિયન",
-    "ബില്യൺ", "ਬਿਲੀਅਨ", "ବିଲିୟନ",
+    "ബില്യൺ", "ਬਿਲੀਅਨ", "ବିଲିୟନ", "அப்ஜ்", "अरब",
 )
 _LATIN_CRORE_RE = re.compile(
     r"(?<![A-Za-z])(?:crores|crore)(?![A-Za-z])|(?<=\d)(?:crs|cr)(?![A-Za-z])|(?<=\d )(?:crs|cr)(?![A-Za-z])", re.IGNORECASE
@@ -4743,6 +5325,218 @@ _INDIC_BN_AMOUNT_RE = re.compile(
     + r")(?![A-Za-z\u0900-\u0D7F])",
     re.IGNORECASE,
 )
+
+
+_CRORE_ANY_WORD = (
+    r"(?:crores?|cr\b|करोड़|கோடி|కోట్లు|కోటి|ಕೋಟಿ|কোটি|કરોડ|കോടി|ਕਰੋੜ|କୋଟି)"
+)
+# "(US ₹210 करोड़ (2.1))" / "(US$ ₹19,110 करोड़ (191.1))": a USD bn figure wrongly turned into ₹ crore.
+_USD_MANGLED_RE = re.compile(
+    r"\bUS\s*\$?\s*₹\s*(?P<crore>\d[\d,]*(?:\.\d+)?)\s*" + _CRORE_ANY_WORD +
+    r"(?:\s*\(\s*(?P<bn>\d[\d,]*(?:\.\d+)?)\s*(?:bn|billion)?\s*\))?",
+    re.IGNORECASE,
+)
+# "₹19,500 करोड़ (195)" / "₹ 24,752.7 करोड़ (247.5)": raw echo of the source bn figure.
+_RAW_BN_ECHO_RE = re.compile(
+    r"(?P<amt>(?:₹|Rs\.?|INR)\s*(?P<crore>\d[\d,]*(?:\.\d+)?)\s*" + _CRORE_ANY_WORD + r")"
+    r"\s*\(\s*(?P<bn>\d[\d,]*(?:\.\d+)?)\s*\)",
+    re.IGNORECASE,
+)
+# "₹ 24,750 crore (₹ 24,750 crore)": duplicated amount.
+_DUP_AMOUNT_RE = re.compile(
+    r"(?P<amt>(?:₹|Rs\.?|INR)\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*" + _CRORE_ANY_WORD + r")"
+    r"\s*\(\s*(?:₹|Rs\.?|INR)\s*(?P=num)\s*" + _CRORE_ANY_WORD + r"\s*\)",
+    re.IGNORECASE,
+)
+
+
+_COUNTED_NOUN_AFTER_RE = re.compile(
+    r"\s*(?:new\s+|additional\s+)?(?:branches|branch|atms?|offices?|outlets?|stores?|centres?|centers?|"
+    r"customers?|accounts?|employees?|people|staff|users?|subscribers?|cities|towns|villages|districts|"
+    r"states|locations?|points?|kiosks?|units?|companies|subsidiaries|banks|loans|cards|policies|"
+    r"शाखा|शाखाएँ|शाखाएं|एटीएम|ग्राहक|कर्मचारी|केंद्र)\b",
+    re.IGNORECASE,
+)
+
+
+def _usd_bn_text(bn: float) -> str:
+    if bn >= 1:
+        return f"{bn:g} billion"
+    return f"{bn * 1000:g} million"
+
+
+def cleanup_money_unit_echoes(text: str) -> str:
+    """v12.5: undo USD->₹ crore mangling, drop raw bn echoes, collapse duplicated crore amounts.
+
+    "(US ₹210 करोड़ (2.1))" -> "(US$ 2.1 billion)"; "₹19,500 करोड़ (195)" -> "₹19,500 करोड़";
+    "₹ 24,750 crore (₹ 24,750 crore)" -> "₹ 24,750 crore".
+    """
+    if not text:
+        return text
+    out = text
+
+    def _usd(m: re.Match[str]) -> str:
+        crore = float(m.group("crore").replace(",", ""))
+        bn = float(m.group("bn").replace(",", "")) if m.group("bn") else crore / 100.0
+        if abs(bn * 100.0 - crore) > max(crore * 0.01, 0.5):
+            bn = crore / 100.0
+        return "US$ " + _usd_bn_text(bn)
+
+    if "US" in out and "₹" in out:
+        out = _USD_MANGLED_RE.sub(_usd, out)
+
+    def _echo(m: re.Match[str]) -> str:
+        crore = float(m.group("crore").replace(",", ""))
+        bn_txt = m.group("bn").replace(",", "")
+        bn = float(bn_txt)
+        # Only an echo of the same amount in billions (1 bn = 100 crore), never a different figure.
+        if not (bn > 0 and abs(bn * 100.0 - crore) <= max(crore * 0.006, 0.5)):
+            return m.group(0)
+        # "(20) branches": a parenthetical integer count followed by a counted noun is a real
+        # count, not a raw bn echo. Decimal echoes ("(195.1)") are always raw echoes.
+        after = out[m.end(): m.end() + 40]
+        if "." not in bn_txt and _COUNTED_NOUN_AFTER_RE.match(after):
+            return m.group(0)
+        return m.group("amt")
+
+    out = _RAW_BN_ECHO_RE.sub(_echo, out)
+    prev = None
+    while prev != out:
+        prev = out
+        out = _DUP_AMOUNT_RE.sub(lambda m: m.group("amt"), out)
+    return out
+
+
+_PAT_CONTEXT_RE = re.compile(
+    r"\bpat\b|profit\s+after\s+tax|net\s+profit|\bprofits?\b|शुद्ध\s*लाभ|निव्वळ\s*नफा|मुनाफ|नफ़?ा|लाभ|"
+    r"லாபம்|లాభం|ಲಾಭ|লাভ|નફો|ലാഭം|ਲਾਭ|ଲାଭ",
+    re.IGNORECASE,
+)
+_NON_PAT_NEAR_RE = re.compile(
+    r"provision|operating\s+expenses|\bopex\b|deposits?|advances|loans?|revenue|\bnii\b|net\s+interest\s+income|"
+    r"borrowings|assets|liabilities|प्रावधान|परिचालन|जमा|राजस्व|आय",
+    re.IGNORECASE,
+)
+
+
+def _verified_pat_bn_precision(source_text: str) -> dict[int, float]:
+    """Rounded integer bn -> precise bn, only for the standalone P&L 'Profit after tax' row.
+
+    Requires the verified standalone P&L table (QoQ + YoY columns) and exactly one precise
+    one-decimal value in that PAT row whose integer part equals a rounded integer also printed
+    in the filing (e.g. '₹ 195 bn' on the summary page, 195.1 in the P&L row)."""
+    out: dict[int, float] = {}
+    if not source_text or standalone_pat_yoy(source_text) is None:
+        return out
+    header: list[str] | None = None
+    row_vals: list[float] = []
+    for line in source_text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            if stripped:
+                header = None
+            continue
+        cells = _split_md_row(stripped)
+        if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+            continue
+        low = [c.strip().lower() for c in cells]
+        if any(re.search(r"p\s*&\s*l|income statement", c) for c in low) and any("yoy" in c for c in low):
+            header = low
+            continue
+        if header is None or not cells:
+            continue
+        if re.fullmatch(r"profit after tax(?: \(pat\))?", cells[0].strip(), re.IGNORECASE):
+            for c in cells[1:]:
+                m = re.fullmatch(r"\(?\s*(\d[\d,]*(?:\.\d+)?)\s*\)?", c.strip())
+                if m:
+                    row_vals.append(float(m.group(1).replace(",", "")))
+    printed_ints = {int(v) for v in _bn_source_values(source_text) if float(v).is_integer()}
+    precise = {v for v in row_vals if not float(v).is_integer()}
+    for v in precise:
+        n = int(v)
+        same = {x for x in precise if int(x) == n}
+        if len(same) == 1 and n in printed_ints and 0 < v - n < 0.5:
+            out[n] = v
+    return out
+
+
+def _metric_context_is_pat(text: str, start: int) -> bool:
+    """True when the nearest metric word before the amount (within ~60 chars) is PAT/profit."""
+    before = text[max(0, start - 60): start]
+    before = re.split(r"[.;।\n]", before)[-1]
+    pat_pos = max((m.end() for m in _PAT_CONTEXT_RE.finditer(before)), default=-1)
+    other_pos = max((m.end() for m in _NON_PAT_NEAR_RE.finditer(before)), default=-1)
+    return pat_pos >= 0 and pat_pos > other_pos
+
+
+def _metric_context_is_other(text: str, start: int) -> bool:
+    """True when the nearest metric word before the amount names a non-PAT metric."""
+    before = text[max(0, start - 60): start]
+    before = re.split(r"[.;।\n]", before)[-1]
+    pat_pos = max((m.end() for m in _PAT_CONTEXT_RE.finditer(before)), default=-1)
+    other_pos = max((m.end() for m in _NON_PAT_NEAR_RE.finditer(before)), default=-1)
+    return other_pos >= 0 and other_pos > pat_pos
+
+
+def restore_bn_precision(text: str, source_text: str) -> str:
+    """v12.5: PAT "₹ 195 bn" (rounded on the summary page) -> precise "195.1" from the standalone
+    P&L row, so it converts to ₹19,510 crore. Only PAT/profit amounts are touched."""
+    if not text or not source_text:
+        return text
+    table = _verified_pat_bn_precision(source_text)
+    if not table:
+        return text
+    bn_words = "|".join(sorted(map(re.escape, _INDIC_BILLION_WORDS + ("अब्ज", "अरब")), key=len, reverse=True))
+    pat = re.compile(r"(?<![\d.,])(?P<num>\d[\d,]*)(?!\.\d)(?P<unit>\s*(?:" + bn_words + r")(?![A-Za-z\u0900-\u0D7F]))", re.IGNORECASE)
+
+    def _sub(m: re.Match[str]) -> str:
+        raw = m.group("num")
+        if _USD_BEFORE_RE.search(text[: m.start()]) or not _metric_context_is_pat(text, m.start()):
+            return m.group(0)
+        try:
+            val = int(raw.replace(",", ""))
+        except ValueError:
+            return m.group(0)
+        if val not in table:
+            return m.group(0)
+        return f"{table[val]:.1f}" + m.group("unit")
+
+    return pat.sub(_sub, text)
+
+
+_ROUNDED_CRORE_RE = re.compile(
+    r"(?P<sym>₹|Rs\.?|INR)\s*(?P<num>\d[\d,]*)(?!\.\d)(?P<unit>\s*" + _CRORE_ANY_WORD + r")", re.IGNORECASE
+)
+
+
+def restore_rounded_crore_precision(text: str, source_text: str) -> str:
+    """v12.5: PAT "₹19,500 करोड़" written from the rounded "₹ 195 bn" -> "₹19,510 करोड़".
+
+    Only when the amount is tied to PAT/profit in the surrounding text and equals the rounded
+    standalone PAT bn x 100. Other round crore amounts (₹ 3,500 crore, ₹ 4,700 crore,
+    ₹ 17,900 crore) are never changed."""
+    if not text or not source_text:
+        return text
+    table = _verified_pat_bn_precision(source_text)
+    if not table:
+        return text
+
+    def _sub(m: re.Match[str]) -> str:
+        try:
+            val = int(m.group("num").replace(",", ""))
+        except ValueError:
+            return m.group(0)
+        if val % 100 or (val // 100) not in table or not _metric_context_is_pat(text, m.start()):
+            return m.group(0)
+        precise = table[val // 100]
+        return f"{m.group('sym')} {_scale_to_crore(f'{precise:.1f}', 'bn')}{m.group('unit')}"
+
+    return _ROUNDED_CRORE_RE.sub(_sub, text)
+
+
+# ---------------------------------------------------------------------------
+# Bhav v12.5: canonical verified en-IN scorecard, translated per language.
+# ---------------------------------------------------------------------------
 
 
 def localize_indic_unit_words(text: str, language_code: str) -> str:
@@ -4771,9 +5565,11 @@ def normalize_indic_billion_units(text: str, language_code: str) -> str:
     word = INDIC_CRORE_WORDS[language_code]
 
     def _sub(m: re.Match[str]) -> str:
+        if _USD_BEFORE_RE.search(src_text[: m.start()]):
+            return m.group(0)
         sym = m.group("sym") or "₹"
         num = m.group("num")
-        return f"{sym} {_scale_to_crore(num, 'bn')} {word} ({num})"
+        return f"{sym} {_scale_to_crore(num, 'bn')} {word}"
 
     # "₹ 34,620 கோடி (346.2 bn)" -> "₹ 34,620 கோடி (346.2)": the crore value is already written.
     crore_words = "|".join(re.escape(w) for w in ("crore", "crores", word))
@@ -4787,7 +5583,9 @@ def normalize_indic_billion_units(text: str, language_code: str) -> str:
         text,
         flags=re.IGNORECASE,
     )
+    src_text = out
     out = _INDIC_BN_AMOUNT_RE.sub(_sub, out)
+    out = cleanup_money_unit_echoes(out)
     # "₹ 34,620 கோடி (346.2) (346.2)" -> once
     out = re.sub(
         r"(" + re.escape(word) + r"\s*\((\d[\d,]*(?:\.\d+)?)\))\s*\(\s*\2\s*\)",
@@ -4912,7 +5710,7 @@ def _script_family(word_or_lang: str) -> str:
 # Inflectional endings that keep a direction stem a direction word
 # (அதிக -> அதிகம்/அதிகமாக, குறை -> குறைவு/குறைவாக, Bengali বেড়েছে, etc.).
 _INDIC_DIR_SUFFIX = (
-    r"(?:மாக|மான|வை|வு|ம்|து|க|యింది|ింది|ాయి|గా|ಮಾಗಿ|ವಾಗಿ|ಿದೆ|েছে|ে|া|ম|"
+    r"(?:மாகவும்|மாகும்|மாக|மான|வை|வு|ம்|து|க|உம்|యింది|ింది|ాయి|గా|ಮಾಗಿ|ವಾಗಿ|ಿದೆ|েছে|ে|া|ম|"
     r"્યું|્યો|્યા|ുന്നു|ായി|ਿਆ|ି|ଛି|ा|ी|े|या|कर|करके)?"
 )
 
@@ -5072,6 +5870,179 @@ def _negated_direction(clause: str, start: int, end: int) -> bool:
     return bool(_NEG_BEFORE_RE.search(clause[:start]) or _NEG_AFTER_RE.search(clause[end:]))
 
 
+_STAGE3_ANY_RE = re.compile(
+    r"(?:stage|स्टेज|స్టేజ్|ஸ்டேஜ்|ಸ್ಟೇಜ್|স্টেজ|ଷ୍ଟେଜ|સ્ટેજ|സ്റ്റേജ|ਸਟੇਜ)\s*3", re.IGNORECASE
+)
+_OTHER_METRIC_RE = re.compile(
+    r"revenue|profit|\bpat\b|income|deposit|loan|advance|margin|nii|growth|sales|ebitda|aum|"
+    r"राजस्व|लाभ|आय|जमा|वृद्धि|महसूल|नफा|வருவாய்|லாபம்|ఆదాయం|లాభ|ರಾಜಸ್ವ|ಲಾಭ|রাজস্ব|লাভ|આવક|નફો|വരുമാന|ലാഭ|ਮਾਲੀਆ|ਲਾਭ|ରାଜସ୍ୱ|ଲାଭ",
+    re.IGNORECASE,
+)
+
+
+def _scope_direction_hits_to_metric(
+    clause: str,
+    hits: list[tuple[int, int, int, str]],
+    linked: list[dict[str, Any]],
+    stage_here: bool,
+) -> list[tuple[int, int, int, str]]:
+    """Keep only direction words that describe the linked source metric.
+
+    Live Odia verdict: "... राजस्व ଏବଂ ଲାଭ ବୃଦ୍ଧି ପାଇଥିବା ବେଳେ ... Stage 3 ସମ୍ପତ୍ତି 2.43% ..." —
+    the "growth" word belongs to revenue/profit, not to HDB Stage 3, so the Stage 3 source
+    fact ("significant lower than prior year") must never rewrite it.
+    """
+    if not hits or not linked:
+        return hits
+    metric_is_stage3 = any(
+        _STAGE3_ANY_RE.search(str(f.get("metric") or "")) or any(k.startswith("stage") for k in _metric_keywords(str(f.get("metric") or "")))
+        for f in linked
+    )
+    anchors: list[tuple[int, int]] = []
+    if metric_is_stage3:
+        anchors = [(m.start(), m.end()) for m in _STAGE3_ANY_RE.finditer(clause)]
+    if not anchors:
+        for f in linked:
+            if f.get("value") is None:
+                continue
+            for m in _QUAL_NUM_RE.finditer(clause):
+                try:
+                    if abs(float(m.group(0).replace(",", "")) - float(f["value"])) < 1e-9:
+                        anchors.append((m.start(), m.end()))
+                except ValueError:
+                    continue
+    if not anchors:
+        return hits
+    # A direction word is never an "other metric" itself ("एसेट्स में वृद्धि").
+    others = [
+        (m.start(), m.end()) for m in _OTHER_METRIC_RE.finditer(clause)
+        if not any(h[0] <= m.start() and m.end() <= h[1] for h in hits)
+    ]
+    if metric_is_stage3:
+        others = [o for o in others if not any(a <= o[0] < b for a, b in anchors)]
+    kept = []
+    for h in hits:
+        mid = (h[0] + h[1]) / 2
+        d_anchor = min(abs(mid - (a + b) / 2) for a, b in anchors)
+        d_other = min((abs(mid - (a + b) / 2) for a, b in others), default=float("inf"))
+        if d_other < d_anchor:
+            continue  # describes another metric (revenue / profit growth)
+        kept.append(h)
+    return kept
+
+
+_VAGUE_SIGNIFICANT: dict[str, str] = {
+    "latin": r"significant(?:ly)?|material(?:ly)?|substantial(?:ly)?|notable|notably",
+    "deva": r"महत्वपूर्ण|लक्षणीय|उल्लेखनीय|लक्ष्यणीय",
+    "tamil": r"குறிப்பிடத்தக்க(?:\s+அளவு)?",
+    "telugu": r"గణనీయ(?:మైన|ంగా)?",
+    "kannada": r"ಗಮನಾರ್ಹ(?:ವಾಗಿ)?",
+    "bengali": r"উল্লেখযোগ্য(?:ভাবে)?|তাৎপর্যপূর্ণ",
+    "gujarati": r"નોંધપાત્ર|મહત્વપૂર્ણ",
+    "malayalam": r"ഗണ്യമായ(?:ി)?|ശ്രദ്ധേയമായ",
+    "punjabi": r"ਮਹੱਤਵਪੂਰਨ|ਮਹੱਤਵਪੂਰਣ",
+    "odia": r"ଉଲ୍ଲେଖନୀୟ|ଗୁରୁତ୍ୱପୂର୍ଣ୍ଣ|ମହତ୍ତ୍ୱପୂର୍ଣ୍ଣ",
+}
+_LOWER_WORD_BY_LANG = {
+    "en-IN": "lower", "hi-IN": "कम", "mr-IN": "कमी", "ta-IN": "குறைவு", "te-IN": "తక్కువ",
+    "kn-IN": "ಕಡಿಮೆ", "bn-IN": "কম", "gu-IN": "ઓછું", "ml-IN": "കുറവ്", "pa-IN": "ਘੱਟ", "od-IN": "କମ",
+}
+_HIGHER_WORD_BY_LANG = {
+    "en-IN": "higher", "hi-IN": "अधिक", "mr-IN": "जास्त", "ta-IN": "அதிகம்", "te-IN": "అధిక",
+    "kn-IN": "ಹೆಚ್ಚು", "bn-IN": "বেশি", "gu-IN": "વધુ", "ml-IN": "കൂടുതൽ", "pa-IN": "ਵੱਧ", "od-IN": "ଅଧିକ",
+}
+
+
+def _lower_word_for(language_code: str, want: int) -> str:
+    table = _LOWER_WORD_BY_LANG if want == -1 else _HIGHER_WORD_BY_LANG
+    return table.get(language_code, table["en-IN"])
+
+
+_VAGUE_DIRECTION_PRESENT_RE = re.compile(
+    r"\b(?:improv\w*|better|stronger|weaker|higher|lower|reduc\w*|declin\w*|fell|fall\w*|drop\w*|"
+    r"rose|rise|risen|increas\w*|grew|grow\w*|growth|gain\w*|worsen\w*|deteriorat\w*|expand\w*|contract\w*)\b",
+    re.IGNORECASE,
+)
+
+
+
+_PRIOR_COMPARISON_PHRASE_RE = re.compile(
+    r"compared\s+(?:with|to)\s+(?:the\s+)?(?:prior|previous|last)\s+year|"
+    r"versus\s+(?:the\s+)?(?:prior|previous|last)\s+year|"
+    r"than\s+(?:the\s+)?(?:prior|previous|last)\s+year|"
+    r"(?:prior|previous|last)\s+year|"
+    r"पूर्व\s*वर्ष\s*की\s*तुलना\s*में|पिछले\s*वर्ष\s*की\s*तुलना\s*में|गत\s*वर्ष\s*की\s*तुलना\s*में|"
+    r"मागील\s*वर्षाच्या\s*तुलनेत|पूर्व\s*वर्ष|पिछले\s*वर्ष|"
+    r"முந்தைய\s*ஆண்ட|கடந்த\s*ஆண்ட",
+    re.IGNORECASE,
+)
+
+
+def _vague_word_modifies_prior_comparison(clause: str, start: int, end: int) -> bool:
+    """True when the vague word sits next to a prior-year comparison phrase."""
+    # "महत्वपूर्ण है कि" / "significant that" states importance, not a comparison.
+    tail = clause[end: end + 12]
+    if re.match(r"\s*(?:है\s*)?कि\b|\s+that\b", tail, re.IGNORECASE):
+        return False
+    for pm in _PRIOR_COMPARISON_PHRASE_RE.finditer(clause):
+        if pm.end() <= start:
+            gap = clause[pm.end(): start]
+        elif end <= pm.start():
+            gap = clause[end: pm.start()]
+        else:
+            return True
+        if re.fullmatch(r"[\s,;:जोकि]*", gap):
+            return True
+    return False
+
+
+def _state_vague_source_direction(
+    clause: str,
+    want: int,
+    language_code: str,
+    linked: list[dict[str, Any]],
+    stage_here: bool,
+    has_prior: bool,
+) -> str:
+    """Make a vague prior-year comparison explicit.
+
+    Live Hindi watch-out: "HDB ... स्टेज 3 एसेट्स 2.43% पर हैं जो पूर्व वर्ष की तुलना में महत्वपूर्ण है"
+    (filing: "significant lower than prior year"). With no direction word at all, the vague
+    "significant" predicate is replaced by the explicit source direction ("कम").
+    """
+    if not has_prior or not linked:
+        return clause
+    metric_is_stage3 = any(_STAGE3_ANY_RE.search(str(f.get("metric") or "")) for f in linked)
+    if metric_is_stage3 and not stage_here:
+        return clause
+    fam = "latin" if language_code == "en-IN" else None
+    for ch in clause:
+        f = _script_family(ch)
+        if f != "latin":
+            fam = f
+            break
+    fam = fam or "latin"
+    pat = _VAGUE_SIGNIFICANT.get(fam)
+    if not pat:
+        return clause
+    m = re.search(pat, clause, re.IGNORECASE)
+    if not m:
+        return clause
+    # "a significant improvement versus the prior year" / "significantly better": the clause
+    # already states a direction, so replacing "significant" would give "lower improvement".
+    if _VAGUE_DIRECTION_PRESENT_RE.search(clause):
+        return clause
+    # Only rewrite "significant" / "महत्वपूर्ण" when it directly modifies the prior-year
+    # comparison. "यह महत्वपूर्ण है कि ... पूर्व वर्ष की तुलना में रहे" is "it is important that",
+    # not a vague comparison, and must stay unchanged.
+    if not _vague_word_modifies_prior_comparison(clause, m.start(), m.end()):
+        return clause
+    word = _lower_word_for(language_code, want)
+    if fam == "latin" and m.group(0)[:1].isupper():
+        word = word[:1].upper() + word[1:]
+    return clause[: m.start()] + word + clause[m.end():]
+
+
 def verify_qualitative_source_direction(
     text: str,
     source_text: str,
@@ -5097,7 +6068,7 @@ def verify_qualitative_source_direction(
             by_value.setdefault(f["value"], set()).add(f["sign"])
     facts = [f for f in facts if f["value"] is None or len(by_value[f["value"]]) == 1]
     prior_ref = re.compile(
-        r"prior|previous|last\s+year|year[-\s]on[-\s]year|yoy|y-o-y|पिछले|गत\s*वर्ष|मागील|முந்தைய|கடந்த|గత|ಮುಂಚಿನ|ಹಿಂದಿನ|"
+        r"prior|previous|last\s+year|year[-\s]on[-\s]year|yoy|y-o-y|पिछले|पूर्व|गत\s*वर्ष|मागील|முந்தைய|கடந்த|గత|ಮುಂಚಿನ|ಹಿಂದಿನ|"
         r"আগের|গত|અગાઉ|ગયા|മുൻ|ਪਿਛਲੇ|ପୂର୍ବ|गत",
         re.IGNORECASE,
     )
@@ -5107,8 +6078,12 @@ def verify_qualitative_source_direction(
         sent = parts[i]
         if not sent.strip():
             continue
-        clauses = re.split(r"((?:\s*,)?\s+(?:लेकिन|परंतु|परन्तु|किन्तु|किंतु|पण|but|however|whereas|जबकि)\s+|[;])",
-                           sent, flags=re.IGNORECASE)
+        clauses = re.split(
+            r"((?:\s*,)?\s+(?:लेकिन|परंतु|परन्तु|किन्तु|किंतु|पण|but|however|whereas|जबकि|while|whilst)\s+"
+            r"|(?:\s*,)?\s*(?:ବେଳେ|କିନ୍ତୁ|ମାତ୍ର)(?=\s|[\u0B3E-\u0B4D])"
+            r"|(?:\s*,)?\s+(?:அதே\s*வேளையில்|அதேசமயம்|அதே\s*சமயம்|ஆனால்|కానీ|ಆದರೆ|তবে|কিন্তু|પરંતુ|પણ|എന്നാൽ|പക്ഷേ|ਪਰ|ਲੇਕਿਨ)\s+"
+            r"|[;])",
+            sent, flags=re.IGNORECASE)
         for j in range(0, len(clauses), 2):
             clause = clauses[j]
             if not clause or not clause.strip():
@@ -5137,10 +6112,23 @@ def verify_qualitative_source_direction(
                 continue
             want = signs.pop()
             hits = _sentence_direction_hits(clause)
+            hits = _scope_direction_hits_to_metric(clause, hits, linked, stage_here)
             # Negated direction words ("not higher", "अधिक नहीं") are left alone: swapping the
             # word would invert the meaning of the negation.
             hits = [h for h in hits if not _negated_direction(clause, h[0], h[1])]
-            if not hits or any(h[2] == want for h in hits):
+            if not hits:
+                fixed = _state_vague_source_direction(clause, want, language_code, linked, stage_here, has_prior)
+                if fixed != clause:
+                    corrections.append({
+                        "claim": clause.strip(),
+                        "from_word": "significant",
+                        "to_word": _lower_word_for(language_code, want),
+                        "source_phrase": linked[0]["phrase"],
+                        "source_metric": linked[0]["metric"],
+                    })
+                    clauses[j] = fixed
+                continue
+            if any(h[2] == want for h in hits):
                 continue
             new_clause = clause
             for start_, end_, sign, fam in reversed(hits):
@@ -5430,4 +6418,617 @@ def apply_compare_period_guard(payload: dict[str, Any]) -> dict[str, Any]:
     answer = str(out.get("answer") or "")
     if note not in answer:
         out["answer"] = answer.rstrip() + "\n\n" + note
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Bhav v12.5 Batch 2 (P1): USD million amounts must never become "crore dollars".
+# ---------------------------------------------------------------------------
+
+_USD_DOLLAR_WORD = (
+    r"(?:US\s*)?(?:dollars?|usd|डॉलर|டாலர்|డాలర్|డాలర్లు|ಡಾಲರ್|ডলার|ડૉલર|ડોલર|ഡോളർ|ਡਾਲਰ|ଡଲାର)"
+)
+_USD_CRORE_WORD = (
+    r"(?:crores?|cr\b|करोड़|करोड|கோடி|కోట్లు|ಕೋಟಿ|কোটি|કરોડ|കോടി|ਕਰੋੜ|କୋଟି)"
+)
+# "25.9 करोड़ डॉलर", "25.9 crore dollars", "$ 25.9 crore" (a $ amount written in crore).
+_USD_AS_CRORE_RE = re.compile(
+    r"(?P<dol_before>\$\s*|US\$\s*)?(?P<num>\d[\d,]*(?:\.\d+)?)\s*" + _USD_CRORE_WORD
+    + r"(?:\s*" + _USD_DOLLAR_WORD + r")?",
+    re.IGNORECASE,
+)
+_SRC_MILLION_RE = re.compile(
+    r"(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?:million|mn\b|मिलियन|மில்லியன்)", re.IGNORECASE
+)
+
+
+def _usd_million_candidates(source_text: str) -> list[tuple[float, str]]:
+    """USD million figures printed in a filing (e.g. Wipro 'Total Bookings was at 2,595 million').
+
+    A million figure counts as USD only when it is explicitly marked with $, US$, USD, or
+    "US <number> million", or when it is the Wipro footnote form (million^1$). Wipro bookings
+    lost the dollar sign in extraction ("2,595 million"); those are kept only when a USD marker
+    sits within the same passage (about 400 characters). Plain counts such as Reliance
+    "30 million" / "300 million" / "542 million" subscribers are never USD candidates.
+    """
+    out: list[tuple[float, str]] = []
+    src = source_text or ""
+    marker_re = re.compile(r"\$|\bUSD\b|(?<![A-Za-z])US\$?\s*\d", re.IGNORECASE)
+    markers = [mk.start() for mk in marker_re.finditer(src)]
+    for m in _SRC_MILLION_RE.finditer(src):
+        before = src[max(0, m.start() - 12): m.start()]
+        after = src[m.end(): m.end() + 8]
+        explicit_usd = (
+            "$" in before[-4:]
+            or "$" in after
+            or bool(re.search(r"(?:US\$|USD|US)\s*$", before, re.I))
+            or bool(re.search(r"^\s*\^?\d*\$", after))
+        )
+        inr_before = "₹" in before or bool(re.search(r"(?:rs\.?|inr)\s*$", before, re.I))
+        if inr_before and not explicit_usd:
+            continue
+        # "1 crore = 10.0 million" is a unit note, not a USD amount.
+        if re.search(r"crore\s*=\s*$", before, re.I):
+            continue
+        nearby_usd = any(abs(pos - m.start()) <= 400 for pos in markers)
+        if not (explicit_usd or nearby_usd):
+            continue
+        try:
+            val = float(m.group("num").replace(",", ""))
+        except ValueError:
+            continue
+        if val > 0 and all(abs(val - v) > 1e-9 for v, _ in out):
+            out.append((val, m.group("num")))
+    return out
+
+
+def restore_usd_million_amounts(text: str, source_text: str = "") -> str:
+    """v12.5 P1: undo USD million -> "crore dollar" mangling.
+
+    Wipro Hindi scorecard wrote total bookings of 2,595 million as "25.9 करोड़ डॉलर"
+    (2,595 / 100). A USD amount written in crore is restored to the filing's own
+    "$X million" figure when it equals that figure / 100 (10x-style slip) — and also when
+    it equals the figure / 10 (the literal crore-dollar reading) — so USD stays in USD.
+    ₹ crore amounts are never touched.
+    """
+    if not text or not source_text:
+        return text
+    if not re.search(_USD_CRORE_WORD, text, re.IGNORECASE):
+        return text
+    candidates = _usd_million_candidates(source_text)
+    if not candidates:
+        return text
+
+    def _sub(m: re.Match[str]) -> str:
+        has_dollar_word = bool(re.search(_USD_DOLLAR_WORD + r"\s*$", m.group(0), re.IGNORECASE))
+        if not (has_dollar_word or m.group("dol_before")):
+            return m.group(0)
+        # "₹ 25.9 करोड़" is rupees even if a dollar word follows? Guard rupee symbol just before.
+        prefix = text[max(0, m.start() - 2): m.start()]
+        if "₹" in prefix and not m.group("dol_before"):
+            return m.group(0)
+        try:
+            val = float(m.group("num").replace(",", ""))
+        except ValueError:
+            return m.group(0)
+        if val <= 0:
+            return m.group(0)
+        best: tuple[float, str] | None = None
+        decimals = len(m.group("num").split(".")[1]) if "." in m.group("num") else 0
+        for million, printed in candidates:
+            for factor in (100.0, 10.0):
+                diff = abs(val * factor - million)
+                # Half a unit in the last displayed decimal (0.05 for "25.9"), scaled back to millions.
+                tol = 0.5 * (10 ** -decimals) * factor + 1e-9
+                # An integer crore-dollar figure ("3") must not absorb a nearby but different
+                # USD million amount (ICICI "US 31 million" vs 3 x 10 = 30).
+                if decimals == 0:
+                    tol = min(tol, 0.51)
+                if diff <= tol and (best is None or diff < best[0]):
+                    best = (diff, printed)
+        if best is not None:
+            return f"${best[1]} million"
+        return m.group(0)
+
+    return _USD_AS_CRORE_RE.sub(_sub, text)
+
+
+# ---------------------------------------------------------------------------
+# Bhav v12.5 Batch 2 (P1): Compare table completion, GNPA recall, red-flag citations.
+# ---------------------------------------------------------------------------
+
+COMPARE_MAX_TOKENS = 2400  # Hindi/Indic Compare tables are token-heavy; 1100 cut tables mid-row.
+
+_NOT_DISCLOSED_PHRASES = tuple(
+    v["not_disclosed"] for v in COMPARE_TABLE_I18N.values() if isinstance(v, dict) and v.get("not_disclosed")
+) + ("not disclosed", "not available", "n/a")
+
+_GNPA_QUESTION_RE = re.compile(
+    r"\b(?:npa|gnpa|nnpa|asset\s*quality|gross\s*npa|bank)\b"
+    r"|एनपीए|एन\.पी\.ए|अनर्जक|வாராக்\s*கடன்|வாராக்கடன்|ఎన్\s*పీఏ|ఎన్పీఏ|ಎನ್\s*ಪಿಎ|ಎನ್ಪಿಎ"
+    r"|এনপিএ|એનપીએ|એન\.પી\.એ|എൻ\s*പിഎ|എൻപിഎ|ਐਨ\s*ਪੀਏ|ਐਨਪੀਏ|ଏନ\s*ପିଏ|ଏନପିଏ|கடன்\s*தரம்|आस्ति\s*गुणवत्ता",
+    re.IGNORECASE,
+)
+_GNPA_ROW_RE = re.compile(
+    r"gross\s*npa|gnpa|gross\s*non[-\s]*performing|सकल\s*(?:npa|एनपीए|अनर्जक)|ग्रॉस\s*(?:npa|एनपीए)|"
+    r"एकूण\s*(?:npa|एनपीए)|மொத்த\s*(?:வாராக்\s*கடன்|npa)|స్థూల\s*(?:npa|ఎన్)|ಒಟ್ಟು\s*(?:npa|ಎನ್)|"
+    r"মোট\s*(?:npa|এনপিএ)|કુલ\s*(?:npa|એનપીએ)|മൊത്തം\s*(?:npa|എൻ)|ਕੁੱਲ\s*(?:npa|ਐਨ)|ମୋଟ\s*(?:npa|ଏନ)",
+    re.IGNORECASE,
+)
+_GNPA_SOURCE_RES = (
+    re.compile(r"gross\s+npa\s+ratio\s+(?:was|is|stood\s+at|of)?\s*(\d+(?:\.\d+)?)\s*%", re.IGNORECASE),
+    re.compile(r"gnpa\s+ratio\s+(?:at|was|of|is)?\s*(\d+(?:\.\d+)?)\s*%", re.IGNORECASE),
+    re.compile(r"gross\s+npa\s+(?:ratio\s+)?(?:at|was|of|stood\s+at)\s*(\d+(?:\.\d+)?)\s*%", re.IGNORECASE),
+)
+
+
+def question_asks_asset_quality(question: str) -> bool:
+    """True when a Compare question asks about NPA / asset quality in English or an Indic script."""
+    return bool(_GNPA_QUESTION_RE.search(question or ""))
+
+
+def _cell_not_disclosed(cell: str) -> bool:
+    low = (cell or "").strip().lower()
+    if not low:
+        return True
+    return any(p.lower() in low for p in _NOT_DISCLOSED_PHRASES) or low in {"-", "—", "–"}
+
+
+def _find_gnpa(pages: dict[int, str]) -> tuple[str, int] | None:
+    for page in sorted(pages):
+        text = pages[page]
+        for rx in _GNPA_SOURCE_RES:
+            m = rx.search(text)
+            if m:
+                return m.group(1), page
+    return None
+
+
+def fill_compare_gnpa_from_sources(
+    answer: str,
+    filing_ids: list[str],
+    sources_by_filing: dict[str, dict[int, str]] | None,
+) -> tuple[str, list[tuple[str, int]]]:
+    """Replace 'not disclosed' GNPA cells with the Gross NPA ratio printed in that company's filing.
+
+    Tamil Compare said ICICI Bank GNPA was not disclosed although the filing prints 1.20%.
+    Only Gross NPA rows are touched, and only cells that claim the metric is not disclosed.
+    Returns (answer, [(filing_id, page), ...]) for newly cited pages.
+    """
+    if not answer or "|" not in answer or not sources_by_filing:
+        return answer, []
+    companies = _compare_company_labels(filing_ids)
+    lines = answer.split("\n")
+    added: list[tuple[str, int]] = []
+    header: list[str] | None = None
+    for i, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            header = None
+            continue
+        cells = _split_md_row(line)
+        if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+            continue
+        if header is None:
+            header = cells
+            continue
+        label = cells[0] if cells else ""
+        if not _GNPA_ROW_RE.search(label) or re.search(r"net\s*npa|nnpa|निवल|நிகர\s*npa", label, re.I):
+            continue
+        if re.search(r"growth|वृद्धि|வளர்ச்சி|పెరుగుదల|change", label, re.I):
+            continue
+        changed = False
+        for col in range(1, len(cells)):
+            if not _cell_not_disclosed(cells[col]):
+                continue
+            # Map the column to a filing via the header company name, falling back to position.
+            fid = None
+            head = header[col] if col < len(header) else ""
+            for f, comp in zip(filing_ids, companies):
+                if comp.lower() in head.lower() or head.lower() in comp.lower() and head.strip():
+                    fid = f
+                    break
+            if fid is None and col - 1 < len(filing_ids) and len(header) == len(filing_ids) + 1:
+                fid = filing_ids[col - 1]
+            if fid is None or fid not in sources_by_filing:
+                continue
+            found = _find_gnpa(sources_by_filing[fid])
+            if not found:
+                continue
+            val, page = found
+            comp = display_company_name(fid, fid)
+            cells[col] = f"{val}% [{comp}, Page {page}]"
+            added.append((fid, page))
+            changed = True
+        if changed:
+            lines[i] = _join_md_row(cells)
+    out = "\n".join(lines)
+    if added:
+        # Prose that repeats the false "not disclosed" claim for GNPA is left alone only if it
+        # does not name the metric; otherwise append nothing and fix explicit GNPA denials.
+        out = _fix_gnpa_denial_prose(out, filing_ids, sources_by_filing)
+    return out, added
+
+
+_GNPA_DENIAL_SENT_RE = re.compile(
+    r"(?:not\s+(?:disclosed|mentioned|specified|available)|குறிப்பிடப்படவில்லை|வெளியிடப்படவில்லை|"
+    r"उल्लेख\s*नहीं|खुलासा\s*नहीं|नहीं\s*दिया)",
+    re.IGNORECASE,
+)
+
+
+
+def _localized_gnpa_statement(line: str, comp: str, val: str, page: int) -> str:
+    """State a recovered GNPA in the prose language instead of raw English inside Indic text."""
+    cite = f"[{comp}, Page {page}]"
+    if re.search(r"[\u0B80-\u0BFF]", line):
+        return f"{comp}-இன் மொத்த வாராக்கடன் {val}% {cite}"
+    if re.search(r"[\u0900-\u097F]", line):
+        return f"{comp} का सकल NPA {val}% {cite}"
+    if re.search(r"[\u0C00-\u0C7F]", line):
+        return f"{comp} స్థూల NPA {val}% {cite}"
+    if re.search(r"[\u0C80-\u0CFF]", line):
+        return f"{comp} ಒಟ್ಟು NPA {val}% {cite}"
+    if re.search(r"[\u0980-\u09FF]", line):
+        return f"{comp}-এর মোট NPA {val}% {cite}"
+    if re.search(r"[\u0A80-\u0AFF]", line):
+        return f"{comp}નું કુલ NPA {val}% {cite}"
+    if re.search(r"[\u0D00-\u0D7F]", line):
+        return f"{comp}-ന്റെ മൊത്തം NPA {val}% {cite}"
+    if re.search(r"[\u0A00-\u0A7F]", line):
+        return f"{comp} ਦਾ ਕੁੱਲ NPA {val}% {cite}"
+    if re.search(r"[\u0B00-\u0B7F]", line):
+        return f"{comp} ର ମୋଟ NPA {val}% {cite}"
+    return f"{comp} GNPA {val}% {cite}"
+
+
+def _fix_gnpa_denial_prose(
+    answer: str, filing_ids: list[str], sources_by_filing: dict[str, dict[int, str]]
+) -> str:
+    """Rewrite a prose clause denying a company's GNPA with the ratio printed in its filing."""
+    companies = _compare_company_labels(filing_ids)
+    out_lines: list[str] = []
+    for line in answer.split("\n"):
+        if line.strip().startswith("|") or not _GNPA_ROW_RE.search(line):
+            out_lines.append(line)
+            continue
+        for _ in range(4):
+            denial = _GNPA_DENIAL_SENT_RE.search(line)
+            if not denial:
+                break
+            # Sentence containing the denial (citations like "[HDFC Bank, Page 2]" keep their commas).
+            starts = [m.end() for m in re.finditer(r"[.!?।]\s+", line[: denial.start()])]
+            s_start = starts[-1] if starts else 0
+            end_m = re.search(r"[.!?।](?=\s|$)", line[denial.end():])
+            s_end = denial.end() + (end_m.end() if end_m else len(line) - denial.end())
+            sentence = line[s_start:s_end]
+            best = None
+            for fid, comp in zip(filing_ids, companies):
+                for n in _company_aliases(comp):
+                    pos = sentence.lower().rfind(n.lower(), 0, denial.start() - s_start)
+                    if pos >= 0 and (best is None or pos > best[0]):
+                        best = (pos, fid, comp)
+            if best is None:
+                break
+            pos, fid, comp = best
+            found = _find_gnpa(sources_by_filing.get(fid) or {})
+            if not found:
+                break
+            val, page = found
+            clause_start = s_start + pos
+            # Include a leading contrast word ("but", "ஆனால்", "लेकिन") in the replaced span.
+            prefix = line[s_start:clause_start]
+            lead = re.search(r"(?:\b(?:but|however|whereas)|ஆனால்|लेकिन|परंतु|কিন্তু)\s*$", prefix, re.I)
+            if lead:
+                clause_start = s_start + lead.start()
+            replacement = _localized_gnpa_statement(line, comp, val, page)
+            tail = line[s_end:]
+            end_punct = line[s_end - 1] if s_end > clause_start and line[s_end - 1] in ".।!?" else ""
+            head = line[:clause_start].rstrip()
+            if lead:
+                # Keep the sentence readable: "... [HDFC Bank, Page 2]. ICICI Bank GNPA 1.20% [...]."
+                line = head.rstrip(",") + ". " + replacement + end_punct + tail
+            else:
+                line = head + (" " if head and not head.endswith((" ", ",")) else "") + replacement + end_punct + tail
+        out_lines.append(line)
+    return "\n".join(out_lines)
+
+
+def complete_truncated_compare_table(answer: str, language_code: str = "en-IN") -> str:
+    """Close a Markdown comparison table that was cut off mid-row by the token limit.
+
+    Hindi Compare ended with '| PAT ... YoY वृद्धि | 33.8% [Reliance Industries |  |'.
+    The dangling citation is closed with the page that company is cited on elsewhere in the
+    answer, and any missing trailing cells are filled with the localized 'not disclosed'.
+    Complete tables are returned unchanged.
+    """
+    if not answer or "|" not in answer:
+        return answer
+    lines = answer.rstrip().split("\n")
+    # Locate last table block.
+    last = len(lines) - 1
+    while last >= 0 and not lines[last].strip():
+        last -= 1
+    if last < 0 or not lines[last].strip().startswith("|"):
+        return answer
+    start = last
+    while start - 1 >= 0 and lines[start - 1].strip().startswith("|"):
+        start -= 1
+    block = lines[start:last + 1]
+    if len(block) < 2:
+        return answer
+    header = _split_md_row(block[0])
+    ncols = len(header)
+    nd = (COMPARE_TABLE_I18N.get(language_code) or COMPARE_TABLE_I18N["en-IN"])["not_disclosed"]
+    fixed_block: list[str] = []
+    changed = False
+    for idx, row in enumerate(block):
+        s = row.strip()
+        cells = _split_md_row(s)
+        truncated = (not s.endswith("|")) or len(cells) < ncols or any(
+            c.count("[") > c.count("]") for c in cells
+        )
+        if idx < 2 or not truncated:
+            fixed_block.append(row)
+            continue
+        new_cells: list[str] = []
+        for c in cells:
+            if c.count("[") > c.count("]"):
+                partial = c[c.rfind("[") + 1:]
+                comp = partial.split(",")[0].strip()
+                page = None
+                if comp:
+                    pm = re.search(re.escape(comp) + r",\s*Page\s+(\d+)\]", answer)
+                    if pm:
+                        page = pm.group(1)
+                c = c + (", Page " + page + "]" if page and "page" not in partial.lower() else "]")
+                c = re.sub(r"\]\s*$", "]", c)
+            new_cells.append(c)
+        while len(new_cells) < ncols:
+            new_cells.append(nd)
+        if len(new_cells) > ncols:
+            new_cells = new_cells[:ncols]
+        # A trailing empty cell on a cut row means the value never arrived.
+        if not s.endswith("|") and new_cells and not new_cells[-1].strip():
+            new_cells[-1] = nd
+        for k in range(1, len(new_cells)):
+            if not new_cells[k].strip():
+                new_cells[k] = nd
+        fixed_block.append(_join_md_row(new_cells))
+        changed = True
+    if not changed:
+        return answer
+    return "\n".join(lines[:start] + fixed_block + lines[last + 1:])
+
+
+# ---------------------------------------------------------------------------
+# Bhav v12.5 Batch 2 (P1): red-flag citation pages and contradictory titles.
+# ---------------------------------------------------------------------------
+
+
+def _flag_key_figures(text: str) -> list[str]:
+    """Distinctive figures (with a decimal, a thousands comma, or >= 3 digits) outside page tags."""
+    body = PAGE_TAG_RE.sub(" ", text or "")
+    body = re.sub(r"\[Page[^\]]*\]", " ", body)
+    out: list[str] = []
+    for m in re.finditer(r"(?<![\w.])\d[\d,]*(?:\.\d+)?", body):
+        tok = m.group(0).rstrip(",.")
+        plain = tok.replace(",", "")
+        if re.fullmatch(r"(?:19|20)\d\d", plain):
+            continue
+        if "." in tok or "," in tok or len(plain) >= 3:
+            if plain not in out:
+                out.append(plain)
+    return out
+
+
+def _page_has_plain_figure(page_text: str, fig: str) -> bool:
+    hay = (page_text or "").replace(",", "")
+    return re.search(r"(?<![\d.])" + re.escape(fig) + r"(?![\d])", hay) is not None
+
+
+def correct_red_flag_pages(payload: dict[str, Any], page_texts: dict[int, str] | None) -> dict[str, Any]:
+    """Move a red flag's citation to the page that actually prints its figures.
+
+    ICICI Hindi cited the RBI agricultural provision of ₹1,283 crore on Page 1, but that
+    provision is printed on Page 2. A flag is only moved when its cited page prints none of
+    its distinctive figures and exactly one other page (or the earliest page) prints them.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("flags"), list) or not page_texts:
+        return payload
+    out = dict(payload)
+    new_flags = []
+    moved = False
+    for flag in payload["flags"]:
+        if not isinstance(flag, dict):
+            new_flags.append(flag)
+            continue
+        f = dict(flag)
+        try:
+            cited = int(f.get("page"))
+        except (TypeError, ValueError):
+            new_flags.append(f)
+            continue
+        figs = _flag_key_figures(f"{f.get('metric') or ''} {f.get('detail') or ''}")
+        if not figs:
+            new_flags.append(f)
+            continue
+        cited_text = page_texts.get(cited, "")
+        if cited_text and any(_page_has_plain_figure(cited_text, g) for g in figs):
+            new_flags.append(f)
+            continue
+        scores = {
+            p: sum(1 for g in figs if _page_has_plain_figure(t, g))
+            for p, t in page_texts.items()
+        }
+        best = max(scores.values()) if scores else 0
+        if best <= 0:
+            new_flags.append(f)
+            continue
+        target = min(p for p, sc in scores.items() if sc == best)
+        if target != cited:
+            old_tag = re.compile(r"(\[\s*(?:Pages?|पेज|पृष्ठ)\s*)" + str(cited) + r"(?=\s*[\],])")
+            for key in ("detail", "metric", "title"):
+                if isinstance(f.get(key), str):
+                    f[key] = old_tag.sub(lambda m: m.group(1) + str(target), f[key])
+            f["page"] = target
+            moved = True
+        new_flags.append(f)
+    out["flags"] = new_flags
+    if moved:
+        g = dict(out.get("grounding") or {})
+        g["citation_page_corrected"] = True
+        out["grounding"] = g
+    return out
+
+
+_HI_MORE_RE = re.compile(r"से\s+(?:अधिक|ज्यादा|ज़्यादा|ऊपर)")
+_HI_LESS_RE = re.compile(r"से\s+(?:कम|नीचे)")
+_PCT_TOKEN_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+
+
+def fix_reversed_ratio_comparisons(text: str) -> str:
+    """'1.20% था, जो ... 1.38% से अधिक है' -> '... 1.38% से कम है' (and the reverse)."""
+    if not text:
+        return text
+
+    def _fix_sentence(sent: str) -> str:
+        for rx, says_more in ((_HI_MORE_RE, True), (_HI_LESS_RE, False)):
+            m = rx.search(sent)
+            if not m:
+                continue
+            pcts = [(pm.start(), float(pm.group(1))) for pm in _PCT_TOKEN_RE.finditer(sent)]
+            before = [v for pos, v in pcts if pos < m.start()]
+            # The compared value is the percentage right before "से", the subject is the first one.
+            if len(before) < 2:
+                continue
+            ref_m = list(_PCT_TOKEN_RE.finditer(sent[: m.start()]))[-1]
+            if sent[ref_m.end(): m.start()].strip():
+                continue
+            subject = before[0]
+            ref = before[-1]
+            if subject == ref:
+                continue
+            if says_more and subject < ref:
+                sent = sent[: m.start()] + "से कम" + sent[m.end():]
+            elif (not says_more) and subject > ref:
+                sent = sent[: m.start()] + "से अधिक" + sent[m.end():]
+        return sent
+
+    parts = re.split(r"(?<=[।.!?])(\s+)", text)
+    return "".join(_fix_sentence(p) if i % 2 == 0 else p for i, p in enumerate(parts))
+
+
+_RISING_TITLE_RE = re.compile(r"बढ़ते\s+हुए|बढ़ता\s+हुआ|बढ़ती\s+हुई|rising|increasing", re.IGNORECASE)
+
+
+def fix_red_flag_titles(payload: dict[str, Any]) -> dict[str, Any]:
+    """Make red-flag titles agree with their own detail and figures.
+
+    - ICICI Hindi: 'बढ़ते हुए ग्रॉस NPA' while GNPA fell from 1.38% to 1.20%.
+    - Reliance Hindi: 'EBITDA Margin 17.2% से घटकर 17.2% (60 bps QoQ decline)' — same value on
+      both sides, and the 60 bps fall is YoY (17.8% -> 17.2%), while QoQ improved from 15.9%.
+    - Reliance Hindi: 'Debt Service Coverage Ratio 3.52x (QoQ drop to 3.12x)' while 3.52x is
+      better than the prior quarter's 3.12x.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("flags"), list):
+        return payload
+    out = dict(payload)
+    new_flags = []
+    for flag in payload["flags"]:
+        if not isinstance(flag, dict):
+            new_flags.append(flag)
+            continue
+        f = dict(flag)
+        title = str(f.get("title") or "")
+        detail = str(f.get("detail") or "")
+        for key in ("title", "metric", "detail"):
+            if isinstance(f.get(key), str):
+                f[key] = fix_reversed_ratio_comparisons(f[key])
+        detail = str(f.get("detail") or "")
+        title = str(f.get("title") or "")
+
+        # Rising title contradicted by a falling comparison in the detail.
+        if _RISING_TITLE_RE.search(title):
+            pcts = [float(x) for x in _PCT_TOKEN_RE.findall(detail)]
+            falling = bool(re.search(r"से\s+कम|घटक|गिरावट|declin|lower|fell|decreas", detail, re.I))
+            if falling and len(pcts) >= 2 and pcts[0] < pcts[1]:
+                title = re.sub(r"बढ़ते\s+हुए", "घटते हुए", title)
+                title = re.sub(r"बढ़ता\s+हुआ", "घटता हुआ", title)
+                title = re.sub(r"बढ़ती\s+हुई", "घटती हुई", title)
+                title = re.sub(r"\brising\b", "falling", title, flags=re.I)
+                title = re.sub(r"\bincreasing\b", "decreasing", title, flags=re.I)
+
+        # "X% से घटकर X%" — the starting value is missing; recover the YoY base from the detail.
+        same = re.search(r"(\d+(?:\.\d+)?)\s*%\s*से\s*घटकर\s*\1\s*%", title)
+        if same:
+            cur = float(same.group(1))
+            base = None
+            ym = re.search(r"YoY\s*(\d+(?:\.\d+)?)\s*%\s*से", detail)
+            if ym and float(ym.group(1)) != cur:
+                base = ym.group(1)
+            else:
+                for v in _PCT_TOKEN_RE.findall(detail):
+                    if float(v) > cur and "गिरावट" in detail:
+                        base = v
+                        break
+            if base:
+                title = title[: same.start()] + f"{base}% से घटकर {same.group(1)}%" + title[same.end():]
+                if re.search(r"YoY", detail) and re.search(r"QoQ", title) and not re.search(r"QoQ[^।]*गिरावट|QoQ\s*decline", detail):
+                    title = re.sub(r"QoQ", "YoY", title)
+
+        # "(QoQ drop to Y)" where Y is the prior-quarter value and the detail says it improved.
+        drop = re.search(r"\(\s*QoQ\s+drop\s+to\s+(\d+(?:\.\d+)?)\s*x\s*\)", title, re.I)
+        if drop:
+            prev = drop.group(1)
+            cur_m = re.search(r"(\d+(?:\.\d+)?)\s*x", title[: drop.start()])
+            if (
+                cur_m
+                and float(cur_m.group(1)) > float(prev)
+                and re.search(re.escape(prev) + r"\s*x\s*से\s*(?:बेहतर|अधिक|ऊपर)", detail)
+            ):
+                title = title[: drop.start()] + f"(QoQ improvement from {prev}x)" + title[drop.end():]
+        f["title"] = title
+        new_flags.append(f)
+    out["flags"] = new_flags
+    if isinstance(out.get("spoken_summary"), str):
+        out["spoken_summary"] = fix_reversed_ratio_comparisons(out["spoken_summary"])
+    return out
+
+
+def refine_red_flags_payload(payload: dict[str, Any], page_texts: dict[int, str] | None = None) -> dict[str, Any]:
+    """Direction check plus v12.5 P1 citation-page and title-consistency fixes."""
+    out = verify_red_flags_direction(payload)
+    out = fix_red_flag_titles(out)
+    out = correct_red_flag_pages(out, page_texts)
+    return out
+
+
+def label_trace_for_parser(payload: dict[str, Any], parsers: list[str] | str | None) -> dict[str, Any]:
+    """v12.5 P1: never claim Sarvam Vision ran when the filing was extracted with PyMuPDF.
+
+    Live NSE/BSE filings are indexed locally with PyMuPDF (parser "pymupdf"). Their Ask,
+    Compare, Money Check and Claim Check traces said "Sarvam Vision"; they now say
+    "PyMuPDF" (or "PyMuPDF fallback" when only some compared filings used PyMuPDF).
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("pipeline_trace"), list):
+        return payload
+    plist = [parsers] if isinstance(parsers, str) else list(parsers or [])
+    plist = [str(p or "").lower() for p in plist if p]
+    if not plist:
+        return payload
+    local = [p for p in plist if p != "sarvam-vision"]
+    if not local:
+        return payload
+    label = "PyMuPDF" if len(local) == len(plist) else "PyMuPDF fallback"
+    out = dict(payload)
+    steps = []
+    for s in payload["pipeline_trace"]:
+        if isinstance(s, dict) and str(s.get("product") or "") == "Sarvam Vision":
+            s = {**s, "product": label}
+            detail = str(s.get("detail") or "")
+            if "Sarvam Vision" in detail:
+                s["detail"] = detail.replace("Sarvam Vision", label)
+        steps.append(s)
+    out["pipeline_trace"] = steps
+    out["parser"] = "pymupdf" if len(local) == len(plist) else out.get("parser", "mixed")
     return out

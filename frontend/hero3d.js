@@ -582,6 +582,13 @@
         if (eyebrow && stage) {
           eyebrowTop = eyebrow.getBoundingClientRect().top - stage.getBoundingClientRect().top;
         }
+        // v12.5 P1: the language picker sits above the eyebrow, and Indic labels
+        // ("अपनी भाषा चुनें") overlapped the 3D cards. Keep the cards above the picker.
+        const langPicker = document.querySelector(".home-lang-picker") || document.querySelector(".home-lang-label");
+        if (langPicker && stage) {
+          const pickerTop = langPicker.getBoundingClientRect().top - stage.getBoundingClientRect().top;
+          if (pickerTop > 0 && pickerTop < eyebrowTop) eyebrowTop = pickerTop;
+        }
         const topPx = navH + 14;
         const bottomPx = Math.max(topPx + 120, eyebrowTop - 22);
         const dist = BASE_CAM_Z + 1.2;
@@ -600,6 +607,8 @@
     }
     resize();
     window.addEventListener("resize", resize);
+    window.addEventListener("bhav:languagechange", () => requestAnimationFrame(resize));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => resize()).catch(() => {});
 
     // Smooth mouse-driven 3D camera parallax
     let targetMouseX = 0;

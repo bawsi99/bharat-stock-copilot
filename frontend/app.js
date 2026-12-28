@@ -893,7 +893,7 @@
     const { llmMs, sttMs, ttsMs, parser, actionLabel } = opts || {};
     if (!$("telVisionVal") || !$("telLastAction")) return;
     if (parser) {
-      $("telVisionVal").textContent = parser === "sarvam-vision" ? "ACTIVE" : parser;
+      $("telVisionVal").textContent = parser === "sarvam-vision" ? "ACTIVE" : (String(parser || "").toLowerCase() === "pymupdf" ? "PyMuPDF" : parser);
       $("telVision").classList.add("active");
     }
     if (typeof llmMs === "number") {
@@ -1755,7 +1755,7 @@
       state.inspectorData = data;
       state.inspectorNumPages = data.num_pages || 1;
       $("inspectorTitle").textContent = inspectorTitleText(data.title, data.page);
-      $("inspectorParser").textContent = data.parser === "sarvam-vision" ? "Sarvam Vision" : data.parser;
+      $("inspectorParser").textContent = data.parser === "sarvam-vision" ? "Sarvam Vision" : (String(data.parser || "").toLowerCase() === "pymupdf" ? "PyMuPDF" : data.parser);
       $("inspectorParser").dataset.masterBadge = "0";
       $("pageCounter").textContent = isMobileWorkspace()
         ? data.page + "/" + state.inspectorNumPages
@@ -1802,7 +1802,7 @@
       const loader = document.createElement("div");
       loader.className = "pdf-page-loading";
       loader.setAttribute("role", "status");
-      loader.innerHTML = '<span class="spinner"></span> Loading page image…';
+      loader.innerHTML = '<span class="spinner"></span> ' + escapeHtml(i18nT("loading.pageImage", "Loading page image…"));
       const done = () => {
         loader.remove();
         img.classList.remove("is-loading");
@@ -2447,7 +2447,7 @@
     const lang = $("langSelect").value;
     const out = $("flagsOutput");
     $("scanFlagsBtn").disabled = true;
-    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Scanning filing for red flags, margin shifts &amp; guidance risks…</div>';
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.flags", "Scanning filing for red flags, margin shifts & guidance risks…")) + '</div>';
     try {
       const res = await fetch("/api/red-flags", {
         method: "POST",
@@ -2515,7 +2515,7 @@
     if (!q) return;
     const lang = $("langSelect").value;
     $("runCompareBtn").disabled = true;
-    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Running multi-filing comparison via Sarvam 105B…</div>';
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.compare", "Running multi-filing comparison via Sarvam 105B…")) + '</div>';
     try {
       const res = await fetch("/api/compare", {
         method: "POST",
@@ -2756,7 +2756,7 @@
   function prismPageChips(fid, pages) {
     if (!pages || !pages.length) return "";
     return (
-      '<div class="sources-row"><span class="sources-label">Scored from</span>' +
+      '<div class="sources-row"><span class="sources-label">' + escapeHtml(i18nT("prism.scoredFrom", "Scored from")) + '</span>' +
       pages
         .map((pg) => '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + Number(pg) + '">' + escapeHtml(citePageLabel(Number(pg))) + "</button>")
         .join("") +
@@ -2771,7 +2771,7 @@
     if (btn) btn.disabled = true;
     const box = document.createElement("div");
     box.className = "msg-card prism-card";
-    box.innerHTML = '<div class="msg-meta"><span>Pre-Buy Check · Sarvam Prism</span></div><div class="msg-body"><span class="spinner"></span> Reading the filing\'s tone, risk level, and caution signals…</div>';
+    box.innerHTML = '<div class="msg-meta"><span>' + escapeHtml(i18nT("prism.header", "Pre-Buy Check · Sarvam Prism")) + '</span></div><div class="msg-body"><span class="spinner"></span> ' + escapeHtml(i18nT("prism.loading", "Reading the filing's tone, risk level, and caution signals…")) + '</div>';
     if (out.querySelector(".empty-state")) out.innerHTML = "";
     out.querySelectorAll(".prism-card").forEach((el) => el.remove());
     out.prepend(box);
@@ -2793,25 +2793,25 @@
       const focus = dec.primary_focus || {};
       const pct = (v) => (typeof v === "number" ? Math.round(v * 100) + "%" : "—");
       const riskIdx = typeof risk.score === "number" ? Math.max(0, Math.min(4, Math.round(risk.score))) : null;
-      const riskLabel = riskIdx === null ? "—" : PRISM_RISK_LABELS[riskIdx];
+      const riskLabel = riskIdx === null ? "—" : i18nT("prism.risk." + riskIdx, PRISM_RISK_LABELS[riskIdx]);
       const cautionVal = typeof caution.noul === "number" ? caution.noul : null;
       const cautionCopy =
         cautionVal === null
           ? "—"
           : cautionVal >= 0.6
-            ? "Yes — read the footnotes before buying"
+            ? i18nT("prism.caution.yes", "Yes — read the footnotes before buying")
             : cautionVal >= 0.4
-              ? "Borderline — skim the footnotes and watch-outs"
-              : "No strong caution signal — still verify the cited pages";
+              ? i18nT("prism.caution.mid", "Borderline — skim the footnotes and watch-outs")
+              : i18nT("prism.caution.no", "No strong caution signal — still verify the cited pages");
       const offline = String(data.model || "").includes("offline");
       const rows = [
-        ["Earnings tone", PRISM_TONE_COPY[tone.choice] || String(tone.choice || "—"), typeof tone.confidence === "number" ? pct(tone.confidence) + " confidence" : ""],
-        ["Red-flag risk", riskLabel + (typeof risk.score === "number" ? " (" + risk.score.toFixed(1) + " / 4)" : ""), typeof risk.confidence === "number" ? pct(risk.confidence) + " confidence" : ""],
-        ["Pause and check footnotes?", cautionCopy, cautionVal === null ? "" : pct(cautionVal) + " caution"],
-        ["What stands out", PRISM_FOCUS_COPY[focus.choice] || String(focus.choice || "—").replace(/_/g, " "), typeof focus.confidence === "number" ? pct(focus.confidence) + " confidence" : ""],
+        [i18nT("prism.tone", "Earnings tone"), tone.choice && PRISM_TONE_COPY[tone.choice] ? i18nT("prism.tone." + tone.choice, PRISM_TONE_COPY[tone.choice]) : String(tone.choice || "—"), typeof tone.confidence === "number" ? i18nT("prism.confidence", "{pct} confidence", { pct: pct(tone.confidence) }) : ""],
+        [i18nT("prism.risk", "Red-flag risk"), riskLabel + (typeof risk.score === "number" ? " (" + risk.score.toFixed(1) + " / 4)" : ""), typeof risk.confidence === "number" ? i18nT("prism.confidence", "{pct} confidence", { pct: pct(risk.confidence) }) : ""],
+        [i18nT("prism.caution", "Pause and check footnotes?"), cautionCopy, cautionVal === null ? "" : i18nT("prism.cautionScore", "{pct} caution", { pct: pct(cautionVal) })],
+        [i18nT("prism.focus", "What stands out"), focus.choice && PRISM_FOCUS_COPY[focus.choice] ? i18nT("prism.focus." + focus.choice, PRISM_FOCUS_COPY[focus.choice]) : String(focus.choice || "—").replace(/_/g, " "), typeof focus.confidence === "number" ? i18nT("prism.confidence", "{pct} confidence", { pct: pct(focus.confidence) }) : ""],
       ];
       box.innerHTML =
-        '<div class="msg-meta"><span>Pre-Buy Check · Sarvam Prism</span><span class="mono">' + escapeHtml(data.company || "") + (offline ? " · offline preview" : "") + (typeof data.latency_ms === "number" ? " · " + fmtSecs(data.latency_ms) : "") + "</span></div>" +
+        '<div class="msg-meta"><span>' + escapeHtml(i18nT("prism.header", "Pre-Buy Check · Sarvam Prism")) + '</span><span class="mono">' + escapeHtml(data.company || "") + (offline ? " · " + escapeHtml(i18nT("prism.offline", "offline preview")) : "") + (typeof data.latency_ms === "number" ? " · " + fmtSecs(data.latency_ms) : "") + "</span></div>" +
         '<div class="prism-grid">' +
         rows
           .map(
@@ -2821,10 +2821,10 @@
           .join("") +
         "</div>" +
         prismPageChips(fid, data.cited_pages) +
-        '<p class="prism-note">A fast calibrated read of the filing excerpt, not investment advice. Run the audit scan for the number-backed red flags behind it.</p>';
+        '<p class="prism-note">' + escapeHtml(i18nT("prism.note", "A fast calibrated read of the filing excerpt, not investment advice. Run the audit scan for the number-backed red flags behind it.")) + '</p>';
       updateTelemetry({ actionLabel: "Pre-Buy Check · " + Math.round(data.latency_ms || 0) + " ms" });
     } catch (err) {
-      box.innerHTML = '<div class="msg-meta"><span>Pre-Buy Check · Sarvam Prism</span></div><div class="msg-body" style="color:var(--tone-watch)">The pre-buy check is unavailable right now. ' + escapeHtml(err.message) + " You can still run the audit scan.</div>";
+      box.innerHTML = '<div class="msg-meta"><span>' + escapeHtml(i18nT("prism.header", "Pre-Buy Check · Sarvam Prism")) + '</span></div><div class="msg-body" style="color:var(--tone-watch)">' + escapeHtml(i18nT("prism.unavailable", "The pre-buy check is unavailable right now.")) + ' ' + escapeHtml(err.message) + " " + escapeHtml(i18nT("prism.unavailableHint", "You can still run the audit scan.")) + "</div>";
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -3225,7 +3225,7 @@
   async function loadBenchmarksModal() {
     const body = $("benchmarksBody");
     if (!body) return;
-    body.innerHTML = '<div class="empty-state"><span class="spinner"></span> Loading measured benchmarks…</div>';
+    body.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.benchmarks", "Loading measured benchmarks…")) + '</div>';
     try {
       const res = await fetch("/api/benchmarks", { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -3517,7 +3517,7 @@
     if (input) input.value = claim;
     if (btn) btn.disabled = true;
 
-    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Fact-checking claim against ' + escapeHtml(fid) + " filing pages…</div>";
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.claim", "Fact-checking claim against {filing} filing pages…", { filing: fid })) + '</div>';
     try {
       const res = await fetch("/api/claim-check", {
         method: "POST",
@@ -3711,7 +3711,7 @@
     if (btn) btn.disabled = true;
     const box = document.createElement("div");
     box.className = "msg-card cowork-card";
-    box.innerHTML = '<div class="msg-meta"><span>Full Brief · Sarvam Cowork</span></div><div class="msg-body"><span class="spinner"></span> Building a multi-angle pre-buy memo (thesis, financial highlights, bull/bear risks, and next-quarter watchpoints)…</div>';
+    box.innerHTML = '<div class="msg-meta"><span>Full Brief · Sarvam Cowork</span></div><div class="msg-body"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.cowork", "Building a multi-angle pre-buy memo (thesis, financial highlights, bull/bear risks, and next-quarter watchpoints)…")) + '</div>';
     if (out.querySelector(".empty-state")) out.innerHTML = "";
     out.querySelectorAll(".cowork-card").forEach((el) => el.remove());
     out.prepend(box);
@@ -3801,7 +3801,7 @@
     box.className = "msg-card dub-card";
     try {
       const hadBrief = Boolean(state.lastBriefByFiling[fid] && state.lastBriefByFiling[fid].text);
-      box.innerHTML = '<div class="msg-meta"><span>Dubbed Brief · Content Studio</span></div><div class="msg-body"><span class="spinner"></span> ' + (hadBrief ? "Preparing this brief for dubbing…" : "Generating the English 60-second brief first…") + "</div>";
+      box.innerHTML = '<div class="msg-meta"><span>Dubbed Brief · Content Studio</span></div><div class="msg-body"><span class="spinner"></span> ' + (hadBrief ? escapeHtml(i18nT("loading.dubPrepare", "Preparing this brief for dubbing…")) : escapeHtml(i18nT("loading.dubGenerate", "Generating the English 60-second brief first…"))) + "</div>";
       const brief = await ensureBriefForDub(fid);
       if (!brief || !brief.text) throw new Error("No brief text to dub.");
       if (out.querySelector(".empty-state")) out.innerHTML = "";
@@ -4805,7 +4805,7 @@
   async function runConcallJson(payload) {
     const out = $("concallOutput");
     if (!out) return;
-    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Translating concall &amp; fact-checking numbers against Q2 FY27 filing…</div>';
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.concall", "Translating concall & fact-checking numbers against Q2 FY27 filing…")) + '</div>';
     try {
       const res = await fetch("/api/concall/translate", {
         method: "POST",
@@ -4832,7 +4832,7 @@
     }
     const lang = ($("concallLangSelect") && $("concallLangSelect").value) || "hi-IN";
     const fid = state.activeFilingId || "hdfc_bank_q2_fy27";
-    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> Transcribing via Saaras, translating via Sarvam Translate &amp; fact-checking against filing…</div>';
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.concallAudio", "Transcribing via Saaras, translating via Sarvam Translate & fact-checking against filing…")) + '</div>';
     try {
       const fd = new FormData();
       fd.append("audio", fileOrBlob, filename || fileOrBlob.name || "concall.webm");

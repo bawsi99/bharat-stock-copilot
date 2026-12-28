@@ -1,5 +1,5 @@
 {
-  "version": "v10",
+  "version": "v12.5",
   "generated_at_utc": "2026-12-26T15:33:10Z",
   "note": "Deterministic local checks run against the current codebase with zero fabricated numbers; live API metrics come from recorded Sarvam API eval runs in evals/.",
   "deterministic_local_checks": {

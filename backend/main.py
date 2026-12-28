@@ -56,6 +56,8 @@ from backend.rag import (
     scan_red_flags,
     detect_question_language,
     verify_red_flags_direction,
+    refine_red_flags_payload,
+    label_trace_for_parser,
     verify_scorecard_direction,
     score_filing_prism,
     verify_claim_against_filing,
@@ -286,6 +288,42 @@ async def _scorecard_source_text(filing_id: str) -> str:
         return ""
 
 
+async def _parser_for(filing_id: str) -> str:
+    """v12.5 P1: parser that indexed this filing ("sarvam-vision" or "pymupdf")."""
+    try:
+        idx = await _get_index(filing_id)
+        return str(getattr(idx.filing, "parser", "") or "")
+    except Exception:
+        return ""
+
+
+async def _filing_pages_or_none(filing_id: str) -> dict[int, str] | None:
+    """v12.5 P1: per-page filing text for red-flag citation checks (None if unavailable)."""
+    try:
+        idx = await _get_index(filing_id)
+    except Exception:
+        return None
+    pages: dict[int, str] = {}
+    for chunk in idx.chunks:
+        pages[chunk.page] = pages.get(chunk.page, "") + "\n" + (chunk.text or "") + "\n" + "\n".join(chunk.tables_md or [])
+    return pages or None
+
+
+async def _compare_sources_by_filing(filing_ids: list[str]) -> dict[str, dict[int, str]]:
+    """v12.5 P1: per-filing, per-page text so Compare can fill a GNPA cell from the right company."""
+    out: dict[str, dict[int, str]] = {}
+    for fid in filing_ids:
+        try:
+            idx = await _get_index(fid)
+        except Exception:
+            continue
+        pages: dict[int, str] = {}
+        for chunk in idx.chunks:
+            pages[chunk.page] = pages.get(chunk.page, "") + "\n" + (chunk.text or "") + "\n" + "\n".join(chunk.tables_md or [])
+        out[fid] = pages
+    return out
+
+
 async def _compare_source_text(filing_ids: list[str]) -> str:
     """v12.4: combined filing text for Compare derived-total grounding ("" if unavailable)."""
     parts: list[str] = []
@@ -317,7 +355,7 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
         hit = verify_scorecard_direction(
             repair_money_check_pages(hit), await _scorecard_source_text(req.filing_id)
         )
-        return ensure_pipeline_trace(hit, "money-check", cached=True)
+        return label_trace_for_parser(ensure_pipeline_trace(hit, "money-check", cached=True), await _parser_for(req.filing_id))
     preset = get_preset_money_check(req.filing_id, lang)
     if preset is not None:
         return verify_scorecard_direction(preset)
@@ -336,7 +374,7 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
             idx, language_code=lang, client=SarvamClient(api_key="")
         )
     payload = verify_scorecard_direction(payload, await _scorecard_source_text(req.filing_id))
-    payload = ensure_pipeline_trace(payload, "money-check", cached=False)
+    payload = label_trace_for_parser(ensure_pipeline_trace(payload, "money-check", cached=False), await _parser_for(req.filing_id))
     if _is_live_response(payload) and is_money_check_localized(payload, lang):
         demo_cache.put("money-check", req.filing_id, "", lang, payload)
     return payload
@@ -360,7 +398,7 @@ async def claim_check_endpoint(request: Request, req: ClaimCheckRequest) -> dict
         return preset
     hit = demo_cache.get("claim-check", req.filing_id, claim_text, lang)
     if hit is not None:
-        return ensure_pipeline_trace(hit, "claim-check", cached=True)
+        return label_trace_for_parser(ensure_pipeline_trace(hit, "claim-check", cached=True), await _parser_for(req.filing_id))
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:
@@ -375,7 +413,7 @@ async def claim_check_endpoint(request: Request, req: ClaimCheckRequest) -> dict
         payload = await verify_claim_against_filing(
             idx, claim_text, language_code=lang, client=SarvamClient(api_key="")
         )
-    payload = ensure_pipeline_trace(payload, "claim-check", cached=False)
+    payload = label_trace_for_parser(ensure_pipeline_trace(payload, "claim-check", cached=False), await _parser_for(req.filing_id))
     if _is_live_response(payload):
         demo_cache.put("claim-check", req.filing_id, claim_text, lang, payload)
     return payload
@@ -1765,7 +1803,7 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
                         hit = {**hit, "audio_base64": tts.audio_base64, "audio_mime_type": tts.mime_type, "tts_latency_ms": tts.latency_ms}
                     except Exception:
                         pass
-            return ensure_pipeline_trace(hit, "ask", cached=True)
+            return label_trace_for_parser(ensure_pipeline_trace(hit, "ask", cached=True), await _parser_for(req.filing_id))
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:
@@ -1792,7 +1830,10 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
             client=SarvamClient(api_key=""),
             **extra_kwargs,
         )
-    payload = ensure_pipeline_trace(refine_ask_payload(asdict(res), idx), "ask", cached=False)
+    payload = label_trace_for_parser(
+        ensure_pipeline_trace(refine_ask_payload(asdict(res), idx), "ask", cached=False),
+        str(getattr(idx.filing, "parser", "") or ""),
+    )
     if not history and _is_live_response(payload):
         demo_cache.put("ask", req.filing_id, req.question, answer_language, payload)
     if req.speak and client.is_configured:
@@ -1820,7 +1861,12 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
     hit = demo_cache.get("compare", unique_ids, req.question, req.language_code)
     if hit is not None:
         refined = refine_compare_payload(
-            ensure_pipeline_trace(hit, "compare", cached=True), await _compare_source_text(unique_ids)
+            label_trace_for_parser(
+                ensure_pipeline_trace(hit, "compare", cached=True),
+                [await _parser_for(f) for f in unique_ids],
+            ),
+            await _compare_source_text(unique_ids),
+            await _compare_sources_by_filing(unique_ids),
         )
         # v12.3: never serve Compare answers that failed grounding / unit-scale checks.
         if (refined.get("grounding") or {}).get("hallucination_free") is not False:
@@ -1840,7 +1886,12 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
             indices, unique_ids, req.question, language_code=req.language_code, client=SarvamClient(api_key="")
         )
     payload = refine_compare_payload(
-        ensure_pipeline_trace(asdict(res), "compare", cached=False), await _compare_source_text(unique_ids)
+        label_trace_for_parser(
+            ensure_pipeline_trace(asdict(res), "compare", cached=False),
+            [await _parser_for(f) for f in unique_ids],
+        ),
+        await _compare_source_text(unique_ids),
+        await _compare_sources_by_filing(unique_ids),
     )
     # is_valid_cacheable_response also rejects hallucination_free=false Compare payloads.
     if _is_live_response(payload) and (payload.get("grounding") or {}).get("hallucination_free") is not False:
@@ -1853,7 +1904,8 @@ async def red_flags(req: RedFlagsRequest, request: Request) -> dict[str, Any]:
     hit = demo_cache.get("red-flags", req.filing_id, "", req.language_code)
     if hit is not None:
         # Batch 3 (#7): cached red flags get the same numerical-direction check as fresh scans.
-        return verify_red_flags_direction(hit)
+        # v12.5 P1: also fix citation pages and contradictory titles.
+        return refine_red_flags_payload(hit, await _filing_pages_or_none(req.filing_id))
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:
@@ -1864,7 +1916,7 @@ async def red_flags(req: RedFlagsRequest, request: Request) -> dict[str, Any]:
         if not client.is_configured:
             raise
         res = await scan_red_flags(idx, language_code=req.language_code, client=SarvamClient(api_key=""))
-    payload = asdict(res)
+    payload = refine_red_flags_payload(asdict(res), await _filing_pages_or_none(req.filing_id))
     if _is_live_response(payload):
         demo_cache.put("red-flags", req.filing_id, "", req.language_code, payload)
     return payload
