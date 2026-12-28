@@ -987,11 +987,19 @@ def _build_grounding_messages(
     language_code: str,
     company_name: str = "",
     history: list[dict[str, str]] | None = None,
+    standalone_pat: tuple[float, int] | None = None,
 ) -> list[dict[str, str]]:
     lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", "English (India)")
     script_spec = STRICT_NATIVE_SCRIPT_RANGES.get(language_code)
+    ordered = list(retrieved)
+    lead_page = int(standalone_pat[1]) if standalone_pat and standalone_pat[1] else 0
+    if lead_page:
+        # Parent profit-growth answers must see the standalone P&L before subsidiary pages.
+        ordered.sort(key=lambda item: (0 if item[0].page == lead_page else 1, item[0].page))
+    else:
+        ordered.sort(key=lambda item: item[0].page)
     context_blocks = []
-    for chunk, _ in sorted(retrieved, key=lambda item: item[0].page):
+    for chunk, _ in ordered:
         block = f"[Page {chunk.page}]\n{chunk.text}"
         if chunk.tables_md:
             block += "\nTables:\n" + "\n\n".join(chunk.tables_md)
@@ -1021,6 +1029,28 @@ def _build_grounding_messages(
         if clean_history
         else ""
     )
+    npa_rule = (
+        "\n4b. NPA LABELS: Strictly separate Gross NPA (GNPA / सकल NPA / மொத்த NPA / స్థూల NPA) from "
+        "Net NPA (NNPA / शुद्ध NPA / நிகர NPA / నికర NPA). "
+        "NEVER call a Gross NPA percentage Net NPA, शुद्ध NPA, நிகர NPA, or నికర NPA, "
+        "and NEVER call a Net NPA percentage Gross NPA or सकल NPA."
+    )
+    profit_rule = ""
+    if is_parent_profit_growth_query(question) or lead_page:
+        if lead_page:
+            profit_rule = (
+                f"\n4c. PARENT PROFIT GROWTH: This question asks how the parent company's own profit grew. "
+                f"LEAD the answer with the standalone Profit after tax YoY growth of {standalone_pat[0]:g}% "
+                f"and cite [Page {lead_page}] BEFORE any subsidiary, associate, or group-company profit. "
+                f"Do not answer with only subsidiary profits."
+            )
+        else:
+            profit_rule = (
+                "\n4c. PARENT PROFIT GROWTH: If the question asks how the parent company's profit or PAT grew, "
+                "LEAD with the parent company's standalone Profit after tax YoY growth and its [Page N] citation "
+                "BEFORE any subsidiary, associate, or group-company profit. "
+                "Never substitute a subsidiary's profit growth for the parent's."
+            )
     system_prompt = (
         "You are Bhav, a precise Indian equities analyst.\n"
         f"{scope_note}\n"
@@ -1037,6 +1067,7 @@ def _build_grounding_messages(
         "and DO NOT invent or substitute unrelated numbers.\n"
         '5. When the requested information IS present, set "abstained": false and cite exact page numbers inline like [Page 1] or [Page 4]. '
         "When the same figure appears on multiple pages, cite the earliest highlights/summary page first. When a filing reports both a headline consolidated figure (e.g. PAT including associates/JVs) and a segment/subtotal figure, always report the headline consolidated figure first.\n"
+        f"{npa_rule}{profit_rule}\n"
         f"6. Respond in {lang_label}. {script_rule}{hindi_rule}{followup_rule}\n"
         "Return valid JSON with keys: "
         '{"answer": "detailed cited answer or clear refusal", "spoken_summary": "concise natural <=35-word voice summary in the target language", "cited_pages": [1], "abstained": false}.'
@@ -1500,6 +1531,18 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
                 # v12.5 P1: USD million amounts mangled into "crore dollars" are restored.
                 cleaned = restore_usd_million_amounts(cleaned, filing_source_text(index) or _src_all)
                 out[key] = cleaned
+        # P0.4: cached Q&A gets the same standalone-PAT lead and Gross/Net NPA repair.
+        question = str(out.get("question") or "")
+        npa_source = filing_source_text(index) or source_text
+        for key in ("answer", "spoken_summary"):
+            if not isinstance(out.get(key), str):
+                continue
+            before = out[key]
+            revised, _changed = surface_parent_standalone_pat_yoy(before, question, index, lang)
+            revised = fix_gross_vs_net_npa_labels(revised, npa_source)
+            if revised != before:
+                out[key] = revised
+                _cite_pages_added_by_grounding(out, before, revised, index)
         return out
     except Exception:
         return payload
@@ -1607,6 +1650,118 @@ def ensure_kpi_summary_context(
     return out
 
 
+# ---------------------------------------------------------------------------
+# Day-1 P0.4: parent profit-growth questions must surface the standalone P&L
+# YoY (HDFC page 4: Profit after tax +4.7%), not subsidiary pages 25–27.
+# The rate and page are read from the filing; nothing is hard-coded per company.
+# ---------------------------------------------------------------------------
+_PROFIT_GROWTH_CUE_RE = re.compile(
+    r"(?:"
+    r"\b(?:pat|profits?|earnings|net\s+profit)\b(?:\s+\w+){0,4}\s*"
+    r"(?:grow(?:th|n|s|ing)?|grew|yoy|y-o-y|year[- ]on[- ]year|badh\w*|barh\w*|increase\w*)\b"
+    r"|(?:grow(?:th|n|s|ing)?|grew|growth|yoy|y-o-y)\b(?:\s+\w+){0,4}\s*"
+    r"\b(?:pat|profits?|earnings|net\s+profit)\b"
+    r"|\bprofit\s+grow\w*\b|\bpat\s+growth\b"
+    r"|munaf(?:a|aa).{0,24}(?:badh|barh|grow|growth)"
+    r"|(?:shuddh?|shudh)\s+(?:labh|munaf\w*)"
+    r"|labh\s+kitna\s+badh"
+    r"|मुनाफ[ा़](?:\s+\S+){0,3}\s*(?:कितना\s*)?(?:बढ़|बढ|वृद्धि)"
+    r"|(?:लाभ|नफा)(?:\s+\S+){0,3}\s*(?:कितना\s*)?(?:बढ़|बढ|वृद्धि)"
+    r"|शुद्ध\s*लाभ|निवल\s*लाभ|निव्वळ\s*नफा"
+    r"|நிகர\s*லாப(?:ம்)?"
+    r"|லாப(?:ம்)?(?:\s+\S+){0,3}\s*(?:வளர்|அதிகரி)"
+    r"|నికర\s*లాభ(?:ం)?"
+    r"|లాభ(?:ం)?(?:\s+\S+){0,3}\s*(?:పెరి|వృద్ధి)"
+    r"|ನಿವ್ವಳ\s*ಲಾಭ"
+    r"|ಲಾಭ(?:\s+\S+){0,3}\s*(?:ಬೆಳ|ವೃದ್ಧಿ)"
+    r"|নিট\s*লাভ|মুনাফা(?:\s+\S+){0,3}\s*(?:বেড়ে|বৃদ্ধি)"
+    r"|ચોખ્ખો\s*નફો|નફો(?:\s+\S+){0,3}\s*(?:વધ|વૃદ્ધિ)"
+    r"|അറ്റാദായം|നെറ്റ്\s*ലാഭം"
+    r"|ਸ਼ੁੱਧ\s*ਲਾਭ|ନିଟ୍\s*ଲାଭ"
+    r")",
+    re.IGNORECASE | re.DOTALL,
+)
+_SUBSIDIARY_QUERY_RE = re.compile(
+    r"securities|\bHDB\b|\bAMC\b|life\s+insurance|general\s+insurance|subsidiar|"
+    r"\bHDFC\s+Life\b|HDFC\s+Ergo|"
+    r"सबसिडियरी|उपकंपनी|सहायक|துணை|అనుబంధ|ಅಂಗಸಂಸ್ಥೆ|সাবসিডিয়ারি|સહાયક|അനുബന്ധ|ਸਹਾਇਕ|ସହାୟକ|"
+    r"सिक्योरिटीज|सिक्योरिटी|एएमसी|लाइफ\s*इंश्योरेंस",
+    re.IGNORECASE,
+)
+_CONSOLIDATED_QUERY_RE = re.compile(
+    r"consolidat|समेकित|ஒருங்கிணைந்த|ఏకీకృత|ಕನ್ಸಾಲಿಡೇಟ|একত্রিত|એકીકૃત|ഏകീകൃത",
+    re.IGNORECASE,
+)
+_STANDALONE_QUERY_RE = re.compile(
+    r"standalone|स्टैंडअलोन|स्टँडअलोन|தனி|స్టాండలోన్|ಸ್ಟ್ಯಾಂಡಲೋನ್",
+    re.IGNORECASE,
+)
+_EX_TREASURY_QUERY_RE = re.compile(
+    r"ex[-\s]?treasury|excluding\s+treasury|excl\.?\s*treasury|treasury\s+trading|ट्रेजरी|ట్రెజరీ",
+    re.IGNORECASE,
+)
+_OTHER_METRIC_QUERY_RE = re.compile(
+    r"profit\s+before\s+tax|\bpbt\b|operating\s+profit|\bebitda\b|\bnii\b|net\s+interest|"
+    r"\bmargins?\b|deposits?|advances|\brevenues?\b|कर\s*पूर्व|வட்டி\s*வருமானம்|వడ్డీ\s*ఆదాయం",
+    re.IGNORECASE,
+)
+_BRIEF_CHECKLIST_RE = re.compile(r"\(\s*1\s*\)[\s\S]{0,400}\(\s*2\s*\)")
+
+
+def is_parent_profit_growth_query(question: str) -> bool:
+    """True for a parent profit / PAT growth question in English, Hinglish, or an Indic script.
+
+    Subsidiary-specific, consolidated-only, ex-treasury, operating-profit / PBT / NII, and
+    multi-part investor briefs are not parent standalone PAT questions.
+    """
+    q = (question or "").strip()
+    if not q or len(q) > 360:
+        return False
+    if _BRIEF_CHECKLIST_RE.search(q):
+        return False
+    if _SUBSIDIARY_QUERY_RE.search(q):
+        return False
+    if _CONSOLIDATED_QUERY_RE.search(q) and not _STANDALONE_QUERY_RE.search(q):
+        return False
+    if _EX_TREASURY_QUERY_RE.search(q):
+        return False
+    if not _PROFIT_GROWTH_CUE_RE.search(q):
+        return False
+    if _OTHER_METRIC_QUERY_RE.search(q) and not _PROFIT_GROWTH_CUE_RE.search(_OTHER_METRIC_QUERY_RE.sub(" ", q)):
+        return False
+    return True
+
+
+def pin_standalone_pnl_for_profit_growth(
+    query: str,
+    retrieved: list[tuple[DocumentChunk, float]],
+    index: "FilingIndex",
+) -> list[tuple[DocumentChunk, float]]:
+    """Put the standalone P&L chunk first for a parent profit-growth question.
+
+    Subsidiary pages stay in the list, behind the parent page. Questions that are not
+    about the parent's own profit growth are returned unchanged.
+    """
+    if not retrieved or not is_parent_profit_growth_query(query):
+        return list(retrieved)
+    located = standalone_pat_yoy_page(index)
+    if not located or not located[1]:
+        return list(retrieved)
+    page = int(located[1])
+    target: DocumentChunk | None = None
+    for chunk in index.chunks:
+        if int(chunk.page) != page:
+            continue
+        if standalone_pat_yoy(_chunk_full_text(chunk)) is not None:
+            target = chunk
+            break
+    if target is None:
+        return list(retrieved)
+    rest = [(chunk, score) for chunk, score in retrieved if chunk.chunk_id != target.chunk_id]
+    best = max(float(score) for _, score in retrieved)
+    return [(target, round(best + 0.01, 4))] + rest
+
+
 # Bhav v12.2 Batch 3 (#9): answer language follows the question's script.
 # When a user types a question in an Indic script, answer in that language even if
 # the UI language differs. Latin-script questions (English or Hinglish) keep the
@@ -1683,8 +1838,12 @@ async def answer_question(
         retrieved = index.retrieve(retrieval_query, top_k=top_k)
     # Batch 3 (#8): YoY / growth / NII / margin questions always keep the headline KPI page.
     retrieved = ensure_kpi_summary_context(f"{question} {retrieval_query}", retrieved, index)
+    # P0.4: parent profit-growth questions lead with the standalone P&L (HDFC page 4),
+    # ahead of subsidiary pages that also mention "profit grew".
+    retrieved = pin_standalone_pnl_for_profit_growth(question, retrieved, index)
     context_text = "\n\n".join(c.text + "\n" + "\n".join(c.tables_md) for c, _ in retrieved)
     company_name = display_company_name(index.filing.filing_id, index.filing.title)
+    standalone_pat = standalone_pat_yoy_page(index) if is_parent_profit_growth_query(question) else None
     model_used = "offline-extractive"
     if sarvam.is_configured:
         messages = _build_grounding_messages(
@@ -1693,6 +1852,7 @@ async def answer_question(
             language_code,
             company_name=company_name,
             history=clean_history,
+            standalone_pat=standalone_pat,
         )
         chat_res = await sarvam.chat_completion(messages)
         parsed = _parse_llm_json(chat_res.content)
@@ -1734,7 +1894,20 @@ async def answer_question(
     spoken_summary = str(parsed.get("spoken_summary") or answer_text[:300]).strip()
     if looks_like_raw_json(spoken_summary):
         spoken_summary = answer_text[:300]
+    # P0.4 post-grounding: state the parent's standalone PAT YoY when a profit-growth
+    # answer omitted it, and correct Gross NPA / Net NPA labels from the filing.
+    answer_text, pat_grounded = surface_parent_standalone_pat_yoy(
+        answer_text, question, index, language_code,
+    )
+    spoken_summary, spoken_grounded = surface_parent_standalone_pat_yoy(
+        spoken_summary, question, index, language_code,
+    )
+    npa_source = filing_source_text(index)
+    answer_text = fix_gross_vs_net_npa_labels(answer_text, npa_source)
+    spoken_summary = fix_gross_vs_net_npa_labels(spoken_summary, npa_source)
     abstained = detect_abstention(answer_text, parsed.get("abstained"))
+    if pat_grounded or spoken_grounded:
+        abstained = False
     raw_cited = parsed.get("cited_pages")
     inline_pages = _extract_inline_pages(answer_text)
     if abstained:
@@ -5127,6 +5300,102 @@ _PAT_YOY_FACT_TEMPLATES: dict[str, str] = {
 }
 
 
+def _text_states_percent(text: str, pct: float) -> bool:
+    """True when text already states this percentage (so grounding must not repeat it)."""
+    target = abs(float(pct))
+    ascii_text = ascii_digits(text or "")
+    for match in _PCT_RE.finditer(ascii_text):
+        try:
+            val = float(match.group(1))
+        except ValueError:
+            continue
+        if abs(val - target) < 1e-6:
+            return True
+    pct_s = f"{target:g}"
+    return bool(re.search(
+        rf"(?<![\d.]){re.escape(pct_s)}\s*(?:percent|प्रतिशत|சதவீதம்|శాతం|ಶೇಕಡ|ശതമാനം)",
+        ascii_text,
+        re.IGNORECASE,
+    ))
+
+
+def _index_company_name(index: Any) -> str:
+    try:
+        return display_company_name(index.filing.filing_id, getattr(index.filing, "title", "") or "")
+    except Exception:
+        return ""
+
+
+def _format_pat_yoy_fact(pct: float, page: int, language_code: str, company: str) -> str:
+    template = _PAT_YOY_FACT_TEMPLATES.get(language_code, _PAT_YOY_FACT_TEMPLATES["en-IN"])
+    fact = template.format(company=(company or "").strip(), pct=f"{pct:g}", page=page)
+    fact = re.sub(r"\s{2,}", " ", fact).strip()
+    if language_code in {"hi-IN", "mr-IN"} and fact.endswith("."):
+        fact = fact[:-1] + "।"
+    return fact
+
+
+def surface_parent_standalone_pat_yoy(
+    text: str,
+    question: str,
+    index: Any,
+    language_code: str = "en-IN",
+) -> tuple[str, bool]:
+    """Lead with the filing's standalone PAT YoY when a parent profit-growth answer omitted it.
+
+    The rate and page come from the standalone P&L table (HDFC: 4.7% on page 4). Subsidiary
+    questions, filings with no verified standalone PAT YoY, and answers that already state
+    the figure are unchanged. Returns (text, changed).
+    """
+    original = text or ""
+    if not is_parent_profit_growth_query(question):
+        return original, False
+    located = standalone_pat_yoy_page(index)
+    if not located or not located[1]:
+        return original, False
+    pct, page = located
+    if _text_states_percent(original, pct):
+        return original, False
+    fact = _format_pat_yoy_fact(float(pct), int(page), language_code or "en-IN", _index_company_name(index))
+    body = original.strip()
+    if not body or detect_abstention(body, None):
+        return fact, True
+    return f"{fact} {body}", True
+
+
+def _cite_pages_added_by_grounding(out: dict[str, Any], before: str, after: str, index: Any) -> None:
+    """Add citation entries for [Page N] tags a grounding sentence introduced."""
+    new_pages = set(_extract_inline_pages(after)) - set(_extract_inline_pages(before))
+    if not new_pages:
+        return
+    citations = list(out.get("citations") or [])
+    if any(not isinstance(item, dict) for item in citations):
+        return
+    existing = {int(item["page"]) for item in citations if str(item.get("page", "")).isdigit()}
+    try:
+        chunks = list(index.chunks)
+        filing_id = index.filing.filing_id
+        company = display_company_name(filing_id, getattr(index.filing, "title", "") or "")
+    except Exception:
+        return
+    for page in sorted(new_pages):
+        if page in existing:
+            continue
+        chunk = next((c for c in chunks if int(c.page) == page), None)
+        if chunk is None:
+            continue
+        citations.append({
+            "page": page,
+            "chunk_id": chunk.chunk_id,
+            "score": 1.0,
+            "snippet": (chunk.text or "")[:240].replace("\n", " "),
+            "filing_id": filing_id,
+            "company": company,
+        })
+        existing.add(page)
+    out["citations"] = _dedupe_citations(citations)
+
+
 _CLAIM_NON_PAT_METRIC_RE = re.compile(
     r"\bpbt\b|profit\s+before\s+tax|before\s+tax|operating\s+profit|\bebitda\b|margin|कर\s*पूर्व\s*लाभ|मार्जिन|மார்ஜின்|మార్జిన్",
     re.IGNORECASE,
@@ -7825,6 +8094,276 @@ def _find_gnpa(pages: dict[int, str]) -> tuple[str, int] | None:
             if m:
                 return m.group(1), page
     return None
+
+
+# P0.4: Gross NPA vs Net NPA labels are repaired from the percentages the filing prints.
+_NNPA_SOURCE_RES = (
+    re.compile(r"net\s+npa\s+ratio\s+(?:was|is|stood\s+at|of|at)?\s*(\d+(?:\.\d+)?)\s*%", re.IGNORECASE),
+    re.compile(r"\bnnpa\s+ratio\s+(?:at|was|of|is)?\s*(\d+(?:\.\d+)?)\s*%", re.IGNORECASE),
+    re.compile(r"net\s+npa\s+(?:ratio\s+)?(?:at|was|of|stood\s+at|is)\s*(\d+(?:\.\d+)?)\s*%", re.IGNORECASE),
+)
+_STALE_NPA_CONTEXT_RE = re.compile(
+    r"sep['’]?\s*23|sep['’]?\s*20|proforma|prior\s+year|previous\s+year|a\s+year\s+ago|last\s+year",
+    re.IGNORECASE,
+)
+_NPA_LABEL_GAP = 36
+# Gap text that directly attaches a following / preceding percentage to an NPA label.
+_NPA_FORWARD_GAP_RE = re.compile(
+    r"^[\s:=\-–—()]*(?:(?:ratio|rate|was|is|at|of|stood|around|about|near|to|remained|improved|declined|"
+    r"अनुपात|रहा|रही|है|था|थी|விகிதம்|నిష్పత్తి)\b[\s:=\-–—()]*)*$",
+    re.IGNORECASE,
+)
+_NPA_BACKWARD_GAP_RE = re.compile(r"^[\s(\-–—:]*$")
+# (kind, pattern, text to use when the figure is actually gross, text when it is actually net)
+_NPA_LABEL_SPECS: tuple[tuple[str, re.Pattern[str], str, str], ...] = (
+    ("gross", re.compile(r"\bGross[-\s]+NPAs?\b", re.IGNORECASE), "Gross NPA", "Net NPA"),
+    ("net", re.compile(r"\bNet[-\s]+NPAs?\b", re.IGNORECASE), "Gross NPA", "Net NPA"),
+    ("gross", re.compile(r"\bGNPA\b", re.IGNORECASE), "GNPA", "NNPA"),
+    ("net", re.compile(r"\bNNPA\b", re.IGNORECASE), "GNPA", "NNPA"),
+    ("gross", re.compile(r"सकल\s*(?:NPA|एन\.?\s*पी\.?\s*ए\.?|एनपीए)", re.IGNORECASE), "सकल NPA", "शुद्ध NPA"),
+    ("net", re.compile(r"शुद्ध\s*(?:NPA|एन\.?\s*पी\.?\s*ए\.?|एनपीए)", re.IGNORECASE), "सकल NPA", "शुद्ध NPA"),
+    ("net", re.compile(r"निवल\s*(?:NPA|एन\.?\s*पी\.?\s*ए\.?|एनपीए)", re.IGNORECASE), "सकल NPA", "शुद्ध NPA"),
+    ("gross", re.compile(r"மொத்த\s*(?:NPA|என்\.?\s*பி\.?\s*ஏ\.?)"), "மொத்த NPA", "நிகர NPA"),
+    ("net", re.compile(r"நிகர\s*(?:NPA|என்\.?\s*பி\.?\s*ஏ\.?)"), "மொத்த NPA", "நிகர NPA"),
+    ("gross", re.compile(r"స్థూల\s*(?:NPA|ఎన్\.?\s*పీ\.?\s*ఏ\.?)"), "స్థూల NPA", "నికర NPA"),
+    ("net", re.compile(r"నికర\s*(?:NPA|ఎన్\.?\s*పీ\.?\s*ఏ\.?)"), "స్థూల NPA", "నికర NPA"),
+)
+
+
+def _first_labeled_npa(source: str, patterns: tuple[re.Pattern[str], ...]) -> float | None:
+    """First current-period 'Gross/Net NPA ratio at X%' hit, skipping prior-year asides."""
+    for rx in patterns:
+        for match in rx.finditer(source or ""):
+            pre = source[max(0, match.start() - 60): match.start()]
+            # A prior-year aside ends at the sentence boundary. Do not let "Sep'23 ... 1.34%."
+            # hide the next current-period ratio that sits in the same 60-character window.
+            cut = max(pre.rfind("."), pre.rfind("\n"), pre.rfind("।"))
+            if cut >= 0:
+                pre = pre[cut + 1:]
+            if _STALE_NPA_CONTEXT_RE.search(pre):
+                continue
+            try:
+                return float(match.group(1))
+            except ValueError:
+                continue
+    return None
+
+
+def _sep26_percents(window: str) -> list[float]:
+    match = re.search(r"Sep['’]?\s*26([^\n]{0,48})", window or "", re.IGNORECASE)
+    if not match:
+        return []
+    return [float(n) for n in re.findall(r"(\d+(?:\.\d+)?)\s*%", match.group(1))]
+
+
+def _npa_near_current_period(source: str, kind: str) -> float | None:
+    """Sep'26 percentage in a Gross NPA or Net NPA section when no 'ratio at X%' line exists.
+
+    A two-column GNPA | NNPA table contributes the matching column. A one-percent
+    chart line (HDFC 'Net NPA ... Sep'26 | 0.37%') contributes that percent.
+    """
+    heading = re.compile(
+        r"(?<![A-Za-z])gross\s+npa\b" if kind == "gross" else r"(?<![A-Za-z])net\s+npa\b",
+        re.IGNORECASE,
+    )
+    for match in heading.finditer(source or ""):
+        pre = (source or "")[max(0, match.start() - 5): match.start()]
+        if pre.lower().endswith("and "):
+            continue
+        if (source or "")[match.end(): match.end() + 5].lower().startswith(" and"):
+            continue
+        window = (source or "")[match.end(): match.end() + 240]
+        percents = _sep26_percents(window)
+        if not percents:
+            continue
+        two_col = (
+            len(percents) >= 2
+            and re.search(r"\bgnpa\b", window, re.IGNORECASE)
+            and re.search(r"\bnnpa\b", window, re.IGNORECASE)
+        )
+        chosen = percents[0 if kind == "gross" or not two_col else 1]
+        return chosen
+    return None
+
+
+def _npa_from_gnpa_nnpa_table(source: str) -> tuple[float | None, float | None]:
+    """Last GNPA | NNPA row. Used only when a headline ratio line is absent."""
+    gross_i: int | None = None
+    net_i: int | None = None
+    last: tuple[float | None, float | None] = (None, None)
+
+    def _pct(cell: str) -> float | None:
+        found = re.search(r"(\d+(?:\.\d+)?)\s*%", cell or "")
+        return float(found.group(1)) if found else None
+
+    for line in (source or "").splitlines():
+        if not line.strip().startswith("|"):
+            gross_i = net_i = None
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        low = [c.lower() for c in cells]
+        if any("gnpa" in c or c == "gross npa" for c in low) and any("nnpa" in c or c == "net npa" for c in low):
+            gross_i = next(i for i, c in enumerate(low) if "gnpa" in c or c == "gross npa")
+            net_i = next(i for i, c in enumerate(low) if "nnpa" in c or c == "net npa")
+            continue
+        if gross_i is None or net_i is None or gross_i >= len(cells) or net_i >= len(cells):
+            continue
+        gross_val, net_val = _pct(cells[gross_i]), _pct(cells[net_i])
+        if gross_val is not None and net_val is not None:
+            last = (gross_val, net_val)
+    return last
+
+
+def read_gross_and_net_npa(source_text: str) -> tuple[float | None, float | None]:
+    """Headline Gross NPA and Net NPA percentages printed in one filing.
+
+    HDFC Bank resolves to 1.11 and 0.37; ICICI Bank resolves to 1.20 and 0.30.
+    Missing metrics stay None rather than a guessed constant.
+    """
+    src = source_text or ""
+    gross = _first_labeled_npa(src, _GNPA_SOURCE_RES)
+    net = _first_labeled_npa(src, _NNPA_SOURCE_RES)
+    if gross is None:
+        gross = _npa_near_current_period(src, "gross")
+    if net is None:
+        net = _npa_near_current_period(src, "net")
+    if gross is None or net is None:
+        table_gross, table_net = _npa_from_gnpa_nnpa_table(src)
+        if gross is None:
+            gross = table_gross
+        if net is None:
+            net = table_net
+    return gross, net
+
+
+def _restyle_npa_label(matched: str, replacement: str) -> str:
+    if matched.isupper():
+        return replacement.upper()
+    if matched.islower():
+        return replacement.lower()
+    if matched[:1].islower():
+        return replacement[:1].lower() + replacement[1:]
+    return replacement
+
+
+def _pcts_close(left: float, right: float) -> bool:
+    return abs(left - right) < 1e-6
+
+
+def fix_gross_vs_net_npa_labels(text: str, source_text: Any = "") -> str:
+    """Relabel a percentage when it is the filing's Gross NPA figure called Net, or the reverse.
+
+    Reads Gross vs Net from the filing. Correct labels stay. Percentages that are neither
+    figure stay, including when an NPA word sits nearby. The label may come before or after
+    the percentage ('1.11% शुद्ध NPA' and 'Net NPA 1.11%').
+    """
+    if not text:
+        return text
+    if not isinstance(source_text, str):
+        source_text = filing_source_text(source_text)
+    if not source_text:
+        return text
+    gross, net = read_gross_and_net_npa(source_text)
+    if gross is None and net is None:
+        return text
+
+    labels: list[dict[str, Any]] = []
+    for kind, rx, gross_form, net_form in _NPA_LABEL_SPECS:
+        for match in rx.finditer(text):
+            labels.append({
+                "start": match.start(),
+                "end": match.end(),
+                "kind": kind,
+                "gross_form": gross_form,
+                "net_form": net_form,
+                "matched": match.group(0),
+            })
+    labels.sort(key=lambda item: (item["start"], item["start"] - item["end"]))
+    kept: list[dict[str, Any]] = []
+    last_end = -1
+    for lab in labels:
+        if lab["start"] < last_end:
+            continue
+        kept.append(lab)
+        last_end = lab["end"]
+    if not kept:
+        return text
+
+    pcts = [
+        {"start": match.start(), "end": match.end(), "value": float(match.group(1))}
+        for match in _PCT_RE.finditer(ascii_digits(text))
+    ]
+    if not pcts:
+        return text
+
+    def _is_known(value: float) -> bool:
+        return (gross is not None and _pcts_close(value, gross)) or (net is not None and _pcts_close(value, net))
+
+    def _gap_ok(left: int, right: int) -> bool:
+        if right < left:
+            left, right = right, left
+        if right - left > _NPA_LABEL_GAP:
+            return False
+        for lab in kept:
+            if left < lab["start"] and lab["end"] < right:
+                return False
+        for pct in pcts:
+            if left < pct["start"] and pct["end"] < right and _is_known(pct["value"]):
+                return False
+        return True
+
+    pairs: list[tuple[int, dict[str, Any], dict[str, Any]]] = []
+    scan = ascii_digits(text)
+    for lab in kept:
+        # Pair a label with the percentage it actually describes. A percentage right after the
+        # label ("Net NPA 0.37%", "Net NPA ratio was 0.37%") or right before it ("0.37% Net NPA")
+        # is a direct attachment. A percentage across a conjunction ("0.37% and Gross NPA ratio
+        # 1.11%") belongs to the other label, even when that gap is shorter.
+        direct: list[tuple[int, int, dict[str, Any], dict[str, Any]]] = []
+        loose: list[tuple[int, int, dict[str, Any], dict[str, Any]]] = []
+        for pct in pcts:
+            if not _is_known(pct["value"]):
+                continue
+            if lab["end"] <= pct["start"] and _gap_ok(lab["end"], pct["start"]):
+                gap_text = scan[lab["end"]:pct["start"]]
+                item = (pct["start"] - lab["end"], 0, lab, pct)
+                (direct if _NPA_FORWARD_GAP_RE.match(gap_text) else loose).append(item)
+            elif pct["end"] <= lab["start"] and _gap_ok(pct["end"], lab["start"]):
+                gap_text = scan[pct["end"]:lab["start"]]
+                item = (lab["start"] - pct["end"], 1, lab, pct)
+                (direct if _NPA_BACKWARD_GAP_RE.match(gap_text) else loose).append(item)
+        for gap, _side, lab_item, pct in (direct or loose):
+            pairs.append((gap, lab_item, pct))
+    pairs.sort(key=lambda item: (item[0], item[1]["start"]))
+    used_labels: set[int] = set()
+    used_pcts: set[int] = set()
+    replacements: list[tuple[int, int, str]] = []
+    for _gap, lab, pct in pairs:
+        label_id = id(lab)
+        pct_id = id(pct)
+        if label_id in used_labels or pct_id in used_pcts:
+            continue
+        used_labels.add(label_id)
+        used_pcts.add(pct_id)
+        value = pct["value"]
+        is_gross = gross is not None and _pcts_close(value, gross)
+        is_net = net is not None and _pcts_close(value, net)
+        if is_gross and is_net:
+            continue
+        if is_gross and lab["kind"] == "net":
+            repl = _restyle_npa_label(lab["matched"], lab["gross_form"])
+        elif is_net and lab["kind"] == "gross":
+            repl = _restyle_npa_label(lab["matched"], lab["net_form"])
+        else:
+            continue
+        if repl != lab["matched"]:
+            replacements.append((lab["start"], lab["end"], repl))
+    if not replacements:
+        return text
+    out = text
+    for start, end, repl in sorted(replacements, reverse=True):
+        out = out[:start] + repl + out[end:]
+    return out
 
 
 def fill_compare_gnpa_from_sources(
