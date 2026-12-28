@@ -327,7 +327,7 @@ def test_readme_refreshed_to_v125_and_new_demo_video() -> None:
 
 def test_benchmarks_endpoint_reports_v125() -> None:
     body = client.get("/api/benchmarks").json()
-    assert body["version"] == "v12.5"
+    assert body["version"] == "v12.6"
 
 
 # --- Review fixes after Batch 2 ------------------------------------------------

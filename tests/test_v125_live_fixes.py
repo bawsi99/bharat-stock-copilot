@@ -282,8 +282,8 @@ def test_claim_guard_ignores_subsidiary_claims() -> None:
 # --- cache version -----------------------------------------------------------------
 
 def test_scorecard_and_claim_cache_keys_bumped_to_v12_5_1() -> None:
-    assert dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "ta-IN").endswith("v12 5 1")
-    assert dc.make_key("claim-check", "hdfc_bank_q2_fy27", "pat", "hi-IN").endswith("v12 5 1")
+    assert dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "ta-IN").endswith("v12 6")
+    assert dc.make_key("claim-check", "hdfc_bank_q2_fy27", "pat", "hi-IN").endswith("v12 6")
     assert not dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "ta-IN").endswith("v12 5")
 
 

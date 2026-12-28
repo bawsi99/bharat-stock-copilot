@@ -12,7 +12,13 @@ from typing import Any
 from rank_bm25 import BM25Okapi
 
 from backend.ingest import DocumentChunk, ParsedFiling
-from backend.sarvam_client import SUPPORTED_LANGUAGES, SarvamClient, has_placeholder_leak
+from backend.sarvam_client import (
+    SUPPORTED_LANGUAGES,
+    SarvamClient,
+    expand_translation_abbreviations,
+    _protect_fiscal_tokens,
+    has_placeholder_leak,
+)
 
 FINANCIAL_TERMS = {
     "revenue", "ebitda", "pat", "profit", "margin", "eps", "income", "nii",
@@ -402,6 +408,30 @@ def normalize_hindi_billion_units(text: str) -> str:
 
     text = _HI_BN_ONLY_RE.sub(_hi_bn, text)
     return cleanup_money_unit_echoes(dedupe_crore_formatting(text))
+
+
+def embeddings_trace_step(status: dict[str, Any] | None) -> dict[str, Any] | None:
+    """v12.6: honest Token Factory Embeddings trace step, or None when embeddings did not run."""
+    if not status or not status.get("embeddings_used"):
+        return None
+    n = int(status.get("embedded_chunks") or 0)
+    return {
+        "step": "Hybrid Semantic Retrieval",
+        "product": "Token Factory Embeddings",
+        "status": "ok",
+        "detail": f"embeddinggemma-2 dense similarity blended with BM25 over {n} candidate chunk(s)",
+        "latency_ms": int(round(float(status.get("latency_ms") or 0))),
+    }
+
+
+def insert_embeddings_trace(trace: list[dict[str, Any]], status: dict[str, Any] | None) -> list[dict[str, Any]]:
+    step = embeddings_trace_step(status)
+    if step is None:
+        return trace
+    out = list(trace or [])
+    pos = 1 if out else 0
+    out.insert(pos, step)
+    return out
 
 
 def build_pipeline_trace(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -867,8 +897,17 @@ class FilingIndex:
         query: str,
         top_k: int = 4,
         client: SarvamClient | None = None,
+        status: dict[str, Any] | None = None,
     ) -> list[tuple[DocumentChunk, float]]:
-        """Hybrid Token Factory Embeddings (embeddinggemma-2) + BM25 retrieval with graceful fallback."""
+        """Hybrid Token Factory Embeddings (embeddinggemma-2) + BM25 retrieval with graceful fallback.
+
+        v12.6: when status is given, status["embeddings_used"] is True only if dense embedding
+        similarity actually contributed to the returned ranking (never on the lexical BM25
+        fallback), so the pipeline trace can report Token Factory Embeddings honestly.
+        """
+        if status is not None:
+            status["embeddings_used"] = False
+            status["embedded_chunks"] = 0
         bm25_ranked = self.retrieve(query, top_k=len(self.chunks))
         if not self.chunks or not bm25_ranked:
             return []
@@ -910,6 +949,9 @@ class FilingIndex:
                 score = 0.65 * bm_norm + 0.35 * cos_norm
                 blended.append((chunk, round(score, 4)))
             blended.sort(key=lambda item: item[1], reverse=True)
+            if status is not None and blended:
+                status["embeddings_used"] = True
+                status["embedded_chunks"] = len(blended)
             if is_financial_headline_query(query):
                 # Re-rank the full lexical pool so headline-figure pages outside the dense
                 # candidate window (e.g. a results statement deep in the PDF) can surface.
@@ -1632,8 +1674,11 @@ async def answer_question(
         # Live BSE filings mix transcripts and statements; widen context slightly so the
         # headline-figure page (INFY p.27, Eternal results statement) is always included.
         top_k = min(8, top_k + 2)
+    emb_status: dict[str, Any] = {}
     if sarvam.is_configured and hasattr(sarvam, "embed_documents"):
-        retrieved = await index.retrieve_semantic(retrieval_query, top_k=top_k, client=sarvam)
+        _emb_t0 = time.perf_counter()
+        retrieved = await index.retrieve_semantic(retrieval_query, top_k=top_k, client=sarvam, status=emb_status)
+        emb_status["latency_ms"] = (time.perf_counter() - _emb_t0) * 1000
     else:
         retrieved = index.retrieve(retrieval_query, top_k=top_k)
     # Batch 3 (#8): YoY / growth / NII / margin questions always keep the headline KPI page.
@@ -1783,7 +1828,7 @@ async def answer_question(
         latency_ms=latency_ms,
         model=model_used,
         abstained=abstained,
-        pipeline_trace=build_pipeline_trace(trace_steps),
+        pipeline_trace=insert_embeddings_trace(build_pipeline_trace(trace_steps), emb_status),
     )
 
 
@@ -2553,6 +2598,15 @@ def verify_red_flags_direction(payload: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def is_romanized_hindi(text: str) -> bool:
+    """v12.6: True when Hindi output is mostly Latin-letter Hinglish instead of Devanagari."""
+    letters_latin = sum(1 for ch in text or "" if ("A" <= ch <= "Z") or ("a" <= ch <= "z"))
+    devanagari = sum(1 for ch in text or "" if 0x0900 <= ord(ch) <= 0x097F)
+    if letters_latin < 20:
+        return False
+    return devanagari / (devanagari + letters_latin) < 0.25
+
+
 async def scan_red_flags(
     index: FilingIndex,
     *,
@@ -2601,6 +2655,14 @@ async def scan_red_flags(
             if script_spec
             else f"Write titles, details, and spoken_summary in {lang_label} (keep numeric digits and currency units intact)."
         )
+        if (language_code or "").lower() == "hi-in":
+            # v12.6: cached Hindi red flags came back as romanized Hinglish. Ask for Devanagari.
+            script_rule = (
+                "Write ALL titles, metrics, details, and spoken_summary in Hindi using Devanagari script (देवनागरी). "
+                "Do NOT write romanized Hinglish in Latin letters (e.g. write 'प्रावधानों में तेज QoQ उछाल', never "
+                "'Provisions mein sharp QoQ uchhal'). Keep only company names, ticker symbols, [Page N] tags, fiscal "
+                "tags like Q2 FY27, and exact figures/units such as ₹, %, bn, YoY, QoQ in Latin script."
+            )
         system_prompt = (
             f"You are Bhav, a sharp institutional equity analyst scanning {company}'s filing for investor watch-outs.\n"
             "STRICT RULES:\n"
@@ -2623,10 +2685,12 @@ async def scan_red_flags(
         spoken_summary = str(parsed.get("spoken_summary") or "").strip()
 
         combined_check = " ".join(f"{f.title} {f.detail}" for f in flags) + " " + spoken_summary
+        hindi_romanized = (language_code or "").lower() == "hi-in" and is_romanized_hindi(combined_check)
         needs_retry = (
             len(flags) == 0
             or looks_like_raw_json(spoken_summary)
             or (script_spec is not None and not has_expected_script(combined_check, language_code))
+            or hindi_romanized
         )
         if needs_retry:
             script_hint = (
@@ -2634,6 +2698,8 @@ async def scan_red_flags(
                 if script_spec
                 else f" Write all text in {lang_label}."
             )
+            if (language_code or "").lower() == "hi-in":
+                script_hint = " Write all text in Hindi using Devanagari script (देवनागरी), not romanized Hinglish."
             retry_messages = base_messages + [
                 {
                     "role": "user",
@@ -3199,8 +3265,11 @@ async def _generate_money_check_scorecard_direct(
     sarvam = client or SarvamClient()
 
     query = f"{company} revenue profit PAT YoY margin EBITDA NIM GNPA NNPA debt cash capital adequacy provisions risks outlook"
+    emb_status: dict[str, Any] = {}
     if sarvam.is_configured and hasattr(sarvam, "embed_documents"):
-        retrieved = await index.retrieve_semantic(query, top_k=5, client=sarvam)
+        _emb_t0 = time.perf_counter()
+        retrieved = await index.retrieve_semantic(query, top_k=5, client=sarvam, status=emb_status)
+        emb_status["latency_ms"] = (time.perf_counter() - _emb_t0) * 1000
     else:
         retrieved = index.retrieve(query, top_k=5)
     if retrieved and all(c.page != 1 for c, _ in retrieved):
@@ -3429,13 +3498,13 @@ async def _generate_money_check_scorecard_direct(
         "grounding": grounding,
         "latency_ms": latency_ms,
         "model": model_used,
-        "pipeline_trace": mc_trace,
+        "pipeline_trace": insert_embeddings_trace(mc_trace, emb_status),
     }
     return verify_scorecard_direction(scorecard, filing_source_text(index))
 
 
 SCORECARD_CANONICAL_VERSION = "v12.5"
-SCORECARD_CACHE_SCHEMA_VERSION = "v12.5.1"
+SCORECARD_CACHE_SCHEMA_VERSION = "v12.6"
 _BUNDLED_PAGE_COUNTS = {
     "hdfc_bank_q2_fy27": 45, "icici_bank_q2_fy27": 7, "bharti_airtel_q2_fy27": 3,
     "reliance_q2_fy27": 42, "wipro_q2_fy27": 11,
@@ -3583,6 +3652,119 @@ def translation_invents_numbers(source: str, translated: str) -> bool:
     return False
 
 
+def collapse_doubled_closing_parens(text: str) -> str:
+    """v12.6: drop an unmatched extra ')' such as "(+9.7% YoY))" -> "(+9.7% YoY)".
+
+    Live Hindi/Odia HDFC growth metrics ended "(+9.7% YoY))" / "(+4.7% YoY))". A ")" is
+    removed only when the text has more ")" than "(" up to that point, so balanced nested
+    parentheses such as "(a (b))" are untouched.
+    """
+    if not text or "))" not in text:
+        return text
+    out: list[str] = []
+    depth = 0
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth == 0:
+                if out and out[-1] == ")":
+                    continue  # unmatched doubled close
+            else:
+                depth -= 1
+        out.append(ch)
+    return "".join(out)
+
+
+# v12.6: a decimal comma written by Mayura ("1,11%", "0,87%") made the number guards read
+# "111" / "087" and reject an otherwise correct translation (live Odia HDFC metrics fell back
+# to English). Only a comma between digits followed by 1-2 digits that are not part of a
+# thousands group (",ddd" or Indian ",dd,") is treated as a decimal point.
+_DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(\d{1,2})(?![\d,])")
+
+
+def normalize_decimal_commas(source: str, translated: str) -> str:
+    """Rewrite decimal commas in a translation as decimal points when the English source
+    writes decimals with a point. Thousands separators (19,510 / 1,00,000) are kept."""
+    if not translated or "," not in translated:
+        return translated
+    if not re.search(r"\d\.\d", source or ""):
+        return translated
+    return _DECIMAL_COMMA_RE.sub(lambda m: "." + m.group(1), translated)
+
+
+# A bare marker followed by a decimal point ("9901.5") is a real number, not a dropped marker.
+_BARE_MARKER_RE = re.compile(r"(?<![\d\[])(99\d{2})(?![\d\]]|\.\d)")
+
+
+def restore_bare_period_markers(source: str, translated: str) -> str:
+    """v12.6: put back YoY/QoQ/fiscal tags when Mayura dropped the brackets of a [[99NN]]
+    marker and left a bare "9901". Only markers that were actually sent for this source
+    (9901 + position of the protected term) are restored, and only when that term is
+    missing from the translation."""
+    if not translated or not _BARE_MARKER_RE.search(translated):
+        return translated
+    # v12.6 review: number the terms exactly as _protect_fiscal_tokens does (fiscal tags
+    # first, then YoY/QoQ terms), so "4.7% YoY in Q2 FY27" maps 9901 -> Q2 FY27, 9902 -> YoY.
+    _, protected = _protect_fiscal_tokens(source or "")
+    if not protected:
+        return translated
+    by_num = {tok.strip("[]"): term for tok, term in protected}
+    # Compare digits only, ignoring thousands separators, so a literal "9,901" in the source
+    # also protects a bare "9901" in the translation.
+    source_digits = re.sub(r"(?<=\d),(?=\d)", "", source or "")
+
+    def _sub(m: re.Match[str]) -> str:
+        term = by_num.get(m.group(1))
+        if term is None or m.group(1) in source_digits:
+            return m.group(0)
+        if term.lower() in translated.lower():
+            return ""
+        return term
+
+    out = _BARE_MARKER_RE.sub(_sub, translated)
+    return re.sub(r"[ \t]{2,}", " ", out)
+
+
+# v12.6: deterministic native-script labels for short scorecard metrics that Mayura leaves
+# in English or that a guard rejected. Used only when the served field is still the exact
+# verified English text, so every number is copied from the canonical English field.
+_SCORECARD_METRIC_GLOSSARY: dict[str, dict[str, str]] = {
+    "NIM 3.16% (down from 3.3% YoY)": {
+        "hi-IN": "एन.आई.एम. 3.16% (3.3% YoY से नीचे)",
+        "mr-IN": "एन.आय.एम. 3.16% (3.3% YoY पासून कमी)",
+        "bn-IN": "এন.আই.এম. 3.16% (3.3% YoY থেকে কম)",
+        "gu-IN": "એન.આઈ.એમ. 3.16% (3.3% YoY થી નીચે)",
+        "pa-IN": "ਐੱਨ.ਆਈ.ਐੱਮ. 3.16% (3.3% YoY ਤੋਂ ਘੱਟ)",
+        "od-IN": "ଏନ୍‌.ଆଇ.ଏମ୍‌. 3.16% (3.3% YoY ରୁ ହ୍ରାସ)",
+        "ta-IN": "என்.ஐ.எம். 3.16% (3.3% YoY இலிருந்து குறைவு)",
+        "te-IN": "ఎన్.ఐ.ఎం. 3.16% (3.3% YoY నుండి తగ్గింది)",
+        "kn-IN": "ಎನ್.ಐ.ಎಂ. 3.16% (3.3% YoY ಇಂದ ಕಡಿಮೆ)",
+        "ml-IN": "എൻ.ഐ.എം. 3.16% (3.3% YoY ൽ നിന്ന് കുറവ്)",
+    },
+    "Gross NPA 1.11% · Ex-Agri 0.87%": {
+        "hi-IN": "सकल एन.पी.ए. 1.11% · कृषि-बाह्य 0.87%",
+        "mr-IN": "एकूण एन.पी.ए. 1.11% · कृषी-बाह्य 0.87%",
+        "bn-IN": "মোট এন.পি.এ. 1.11% · কৃষি-বহির্ভূত 0.87%",
+        "gu-IN": "કુલ એન.પી.એ. 1.11% · કૃષિ-બાહ્ય 0.87%",
+        "pa-IN": "ਕੁੱਲ ਐੱਨ.ਪੀ.ਏ. 1.11% · ਖੇਤੀ-ਬਾਹਰਲਾ 0.87%",
+        "od-IN": "ମୋଟ ଏନ୍‌.ପି.ଏ. 1.11% · କୃଷି-ବାହାର 0.87%",
+        "ta-IN": "மொத்த என்.பி.ஏ. 1.11% · வேளாண் அல்லாத 0.87%",
+        "te-IN": "స్థూల ఎన్‌.పీ.ఏ. 1.11% · వ్యవసాయేతర 0.87%",
+        "kn-IN": "ಒಟ್ಟು ಎನ್.ಪಿ.ಎ. 1.11% · ಕೃಷಿಯೇತರ 0.87%",
+        "ml-IN": "മൊത്തം എൻ.പി.എ. 1.11% · കാർഷികേതര 0.87%",
+    },
+}
+
+
+def localize_known_scorecard_metric(text: str, language_code: str) -> str:
+    """Return a native-script rendering of a known English scorecard metric, else text."""
+    table = _SCORECARD_METRIC_GLOSSARY.get((text or "").strip())
+    if not table:
+        return text
+    return table.get(language_code, text)
+
+
 async def translate_scorecard_from_canonical(
     canonical: dict[str, Any],
     language_code: str,
@@ -3607,9 +3789,17 @@ async def translate_scorecard_from_canonical(
             fields.append(("detail", i, str(it.get("detail") or "")))
             if isinstance(it.get("watch_out"), str):
                 fields.append(("watch_out", i, str(it.get("watch_out") or "")))
-    results = await asyncio.gather(*(_translate_preserving_pages(sarvam, text, lang) for _, _, text in fields))
+    # v12.6: expand "excl."/"incl." before Mayura so the abbreviation period never splits a sentence.
+    results = await asyncio.gather(*(
+        _translate_preserving_pages(sarvam, expand_translation_abbreviations(text), lang) for _, _, text in fields
+    ))
     lost = 0
     for (field, idx, src), tr in zip(fields, results):
+        src_cmp = expand_translation_abbreviations(src)
+        # v12.6: repair decimal commas and bare [[99NN]] markers before the number guards.
+        if tr and tr != src:
+            tr = normalize_decimal_commas(src_cmp, tr)
+            tr = restore_bare_period_markers(src_cmp, tr)
         # Accept only a real localization: native script present and not mostly English.
         localized = bool(tr) and _has_native_chars(tr, lang) and not needs_native_script_localization(tr, lang)
         value = tr if localized else src
@@ -3626,8 +3816,13 @@ async def translate_scorecard_from_canonical(
         if value != src and has_placeholder_leak(value):
             # v12.5.1: never serve a leaked/transliterated translation placeholder.
             value = src
+        if field == "metric" and value.strip() == src.strip():
+            # v12.6: a short metric left in English (live Odia HDFC margins / balance sheet)
+            # gets its deterministic native-script label with the same verified numbers.
+            value = localize_known_scorecard_metric(src, lang)
         value = sanitize_hindi_wording(value, lang)
         value = _tidy_page_tag_spacing(value)
+        value = collapse_doubled_closing_parens(value)
         if field == "overall_verdict":
             out["overall_verdict"] = value
         else:
@@ -3689,7 +3884,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "title": "Revenue / Growth Trend",
                 "badge": "green",
                 "metric": "NII ₹34,620 cr (+9.7% YoY) · PAT ₹19,510 cr (+4.7% YoY)",
-                "detail": "Standalone Net Interest Income rose 9.7% YoY to ₹34,620 crore (₹346.2 bn), while PAT grew 4.7% YoY to ₹19,510 crore (₹195.1 bn), or +12.6% YoY excl. treasury trading gains [Page 4].",
+                "detail": "Standalone Net Interest Income rose 9.7% YoY to ₹34,620 crore (₹346.2 bn), while PAT grew 4.7% YoY to ₹19,510 crore (₹195.1 bn), or +12.6% YoY excluding treasury trading gains [Page 4].",
                 "page": 4,
             },
             {
@@ -3747,7 +3942,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "title": "Margin & Profitability Direction",
                 "badge": "amber",
                 "metric": "NIM 4.18% (vs 4.36% Q1 FY27)",
-                "detail": "Net Interest Margin was 4.18% in Q2 FY27 compared to 4.36% in Q1 FY27 (4.28% excl. tax-refund interest) and 4.30% in Q2 FY26 [Page 2].",
+                "detail": "Net Interest Margin was 4.18% in Q2 FY27 compared to 4.36% in Q1 FY27 (4.28% excluding tax-refund interest) and 4.30% in Q2 FY26 [Page 2].",
                 "page": 2,
             },
             {
@@ -4328,6 +4523,138 @@ _CLAIM_MARGIN_RE = re.compile(r"\bmargins?\b|मार्जिन|மார்�
 _CLAIM_PAT_EXPLICIT_RE = re.compile(r"\bpat\b|profit\s+after\s+tax|net\s+profit", re.IGNORECASE)
 
 
+def standalone_pat_amount(index: Any) -> tuple[float, int, str] | None:
+    """v12.6: verified standalone PAT amount for the current quarter, from the same standalone
+    P&L table that prints the verified PAT YoY (HDFC page 4: "Profit after tax" Q2 FY27 195.1,
+    header "P&L (₹ bn)"). Returns (amount, page, unit) with unit "bn" or "crore"."""
+    try:
+        chunks = list(index.chunks)
+    except Exception:
+        return None
+    found: dict[tuple[float, str], int] = {}
+    for ch in chunks:
+        text = (ch.text or "") + "\n" + "\n".join(ch.tables_md or [])
+        if standalone_pat_yoy(text) is None:
+            continue
+        header: list[str] | None = None
+        unit = ""
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped.startswith("|"):
+                header = None
+                continue
+            cells = _split_md_row(stripped)
+            if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+                continue
+            low = [c.strip().lower() for c in cells]
+            if any(re.search(r"p\s*&\s*l|income statement", c) for c in low) and any("yoy" in c for c in low):
+                header = low
+                unit = "bn" if re.search(r"\bbn\b|billion", cells[0], re.I) else ("crore" if re.search(r"crore|\bcr\b", cells[0], re.I) else "")
+                continue
+            if header is None or not cells:
+                continue
+            if not re.fullmatch(r"profit after tax(?: \(pat\))?", cells[0].strip(), re.IGNORECASE):
+                continue
+            qoq_idx = next((i for i, c in enumerate(header) if "qoq" in c or "q-o-q" in c), None)
+            if qoq_idx is None or qoq_idx < 2 or qoq_idx - 1 >= len(cells) or unit not in {"bn", "crore"}:
+                continue
+            m = re.fullmatch(r"\(?\s*(?:₹\s*)?(\d[\d,]*(?:\.\d+)?)\s*\)?", cells[qoq_idx - 1].strip())
+            if not m or "(" in cells[qoq_idx - 1]:
+                continue
+            found[(float(m.group(1).replace(",", "")), unit)] = int(ch.page)
+    if len(found) != 1:
+        return None
+    (amount, unit), page = next(iter(found.items()))
+    return amount, page, unit
+
+
+_PAT_AMOUNT_TEMPLATES: dict[str, str] = {
+    "en-IN": "Standalone {company} PAT: ₹ {amount} crore [Page {page}].",
+    "hi-IN": "स्टैंडअलोन {company} का PAT ₹ {amount} करोड़ [Page {page}].",
+    "mr-IN": "स्टँडअलोन {company} चा PAT ₹ {amount} करोड़ [Page {page}].",
+    "ta-IN": "தனித்தனி {company} PAT ₹ {amount} கோடி [Page {page}].",
+    "te-IN": "స్టాండలోన్ {company} PAT ₹ {amount} కోట్లు [Page {page}].",
+    "kn-IN": "ಸ್ಟ್ಯಾಂಡ್‌ಅಲೋನ್ {company} PAT ₹ {amount} ಕೋಟಿ [Page {page}].",
+    "bn-IN": "স্ট্যান্ডঅ্যালোন {company} PAT ₹ {amount} কোটি [Page {page}].",
+    "gu-IN": "સ્ટેન્ડઅલોન {company} PAT ₹ {amount} કરોડ [Page {page}].",
+    "ml-IN": "സ്റ്റാൻഡ്അലോൺ {company} PAT ₹ {amount} കോടി [Page {page}].",
+    "pa-IN": "ਸਟੈਂਡਅਲੋਨ {company} PAT ₹ {amount} ਕਰੋੜ [Page {page}].",
+    "od-IN": "ଷ୍ଟାଣ୍ଡଆଲୋନ୍ {company} PAT ₹ {amount} କୋଟି [Page {page}].",
+}
+
+
+def _indian_group_amount(value: float) -> str:
+    if abs(value - round(value)) < 1e-9:
+        return _indian_group(str(int(round(value))))
+    whole, frac = f"{value:.2f}".rstrip("0").split(".")
+    return _indian_group(whole) + "." + frac
+
+
+_STANDALONE_PAT_AMOUNT_SKIP_RE = re.compile(
+    r"\bconsolidated\b|\bQoQ\b|\bQ-o-Q\b|quarter[-\s]on[-\s]quarter|\bsequential(?:ly)?\b|"
+    r"\bHDFC\s+Life\b|\bHDFC\s+Ergo\b|समेकित|तिमाही\s*दर\s*तिमाही|தொகுக்கப்பட்ட|ஒருங்கிணைந்த",
+    re.IGNORECASE,
+)
+
+
+def include_standalone_pat_amount_in_claim(
+    fields: dict[str, Any],
+    claim: str,
+    pat_page: tuple[float, int] | None,
+    pat_amount: tuple[float, int, str] | None,
+    language_code: str = "en-IN",
+    company: str = "",
+) -> dict[str, Any]:
+    """v12.6: an Indic Check-a-Tip on a parent PAT growth claim that states the verified
+    standalone PAT YoY (HDFC 4.7% YoY [Page 4]) should also state the verified standalone PAT
+    amount (₹ 19,510 करोड़) when that amount is absent.
+
+    Live Hindi marked the 20% claim FALSE and cited 4.7% YoY [Page 4] but never gave the
+    ₹ 19,510 करोड़ standalone PAT; live Tamil did. Only parent PAT claims qualify (never PBT,
+    operating profit, EBITDA, margin, or a subsidiary), and only when the response already
+    states the verified standalone YoY.
+    """
+    out = dict(fields)
+    out["_amount_added"] = False
+    if pat_page is None or pat_amount is None:
+        return out
+    if not _PROFIT_TERM_RE.search(claim or "") or _SUBSIDIARY_NAME_RE.search(claim or ""):
+        return out
+    # v12.6 review: the amount is the standalone, year-on-year parent PAT, so never add it to
+    # consolidated, QoQ / sequential, HDFC Life or HDFC Ergo claims.
+    if _STANDALONE_PAT_AMOUNT_SKIP_RE.search(claim or ""):
+        return out
+    if _CLAIM_MARGIN_RE.search(claim or "") or (
+        _CLAIM_NON_PAT_METRIC_RE.search(claim or "") and not _CLAIM_PAT_EXPLICIT_RE.search(claim or "")
+    ):
+        return out
+    pct_s = f"{pat_page[0]:g}"
+    joined = " ".join(str(out.get(k) or "") for k in ("headline", "explanation", "actual_filing_fact"))
+    joined_ascii = ascii_digits(joined)
+    if not re.search(r"(?<![\d.])" + re.escape(pct_s) + r"\s*%", joined_ascii):
+        return out
+    amount, page, unit = pat_amount
+    crore = amount * 100.0 if unit == "bn" else amount
+    crore_s = _indian_group_amount(crore)
+    bn_s = f"{amount:g}"
+    present = {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", joined_ascii)}
+    if crore_s.replace(",", "") in present or (unit == "bn" and bn_s in present):
+        return out
+    template = _PAT_AMOUNT_TEMPLATES.get(language_code, _PAT_AMOUNT_TEMPLATES["en-IN"])
+    sentence = template.format(company=company or "", amount=crore_s, page=page).replace("  ", " ")
+    if language_code in {"hi-IN", "mr-IN"} and sentence.endswith("."):
+        sentence = sentence[:-1] + "।"
+    key = "actual_filing_fact" if str(out.get("actual_filing_fact") or "").strip() else "explanation"
+    out[key] = (str(out.get(key) or "").rstrip() + " " + sentence).strip()
+    if page:
+        pages = [int(p) for p in (out.get("cited_pages") or []) if str(p).isdigit()]
+        if page not in pages:
+            pages.append(page)
+        out["cited_pages"] = sorted(set(pages))
+    out["_amount_added"] = True
+    return out
+
+
 def state_standalone_pat_yoy_in_claim(
     fields: dict[str, Any],
     claim: str,
@@ -4421,8 +4748,11 @@ async def verify_claim_against_filing(
 
     sarvam = client or SarvamClient()
     query = f"{company} {claim}"
+    emb_status: dict[str, Any] = {}
     if sarvam.is_configured and hasattr(sarvam, "embed_documents"):
-        retrieved = await index.retrieve_semantic(query, top_k=5, client=sarvam)
+        _emb_t0 = time.perf_counter()
+        retrieved = await index.retrieve_semantic(query, top_k=5, client=sarvam, status=emb_status)
+        emb_status["latency_ms"] = (time.perf_counter() - _emb_t0) * 1000
     else:
         retrieved = index.retrieve(query, top_k=5)
     if retrieved and all(c.page != 1 for c, _ in retrieved):
@@ -4554,6 +4884,17 @@ async def verify_claim_against_filing(
     )
     pat_yoy_stated = bool(_stated.pop("_stated", False))
     res_data.update(_stated)
+    # v12.6: also state the verified standalone PAT amount when the YoY is cited without it.
+    _amount = include_standalone_pat_amount_in_claim(
+        {k: res_data[k] for k in ("headline", "explanation", "actual_filing_fact", "cited_pages")},
+        claim,
+        _pat_page,
+        standalone_pat_amount(index) if _pat_page is not None else None,
+        lang,
+        company,
+    )
+    pat_amount_added = bool(_amount.pop("_amount_added", False))
+    res_data.update(_amount)
     for _k in ("headline", "explanation", "actual_filing_fact"):
         res_data[_k] = cleanup_money_unit_echoes(
             localize_indic_money_text(
@@ -4640,7 +4981,7 @@ async def verify_claim_against_filing(
             "latency_ms": prism_res.get("latency_ms", 0.0),
         },
         "grounding": grounding,
-        "pipeline_trace": trace,
+        "pipeline_trace": insert_embeddings_trace(trace, emb_status),
         "latency_ms": latency_ms,
         "model": model_used,
     }
@@ -5438,7 +5779,8 @@ def clean_scorecard_units(payload: dict[str, Any], source_text: str = "") -> dic
             t = restore_rounded_crore_precision(t, source_text)
             # v12.5 P1: "$2,595 million" must never surface as "25.9 करोड़ डॉलर".
             t = restore_usd_million_amounts(t, source_text)
-        return cleanup_money_unit_echoes(t)
+        # v12.6: "(+9.7% YoY))" -> "(+9.7% YoY)".
+        return collapse_doubled_closing_parens(cleanup_money_unit_echoes(t))
 
     for key in ("overall_verdict", "spoken_summary", "explanation"):
         if isinstance(out.get(key), str):
@@ -5450,6 +5792,10 @@ def clean_scorecard_units(payload: dict[str, Any], source_text: str = "") -> dic
             for key in ("metric", "detail", "watch_out"):
                 if isinstance(item.get(key), str):
                     item[key] = _fix(item[key])
+            # v12.6: cached Indic scorecards that kept an English short metric get the
+            # deterministic native-script label (same verified numbers).
+            if lang in _NATIVE_SCRIPT_RANGES and isinstance(item.get("metric"), str):
+                item["metric"] = localize_known_scorecard_metric(item["metric"], lang)
         items.append(item)
     if "items" in out:
         out["items"] = items

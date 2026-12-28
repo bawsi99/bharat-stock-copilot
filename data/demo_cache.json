@@ -57,42 +57,42 @@
         "language_code": "hi-IN",
         "flags": [
           {
-            "title": "Non-interest income mein YoY girawat",
+            "title": "गैर-ब्याज आय में YoY गिरावट",
             "severity": "medium",
-            "metric": "Non-interest income -3.6% YoY",
-            "detail": "Non-interest income Q2 FY27 mein Q2 FY26 ke muqable 3.6% kam hai, jo income diversification par pressure dikhata hai [Page 4].",
+            "metric": "गैर-ब्याज आय -3.6% YoY",
+            "detail": "गैर-ब्याज आय Q2 FY27 में Q2 FY26 की तुलना में 3.6% कम है, जो आय विविधीकरण पर दबाव दिखाती है [Page 4].",
             "page": 4
           },
           {
-            "title": "Provisions mein sharp QoQ uchhal",
+            "title": "प्रावधानों में तेज QoQ उछाल",
             "severity": "high",
-            "metric": "Provisions +16.8% QoQ",
-            "detail": "Provisions Q1 FY27 ke ₹ 30.6 bn se Q2 FY27 mein 16.8% badhkar ₹ 35.7 bn ho gaye hain, jo asset quality risk ka sanket hai [Page 4].",
+            "metric": "प्रावधान +16.8% QoQ",
+            "detail": "प्रावधान Q1 FY27 के ₹ 30.6 bn से Q2 FY27 में 16.8% बढ़कर ₹ 35.7 bn हो गए हैं, जो परिसंपत्ति गुणवत्ता जोखिम का संकेत है [Page 4].",
             "page": 4
           },
           {
-            "title": "Total provisions stock mein bhaari badhotari",
+            "title": "कुल प्रावधान स्टॉक में भारी बढ़ोतरी",
             "severity": "high",
-            "metric": "Total provisions stock ₹ 735 bn (Sep'26)",
-            "detail": "Provisions ka total stock Sep'20 proforma ke ₹ 220 bn se badhkar Sep'26 mein ₹ 735 bn ho gaya hai, jo badhte risk cover ko darshata hai [Page 42].",
+            "metric": "कुल प्रावधान स्टॉक ₹ 735 bn (Sep'26)",
+            "detail": "प्रावधानों का कुल स्टॉक Sep'20 proforma के ₹ 220 bn से बढ़कर Sep'26 में ₹ 735 bn हो गया है, जो बढ़ते जोखिम कवर को दर्शाता है [Page 42].",
             "page": 42
           },
           {
-            "title": "Operating expenses ka tezi se badhna",
+            "title": "परिचालन व्यय का तेजी से बढ़ना",
             "severity": "medium",
-            "metric": "Operating expenses +4.3% QoQ",
-            "detail": "Operating expenses Q1 FY27 ke ₹ 181.9 bn se Q2 FY27 mein 4.3% badhkar ₹ 189.7 bn ho gaye hain, jisse cost control par sawal uthte hain [Page 4].",
+            "metric": "परिचालन व्यय +4.3% QoQ",
+            "detail": "परिचालन व्यय Q1 FY27 के ₹ 181.9 bn से Q2 FY27 में 4.3% बढ़कर ₹ 189.7 bn हो गए हैं, जिससे लागत नियंत्रण पर सवाल उठते हैं [Page 4].",
             "page": 4
           },
           {
-            "title": "Net interest margin (NIM) ka kam hona",
+            "title": "शुद्ध ब्याज मार्जिन (NIM) का कम होना",
             "severity": "watch",
-            "metric": "Net interest margin 3.16%",
-            "detail": "Net interest margin (NIM) 3.16% par hai aur IEA NIM 3.32% hai, jo interest rate environment ke karan margin compression ka risk dikhata hai [Page 3].",
+            "metric": "शुद्ध ब्याज मार्जिन 3.16%",
+            "detail": "शुद्ध ब्याज मार्जिन (NIM) 3.16% पर है और IEA NIM 3.32% है, जो ब्याज दर परिवेश के कारण मार्जिन संकुचन का जोखिम दिखाता है [Page 3].",
             "page": 3
           }
         ],
-        "spoken_summary": "HDFC Bank ke Q2 FY27 filing mein provisions 16.8% QoQ badhkar ₹ 35.7 bn hue hain aur total stock ₹ 735 bn hai, jo high severity red flag hai. Saath hi non-interest income -3.6% YoY giri hai aur operating expenses 4.3% QoQ badhe hain. NIM 3.16% par stable hai. Investors ko in cost aur provision trends par dhyan dena chahiye.",
+        "spoken_summary": "HDFC Bank की Q2 FY27 फाइलिंग में प्रावधान 16.8% QoQ बढ़कर ₹ 35.7 bn हुए हैं और कुल स्टॉक ₹ 735 bn है, जो उच्च गंभीरता वाला रेड फ्लैग है। साथ ही गैर-ब्याज आय -3.6% YoY गिरी है और परिचालन व्यय 4.3% QoQ बढ़े हैं। NIM 3.16% पर स्थिर है। निवेशकों को इन लागत और प्रावधान रुझानों पर ध्यान देना चाहिए।",
         "citations": [
           {
             "page": 3,

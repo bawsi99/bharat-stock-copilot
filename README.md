@@ -22,6 +22,13 @@ Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Man
 
 > **2027 Money Resolution — *"Never buy a stock without checking the actual filing first."*** (*Read the filing before you buy.*) Built for Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns 300-page BSE/NSE releases into a 60-second pre-buy discipline check in your own Indian language, backed by clickable PDF page citations and zero-hallucination guardrails.
 
+### New in v12.6 — Indic polish and honest retrieval trace
+- **Cleaner Indic scorecards:** "excl." / "incl." are expanded to "excluding" / "including" before Mayura, so Hindi, Tamil, and Odia growth lines no longer split into broken sentences, and unmatched doubled closing parentheses such as "(+9.7% YoY))" are removed.
+- **Devanagari Hindi red flags:** the cached Hindi HDFC Bank red flags are rewritten in Devanagari with the same figures and page citations, and live Hindi red-flag prompts ask for Devanagari instead of romanized Hinglish.
+- **Odia metric labels:** decimal commas and bare translation markers no longer make a correct Odia translation fail the number checks, and a short HDFC metric left in English is shown with a native-script label copied from the verified English numbers. The invented-number guard is unchanged.
+- **Hindi Check a Tip:** a parent PAT growth verdict that cites standalone PAT growth of 4.7% YoY [Page 4] also states the verified standalone PAT of ₹ 19,510 करोड़.
+- **Honest trace:** "Token Factory Embeddings" appears in the pipeline trace only when embeddinggemma-2 similarity actually reranked retrieved chunks, never on the lexical BM25 fallback.
+
 ### New in v12.5 — 11-language-first research workspace
 - **11-language-first Stranger Test rebuild:** the landing page opens with a native-script picker for all 11 languages (English + 10 Indian languages, including Odia `od-IN`). The whole UI — landing, workspace, Before You Buy scorecard, citations, and mobile labels — switches instantly on the client, and a question typed in an Indic script is answered in that script.
 - **Zero-English-flip Indic audio:** 60-second Hindi and other Indic audio briefs stay in the native script end to end, with Latin/Hinglish finance phrases rewritten before **Bulbul TTS** speaks them.
@@ -208,7 +215,7 @@ Evaluated across 108 pages of official Q2 FY27 Nifty 50 filings (**HDFC Bank**, 
 
 | Measure | Result |
 | --- | --- |
-| Automated offline pytest suite | 642 passing pytest tests, 0 failures (`pytest -q`) |
+| Automated offline pytest suite | 688 passing pytest tests, 0 failures (`pytest -q`) |
 | Unified NSE + BSE instrument master | 5,738 companies (3,266 NSE · 5,017 BSE · 2,472 BSE-only) |
 | Typeahead search latency | ~11–13 ms per query |
 | Grounding on the curated live benchmark set | 0 ungrounded figures across 41 measured cases |

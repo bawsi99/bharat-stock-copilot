@@ -62,6 +62,30 @@ _PERIOD_TERM_RE = re.compile(
 )
 
 
+# v12.6: "excl." / "incl." abbreviations carry a sentence-ending period, so Mayura split
+# "+12.6% YoY excl. treasury trading gains" into two broken sentences (live Hindi:
+# "... +12.6% YoY बिना शर्त बढ़ गया। कोष व्यापार लाभ।"). Expand them before translation.
+_ABBREV_EXPANSIONS = {"excl": "excluding", "incl": "including"}
+_ABBREV_RE = re.compile(r"\b(excl|incl)\.(?=\s|$|[,;:)\]])", re.IGNORECASE)
+
+
+def expand_translation_abbreviations(text: str) -> str:
+    """Expand "excl." -> "excluding" and "incl." -> "including" (capitalization kept)."""
+    if not text or "." not in text:
+        return text
+
+    def _sub(m: re.Match[str]) -> str:
+        word = m.group(1)
+        full = _ABBREV_EXPANSIONS[word.lower()]
+        if word.isupper():
+            return full.upper()
+        if word[0].isupper():
+            return full.capitalize()
+        return full
+
+    return _ABBREV_RE.sub(_sub, text)
+
+
 def _protect_fiscal_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
     """Replace fiscal period tags (e.g. 'Q2 FY27') and YoY/QoQ terms with numeric markers.
 
@@ -712,7 +736,7 @@ class SarvamClient:
         """Translate text across Indian languages using Mayura (POST /translate)."""
         t0 = time.perf_counter()
         chosen_model = model or self.translate_model
-        clean_text = text.strip()[:1000]
+        clean_text = expand_translation_abbreviations(text.strip())[:1000]
         protected_text, fiscal_tokens = _protect_fiscal_tokens(clean_text)
         # Fiscal-token placeholders are longer than the tags they replace, so a 1000-char
         # input can exceed Mayura's 1000-char limit after protection (HTTP 400). Trim the

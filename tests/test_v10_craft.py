@@ -20,7 +20,7 @@ def test_benchmarks_endpoint_returns_real_measured_v10_artifact():
     res = client.get("/api/benchmarks")
     assert res.status_code == 200
     body = res.json()
-    assert body["version"] == "v12.5"
+    assert body["version"] == "v12.6"
     det = body["deterministic_local_checks"]
     assert det["languages"]["indian_languages_count"] == 10
     assert det["languages"]["passed"] == det["languages"]["total"]
