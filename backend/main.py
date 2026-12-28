@@ -54,6 +54,7 @@ from backend.rag import (
     refine_ask_payload,
     refine_compare_payload,
     scan_red_flags,
+    is_latin_heavy_red_flags_payload,
     detect_question_language,
     verify_red_flags_direction,
     refine_red_flags_payload,
@@ -1952,7 +1953,10 @@ async def red_flags(req: RedFlagsRequest, request: Request) -> dict[str, Any]:
     if hit is not None:
         # Batch 3 (#7): cached red flags get the same numerical-direction check as fresh scans.
         # v12.5 P1: also fix citation pages and contradictory titles.
-        return refine_red_flags_payload(hit, await _filing_pages_or_none(req.filing_id))
+        # P0.3: a cached non-English scan that is still Latin-heavy (Roman Hinglish) is not served.
+        refined = refine_red_flags_payload(hit, await _filing_pages_or_none(req.filing_id))
+        if not is_latin_heavy_red_flags_payload(refined, req.language_code):
+            return refined
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:

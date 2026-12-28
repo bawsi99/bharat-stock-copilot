@@ -60,39 +60,32 @@
             "title": "गैर-ब्याज आय में YoY गिरावट",
             "severity": "medium",
             "metric": "गैर-ब्याज आय -3.6% YoY",
-            "detail": "गैर-ब्याज आय Q2 FY27 में Q2 FY26 की तुलना में 3.6% कम है, जो आय विविधीकरण पर दबाव दिखाती है [Page 4].",
+            "detail": "गैर-ब्याज आय Q2 FY27 में Q2 FY26 की तुलना में 3.6% कम है, जो आय विविधीकरण पर मध्यम निगरानी है [Page 4].",
             "page": 4
           },
           {
-            "title": "प्रावधानों में तेज QoQ उछाल",
-            "severity": "high",
-            "metric": "प्रावधान +16.8% QoQ",
-            "detail": "प्रावधान Q1 FY27 के ₹ 30.6 bn से Q2 FY27 में 16.8% बढ़कर ₹ 35.7 bn हो गए हैं, जो परिसंपत्ति गुणवत्ता जोखिम का संकेत है [Page 4].",
-            "page": 4
-          },
-          {
-            "title": "कुल प्रावधान स्टॉक में भारी बढ़ोतरी",
-            "severity": "high",
-            "metric": "कुल प्रावधान स्टॉक ₹ 735 bn (Sep'26)",
-            "detail": "प्रावधानों का कुल स्टॉक Sep'20 proforma के ₹ 220 bn से बढ़कर Sep'26 में ₹ 735 bn हो गया है, जो बढ़ते जोखिम कवर को दर्शाता है [Page 42].",
-            "page": 42
-          },
-          {
-            "title": "परिचालन व्यय का तेजी से बढ़ना",
+            "title": "प्रावधानों में QoQ वृद्धि",
             "severity": "medium",
-            "metric": "परिचालन व्यय +4.3% QoQ",
-            "detail": "परिचालन व्यय Q1 FY27 के ₹ 181.9 bn से Q2 FY27 में 4.3% बढ़कर ₹ 189.7 bn हो गए हैं, जिससे लागत नियंत्रण पर सवाल उठते हैं [Page 4].",
+            "metric": "प्रावधान +16.8% QoQ",
+            "detail": "प्रावधान Q1 FY27 के ₹ 30.6 bn से Q2 FY27 में 16.8% बढ़कर ₹ 35.7 bn हुए हैं। सालाना वृद्धि केवल 2.1% है, इसलिए यह मौजूदा तिमाही का भारी झटका नहीं है [Page 4].",
             "page": 4
           },
           {
-            "title": "शुद्ध ब्याज मार्जिन (NIM) का कम होना",
+            "title": "परिचालन व्यय में मामूली QoQ बढ़त",
+            "severity": "watch",
+            "metric": "परिचालन व्यय +4.3% QoQ",
+            "detail": "परिचालन व्यय Q1 FY27 के ₹ 181.9 bn से Q2 FY27 में 4.3% बढ़कर ₹ 189.7 bn हुए हैं। यह खर्च की सामान्य बढ़त है [Page 4].",
+            "page": 4
+          },
+          {
+            "title": "शुद्ध ब्याज मार्जिन (NIM) में हल्की नरमी",
             "severity": "watch",
             "metric": "शुद्ध ब्याज मार्जिन 3.16%",
-            "detail": "शुद्ध ब्याज मार्जिन (NIM) 3.16% पर है और IEA NIM 3.32% है, जो ब्याज दर परिवेश के कारण मार्जिन संकुचन का जोखिम दिखाता है [Page 3].",
+            "detail": "शुद्ध ब्याज मार्जिन (NIM) 3.16% पर है और IEA NIM 3.32% है, जो Q2 FY26 के 3.3% से थोड़ा नरम है [Page 3].",
             "page": 3
           }
         ],
-        "spoken_summary": "HDFC Bank की Q2 FY27 फाइलिंग में प्रावधान 16.8% QoQ बढ़कर ₹ 35.7 bn हुए हैं और कुल स्टॉक ₹ 735 bn है, जो उच्च गंभीरता वाला रेड फ्लैग है। साथ ही गैर-ब्याज आय -3.6% YoY गिरी है और परिचालन व्यय 4.3% QoQ बढ़े हैं। NIM 3.16% पर स्थिर है। निवेशकों को इन लागत और प्रावधान रुझानों पर ध्यान देना चाहिए।",
+        "spoken_summary": "HDFC Bank की Q2 FY27 फाइलिंग स्थिर है। गैर-ब्याज आय 3.6% YoY कम है, प्रावधान 16.8% QoQ बढ़कर ₹ 35.7 bn हुए हैं पर YoY केवल 2.1% बढ़े हैं, परिचालन व्यय 4.3% QoQ बढ़े हैं, और NIM 3.16% है जो एक साल पहले के 3.3% से थोड़ा नरम है। ये मध्यम निगरानी के बिंदु हैं।",
         "citations": [
           {
             "page": 3,
@@ -109,22 +102,83 @@
             "snippet": "STANDALONE HDFC BANK Income statement HDFC Bank Presentation Q2 FY2027 Certain figures reported above will not add-up due to rounding",
             "filing_id": "hdfc_bank_q2_fy27",
             "company": "HDFC Bank"
+          }
+        ],
+        "grounding": {
+          "checked_count": 12,
+          "ungrounded_numbers": [],
+          "hallucination_free": true
+        },
+        "latency_ms": 2077.7,
+        "model": "sarvam-105b"
+      }
+    },
+    {
+      "endpoint": "red-flags",
+      "filing_ids": [
+        "hdfc_bank_q2_fy27"
+      ],
+      "question": "",
+      "language_code": "en-IN",
+      "source": "p0.3-current-quarter",
+      "response": {
+        "filing_id": "hdfc_bank_q2_fy27",
+        "language_code": "en-IN",
+        "flags": [
+          {
+            "title": "Non-interest income dipped year on year",
+            "severity": "medium",
+            "metric": "Non-interest income -3.6% YoY",
+            "detail": "Non-interest income in Q2 FY27 was 3.6% lower than Q2 FY26. A moderate watch-out, not a current-quarter break [Page 4].",
+            "page": 4
           },
           {
-            "page": 42,
-            "chunk_id": "hdfc_bank_q2_fy27_p42_c0",
-            "score": 0.6375,
-            "snippet": "HDFC BANK Capital and Risk Metrics: remains strong, built further resiliency Maintained strong capital ratios Characteristic | CET 1 | Total CAR & Sep'20 | 17.0% | 19.1% & Sep'26 | 17.1% | 18.9% Low GNPA ratio; further i",
+            "title": "Provisions rose quarter on quarter",
+            "severity": "medium",
+            "metric": "Provisions +16.8% QoQ",
+            "detail": "Provisions increased 16.8% QoQ from ₹30.6 bn in Q1 FY27 to ₹35.7 bn in Q2 FY27. Year on year the increase is only 2.1% from ₹35.0 bn in Q2 FY26, so this is a sequential uptick rather than a high-severity asset-quality break [Page 4].",
+            "page": 4
+          },
+          {
+            "title": "Operating expenses grew modestly",
+            "severity": "watch",
+            "metric": "Operating expenses +4.3% QoQ",
+            "detail": "Operating expenses rose 4.3% QoQ from ₹181.9 bn in Q1 FY27 to ₹189.7 bn in Q2 FY27. Cost growth is modest beside revenue growth [Page 4].",
+            "page": 4
+          },
+          {
+            "title": "Net interest margin eased slightly",
+            "severity": "watch",
+            "metric": "NIM 3.16% versus 3.3% YoY",
+            "detail": "Net interest margin stood at 3.16% (3.32% on interest-earning assets), easing from 3.3% in Q2 FY26. A moderate margin watch on a still-healthy bank [Page 3].",
+            "page": 3
+          }
+        ],
+        "spoken_summary": "HDFC Bank's Q2 FY27 filing stays healthy. Watch a 3.6% YoY dip in non-interest income, a QoQ provision uptick to ₹35.7 bn that is only 2.1% YoY, modest 4.3% QoQ expense growth, and NIM at 3.16% versus 3.3% a year ago. None of these is a high-severity current-quarter break.",
+        "citations": [
+          {
+            "page": 3,
+            "chunk_id": "hdfc_bank_q2_fy27_p3_c0",
+            "score": 0.8359,
+            "snippet": "STANDALONE HDFC BANK Key financial parameters for Q2 FY27 The image is an infographic that presents financial data for a company. It is divided into two columns, each containing four sections. Each section has an icon, a",
+            "filing_id": "hdfc_bank_q2_fy27",
+            "company": "HDFC Bank"
+          },
+          {
+            "page": 4,
+            "chunk_id": "hdfc_bank_q2_fy27_p4_c0",
+            "score": 0.6548,
+            "snippet": "STANDALONE HDFC BANK Income statement HDFC Bank Presentation Q2 FY2027 Certain figures reported above will not add-up due to rounding",
             "filing_id": "hdfc_bank_q2_fy27",
             "company": "HDFC Bank"
           }
         ],
         "grounding": {
-          "checked_count": 17,
+          "checked_count": 12,
           "ungrounded_numbers": [],
           "hallucination_free": true
         },
-        "latency_ms": 2077.7,
+        "latency_ms": 1800.0,
         "model": "sarvam-105b"
       }
     },

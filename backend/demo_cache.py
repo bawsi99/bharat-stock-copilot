@@ -17,7 +17,13 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from backend.rag import COMPARE_CACHE_SCHEMA_VERSION, SCORECARD_CACHE_SCHEMA_VERSION, has_expected_script, looks_like_raw_json
+from backend.rag import (
+    COMPARE_CACHE_SCHEMA_VERSION,
+    SCORECARD_CACHE_SCHEMA_VERSION,
+    has_expected_script,
+    is_latin_heavy_red_flags_payload,
+    looks_like_raw_json,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SEED_CACHE_PATH = ROOT_DIR / "data" / "demo_cache.json"
@@ -100,6 +106,12 @@ def is_valid_cacheable_response(
                 return False
             combined_parts.append(f"{title} {detail}")
         if not has_expected_script(" ".join(combined_parts), lang):
+            return False
+        # P0.3: never cache Roman Hinglish or other Latin-heavy non-English red flags.
+        if is_latin_heavy_red_flags_payload(
+            {"flags": flags, "spoken_summary": summary, "language_code": lang},
+            lang,
+        ):
             return False
         return True
 

@@ -1783,6 +1783,8 @@ async def answer_question(
     citations = [] if abstained else _dedupe_citations(citations)
     answer_text = sanitize_hindi_wording(answer_text, language_code)
     spoken_summary = sanitize_hindi_wording(spoken_summary, language_code)
+    answer_text = repair_indic_financial_semantics(answer_text, language_code, answer_text)
+    spoken_summary = repair_indic_financial_semantics(spoken_summary, language_code, spoken_summary)
     grounding = verify_numeric_grounding(answer_text, context_text)
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
     trace_steps = [
@@ -1998,6 +2000,8 @@ async def compare_filings(
 
     answer_text = sanitize_hindi_wording(answer_text, language_code)
     spoken_summary = sanitize_hindi_wording(spoken_summary, language_code)
+    answer_text = repair_indic_financial_semantics(answer_text, language_code, answer_text)
+    spoken_summary = repair_indic_financial_semantics(spoken_summary, language_code, spoken_summary)
     # v12.3: deterministic unit-scale + table localization before numeric grounding.
     scale = verify_compare_unit_scale(answer_text, combined_context)
     answer_text = scale["text"]
@@ -2607,6 +2611,238 @@ def is_romanized_hindi(text: str) -> bool:
     return devanagari / (devanagari + letters_latin) < 0.25
 
 
+# P0.3: native-script ratio for Red Flags. hi-IN is included here even though
+# STRICT_NATIVE_SCRIPT_RANGES still allows Hinglish in ordinary Q&A.
+RED_FLAG_NATIVE_SCRIPT_RANGES: dict[str, tuple[str, int, int]] = {
+    "hi-IN": ("Devanagari", 0x0900, 0x097F),
+    "mr-IN": ("Devanagari", 0x0900, 0x097F),
+    "bn-IN": ("Bengali", 0x0980, 0x09FF),
+    "pa-IN": ("Gurmukhi", 0x0A00, 0x0A7F),
+    "gu-IN": ("Gujarati", 0x0A80, 0x0AFF),
+    "od-IN": ("Odia", 0x0B00, 0x0B7F),
+    "ta-IN": ("Tamil", 0x0B80, 0x0BFF),
+    "te-IN": ("Telugu", 0x0C00, 0x0C7F),
+    "kn-IN": ("Kannada", 0x0C80, 0x0CFF),
+    "ml-IN": ("Malayalam", 0x0D00, 0x0D7F),
+}
+
+# Figures, fiscal tags, and company names may stay in Latin. Everything else in a
+# non-English Red Flag must be native script.
+_RED_FLAG_ALLOWED_LATIN_RE = re.compile(
+    r"\b(?:YoY|QoQ|Q-o-Q|Y-o-Y|Q[1-4]|FY\d{2,4}|NIM|NII|IEA|GNPA|NNPA|NPA|PAT|EPS|"
+    r"ROA|ROE|CET1|CAR|HDFC|ICICI|SBI|RBI|BSE|NSE|Page|bn|cr|Rs|INR|Bank)\b",
+    re.IGNORECASE,
+)
+
+# Multi-year proforma stock (Sep'20 provision stock vs today) is not a current-quarter red flag.
+_STALE_PROFORMA_RE = re.compile(
+    r"(?:sep(?:t(?:ember)?)?\.?\s*['’]?\s*20\b|september\s+2020|\bproforma\b)",
+    re.IGNORECASE,
+)
+_CURRENT_COMPARE_RE = re.compile(
+    r"\b(?:qoq|yoy|q-o-q|y-o-y|quarter[- ]on[- ]quarter|year[- ]on[- ]year)\b",
+    re.IGNORECASE,
+)
+_MODEST_HDFC_PROVISION_RE = re.compile(r"\bprovisions?\b|प्रावधान|கடன் ஒதுக்கீடு", re.IGNORECASE)
+_MODEST_HDFC_WATCH_RE = re.compile(
+    r"\bNIM\b|net interest margin|non[- ]interest|other income|operating expense|"
+    r"शुद्ध ब्याज|गैर-ब्याज|परिचालन व्यय|வட்டி விளிம்பு|லாப வரம்பு",
+    re.IGNORECASE,
+)
+_GENUINE_STRESS_RE = re.compile(r"\b(?:gnpa|nnpa|fraud|default)\b|gross\s+npa|net\s+npa", re.IGNORECASE)
+
+
+def native_script_letter_counts(text: str, language_code: str) -> tuple[int, int]:
+    """Return (native_letters, latin_letters) after stripping allowed finance tokens."""
+    spec = RED_FLAG_NATIVE_SCRIPT_RANGES.get(language_code or "")
+    if spec is None:
+        return (0, 0)
+    _, lo, hi = spec
+    cleaned = _BRACKET_PAGE_BLOCK_RE.sub(" ", str(text or ""))
+    cleaned = _RED_FLAG_ALLOWED_LATIN_RE.sub(" ", cleaned)
+    native = sum(1 for ch in cleaned if lo <= ord(ch) <= hi)
+    latin = sum(1 for ch in cleaned if ("A" <= ch <= "Z") or ("a" <= ch <= "z"))
+    return native, latin
+
+
+def native_script_ratio(text: str, language_code: str) -> float:
+    """Share of native-script letters among letters that count. 1.0 for English or token-only text."""
+    if (language_code or "") not in RED_FLAG_NATIVE_SCRIPT_RANGES:
+        return 1.0
+    native, latin = native_script_letter_counts(text, language_code)
+    total = native + latin
+    if total == 0:
+        return 1.0
+    return native / total
+
+
+def is_latin_heavy_red_flag_text(
+    text: str,
+    language_code: str,
+    *,
+    min_latin: int = 8,
+    min_native_share: float = 0.55,
+) -> bool:
+    """P0.3: True when non-English Red Flag prose is mostly Latin (Roman Hinglish and the like)."""
+    if (language_code or "") not in RED_FLAG_NATIVE_SCRIPT_RANGES:
+        return False
+    native, latin = native_script_letter_counts(text, language_code)
+    if latin < min_latin:
+        return False
+    return (native / (native + latin)) < min_native_share
+
+
+def _red_flag_text_parts(payload: dict[str, Any]) -> list[str]:
+    parts = [str(payload.get("spoken_summary") or "")]
+    for flag in payload.get("flags") or []:
+        if isinstance(flag, dict):
+            parts.extend(str(flag.get(k) or "") for k in ("title", "metric", "detail"))
+    return [p for p in parts if p.strip()]
+
+
+def is_latin_heavy_red_flags_payload(payload: dict[str, Any] | None, language_code: str | None = None) -> bool:
+    """True when any Red Flag field is Latin-heavy for the requested non-English language."""
+    if not isinstance(payload, dict):
+        return False
+    lang = language_code or str(payload.get("language_code") or "en-IN")
+    if lang not in RED_FLAG_NATIVE_SCRIPT_RANGES:
+        return False
+    return any(is_latin_heavy_red_flag_text(part, lang) for part in _red_flag_text_parts(payload))
+
+
+def _flag_blob(flag: dict[str, Any]) -> str:
+    return " ".join(str(flag.get(k) or "") for k in ("title", "metric", "detail"))
+
+
+def is_stale_proforma_stock_flag(flag: dict[str, Any]) -> bool:
+    """A Sep'20 / proforma stock comparison that is not also a current YoY or QoQ move."""
+    if not isinstance(flag, dict):
+        return False
+    blob = _flag_blob(flag)
+    if not _STALE_PROFORMA_RE.search(blob):
+        return False
+    return _CURRENT_COMPARE_RE.search(blob) is None
+
+
+def _drop_stale_proforma_sentences(text: str) -> str:
+    if not text or not _STALE_PROFORMA_RE.search(text):
+        return text
+    parts = re.split(r"(?<=[।.!?])\s+", text.strip())
+    kept = [part for part in parts if part and not _STALE_PROFORMA_RE.search(part)]
+    cleaned = " ".join(kept).strip()
+    return cleaned or text
+
+
+def _calibrate_hdfc_severity(flag: dict[str, Any], filing_id: str) -> dict[str, Any]:
+    """Healthy-bank items (NIM drift, provision uptick, non-interest dip) are not high severity."""
+    if "hdfc_bank" not in (filing_id or ""):
+        return flag
+    if str(flag.get("severity") or "").lower() != "high":
+        return flag
+    blob = _flag_blob(flag)
+    if _GENUINE_STRESS_RE.search(blob):
+        return flag
+    if _MODEST_HDFC_PROVISION_RE.search(blob):
+        flag["severity"] = "medium"
+    elif _MODEST_HDFC_WATCH_RE.search(blob):
+        flag["severity"] = "watch"
+    elif _STALE_PROFORMA_RE.search(blob):
+        flag["severity"] = "watch"
+    return flag
+
+
+def guard_red_flag_comparison_period(payload: dict[str, Any]) -> dict[str, Any]:
+    """Drop multi-year proforma stock flags and keep HDFC severities aligned with Before You Buy.
+
+    Red Flags must be grounded in the current filing's YoY/QoQ window (this quarter versus
+    the year-ago quarter or the immediately previous quarter). A Sep'20 proforma provision
+    stock is balance-sheet coverage built over many years, not a current-quarter break.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("flags"), list):
+        return payload
+    filing_id = str(payload.get("filing_id") or "")
+    out = dict(payload)
+    kept: list[Any] = []
+    dropped = False
+    for flag in payload["flags"]:
+        if not isinstance(flag, dict):
+            kept.append(flag)
+            continue
+        if is_stale_proforma_stock_flag(flag):
+            dropped = True
+            continue
+        item = dict(flag)
+        if _STALE_PROFORMA_RE.search(_flag_blob(item)) and str(item.get("severity") or "").lower() == "high":
+            item["severity"] = "watch"
+        kept.append(_calibrate_hdfc_severity(item, filing_id))
+    if not kept and payload["flags"]:
+        # Never wipe the card; downgrade the historical stock notes instead of dropping all of them.
+        kept = []
+        for flag in payload["flags"]:
+            if not isinstance(flag, dict):
+                kept.append(flag)
+                continue
+            item = dict(flag)
+            if str(item.get("severity") or "").lower() == "high":
+                item["severity"] = "watch"
+            kept.append(item)
+        dropped = False
+    out["flags"] = kept
+    if isinstance(out.get("spoken_summary"), str) and (dropped or _STALE_PROFORMA_RE.search(out["spoken_summary"])):
+        out["spoken_summary"] = _drop_stale_proforma_sentences(out["spoken_summary"])
+    if dropped and isinstance(out.get("citations"), list):
+        pages = set()
+        for flag in kept:
+            if isinstance(flag, dict):
+                try:
+                    pages.add(int(flag.get("page")))
+                except (TypeError, ValueError):
+                    continue
+        if pages:
+            out["citations"] = [
+                c for c in out["citations"]
+                if not isinstance(c, dict) or int(c.get("page") or 0) in pages
+            ]
+    return out
+
+
+def _red_flag_items_are_latin_heavy(flags: list[Any], summary: str, language_code: str) -> bool:
+    if language_code not in RED_FLAG_NATIVE_SCRIPT_RANGES:
+        return False
+    parts = [summary or ""]
+    for flag in flags:
+        parts.extend([getattr(flag, "title", ""), getattr(flag, "metric", ""), getattr(flag, "detail", "")])
+    return any(is_latin_heavy_red_flag_text(str(part or ""), language_code) for part in parts)
+
+
+async def _translate_latin_heavy_red_flags(
+    client: SarvamClient,
+    flags: list[RedFlagItem],
+    summary: str,
+    language_code: str,
+) -> tuple[list[RedFlagItem], str]:
+    """P0.3: Mayura fallback when a regenerated Red Flag scan is still Latin-heavy."""
+
+    async def _one(text: str) -> str:
+        raw = str(text or "")
+        if not is_latin_heavy_red_flag_text(raw, language_code):
+            return repair_indic_financial_semantics(raw, language_code, raw)
+        translated = await _translate_preserving_pages(client, raw, language_code)
+        repaired = repair_indic_financial_semantics(translated or raw, language_code, raw)
+        if (
+            is_latin_heavy_red_flag_text(repaired, language_code)
+            and native_script_ratio(repaired, language_code) + 1e-9 < native_script_ratio(raw, language_code)
+        ):
+            return repair_indic_financial_semantics(raw, language_code, raw)
+        return repaired
+
+    new_flags: list[RedFlagItem] = []
+    for flag in flags:
+        title, metric, detail = await asyncio.gather(_one(flag.title), _one(flag.metric), _one(flag.detail))
+        new_flags.append(replace(flag, title=title, metric=metric, detail=detail))
+    return new_flags, await _one(summary)
+
+
 async def scan_red_flags(
     index: FilingIndex,
     *,
@@ -2618,7 +2854,7 @@ async def scan_red_flags(
     t0 = time.perf_counter()
     company = display_company_name(index.filing.filing_id, index.filing.title)
     lang_label = SUPPORTED_LANGUAGES.get(language_code, {}).get("label", "English (India)")
-    script_spec = STRICT_NATIVE_SCRIPT_RANGES.get(language_code)
+    script_spec = RED_FLAG_NATIVE_SCRIPT_RANGES.get(language_code)
 
     risk_query = (
         "risk watch-out decline contraction margin pressure debt net debt attrition "
@@ -2649,19 +2885,27 @@ async def scan_red_flags(
     spoken_summary = ""
 
     if sarvam.is_configured:
-        script_rule = (
-            f"Write ALL titles, details, and spoken_summary strictly in {lang_label} using {script_spec[0]} script "
-            "(keep only company names, [Page N] tags, and exact numeric figures/units intact). NEVER fall back to English prose."
-            if script_spec
-            else f"Write titles, details, and spoken_summary in {lang_label} (keep numeric digits and currency units intact)."
-        )
-        if (language_code or "").lower() == "hi-in":
-            # v12.6: cached Hindi red flags came back as romanized Hinglish. Ask for Devanagari.
+        if script_spec:
             script_rule = (
-                "Write ALL titles, metrics, details, and spoken_summary in Hindi using Devanagari script (देवनागरी). "
-                "Do NOT write romanized Hinglish in Latin letters (e.g. write 'प्रावधानों में तेज QoQ उछाल', never "
-                "'Provisions mein sharp QoQ uchhal'). Keep only company names, ticker symbols, [Page N] tags, fiscal "
-                "tags like Q2 FY27, and exact figures/units such as ₹, %, bn, YoY, QoQ in Latin script."
+                f"Write ALL titles, metrics, details, and spoken_summary strictly in {lang_label} "
+                f"using {script_spec[0]} script. A reader who only reads {script_spec[0]} must understand every sentence. "
+                "NEVER write romanized text in Latin letters "
+                "(for Hindi, write 'प्रावधानों में तेज QoQ उछाल', never 'Provisions mein sharp QoQ uchhal' "
+                "or 'HDFC Bank ke Q2 FY27 filing mein'). "
+                "Keep only company names, ticker symbols, [Page N] tags, fiscal tags like Q2 FY27, "
+                "and exact figures/units such as ₹, %, bn, YoY, QoQ in Latin script."
+            )
+            if (language_code or "").lower() == "ta-in":
+                script_rule += (
+                    " Tamil financial glossary: loan-loss provisions = கடன் ஒதுக்கீடு "
+                    "(NEVER விதிமுறைகள், which means rules); "
+                    "profit margin = லாப வரம்பு; net interest margin / NIM = வட்டி விளிம்பு; "
+                    "a generic margin may be மார்ஜின். NEVER translate margin as வரம்பு (that means limit)."
+                )
+        else:
+            script_rule = (
+                f"Write titles, metrics, details, and spoken_summary in {lang_label} "
+                "(keep numeric digits and currency units intact)."
             )
         system_prompt = (
             f"You are Bhav, a sharp institutional equity analyst scanning {company}'s filing for investor watch-outs.\n"
@@ -2670,7 +2914,12 @@ async def scan_red_flags(
             "2. EVERY number and fact MUST come directly from the provided excerpts. NEVER invent or estimate figures. Preserve exact +/- signs and QoQ/YoY direction.\n"
             "3. Assign each item a severity: 'high', 'medium', or 'watch', an exact integer 'page', a concise 'metric' callout (e.g. '₹117,140 Cr Net Debt' or '13.8% Attrition'), and a grounded 'detail' with [Page X].\n"
             f"4. {script_rule}\n"
-            "5. Return ONLY raw valid JSON (no markdown fences, no commentary) with keys: "
+            "5. Ground every flag in the CURRENT quarter only: this quarter versus the year-ago quarter (YoY) or the immediately previous quarter (QoQ). "
+            "Do NOT treat multi-year proforma historical stock figures (for example a Sep'20 proforma provision stock versus the current period) as a high-severity current-quarter red flag. "
+            "A provision stock built over many years is coverage, not a fresh deterioration.\n"
+            "6. Use severity 'high' only for a clear current-quarter break (profit collapse, GNPA/NNPA spike, guidance cut, liquidity stress). "
+            "On an otherwise healthy bank, a modest NIM drift, a QoQ provision uptick that is small on a YoY basis, or a small non-interest-income dip is 'medium' or 'watch', never 'high'.\n"
+            "7. Return ONLY raw valid JSON (no markdown fences, no commentary) with keys: "
             '{"flags": [{"title": "...", "severity": "high|medium|watch", "metric": "...", "detail": "... [Page 1]", "page": 1}], "spoken_summary": "<=55-word voice summary in target language"}.'
         )
         user_prompt = f"Filing Excerpts:\n{'\n\n---\n\n'.join(context_blocks)}\n\nExtract 4-5 grounded investor red flags / watch-outs."
@@ -2684,20 +2933,28 @@ async def scan_red_flags(
         flags = _extract_valid_flags(parsed, valid_pages, default_page)
         spoken_summary = str(parsed.get("spoken_summary") or "").strip()
 
-        combined_check = " ".join(f"{f.title} {f.detail}" for f in flags) + " " + spoken_summary
+        combined_check = " ".join(f"{f.title} {f.metric} {f.detail}" for f in flags) + " " + spoken_summary
         hindi_romanized = (language_code or "").lower() == "hi-in" and is_romanized_hindi(combined_check)
+        strict_script_miss = (
+            language_code in STRICT_NATIVE_SCRIPT_RANGES
+            and not has_expected_script(combined_check, language_code)
+        )
+        latin_heavy = _red_flag_items_are_latin_heavy(flags, spoken_summary, language_code)
         needs_retry = (
             len(flags) == 0
             or looks_like_raw_json(spoken_summary)
-            or (script_spec is not None and not has_expected_script(combined_check, language_code))
+            or strict_script_miss
+            or latin_heavy
             or hindi_romanized
         )
         if needs_retry:
-            script_hint = (
-                f" Write all text strictly in {lang_label} ({script_spec[0]} script)."
-                if script_spec
-                else f" Write all text in {lang_label}."
-            )
+            if script_spec:
+                script_hint = (
+                    f" Write all text strictly in {lang_label} using {script_spec[0]} script, "
+                    "not Latin or romanized letters."
+                )
+            else:
+                script_hint = f" Write all text in {lang_label}."
             if (language_code or "").lower() == "hi-in":
                 script_hint = " Write all text in Hindi using Devanagari script (देवनागरी), not romanized Hinglish."
             retry_messages = base_messages + [
@@ -2718,6 +2975,12 @@ async def scan_red_flags(
                 flags = retry_flags
                 spoken_summary = retry_summary
                 model_used = retry_res.model
+
+        # Regeneration still Latin-heavy: translate the heavy fields with Mayura.
+        if flags and _red_flag_items_are_latin_heavy(flags, spoken_summary, language_code):
+            flags, spoken_summary = await _translate_latin_heavy_red_flags(
+                sarvam, flags, spoken_summary, language_code
+            )
 
         if not flags:
             # Never return empty or raw JSON braces — degrade to clean structured extraction and mark non-cacheable.
@@ -2797,6 +3060,48 @@ async def scan_red_flags(
             # A backwards direction is a factual error even when every figure exists in the filing.
             "hallucination_free": False,
         }
+    flags = [
+        replace(
+            flag,
+            title=repair_indic_financial_semantics(flag.title, language_code, flag.title),
+            metric=repair_indic_financial_semantics(flag.metric, language_code, flag.metric),
+            detail=repair_indic_financial_semantics(flag.detail, language_code, flag.detail),
+        )
+        for flag in flags
+    ]
+    spoken_summary = repair_indic_financial_semantics(spoken_summary, language_code, spoken_summary)
+    guarded = guard_red_flag_comparison_period(
+        {
+            "filing_id": index.filing.filing_id,
+            "language_code": language_code,
+            "flags": [
+                {
+                    "title": flag.title,
+                    "severity": flag.severity,
+                    "metric": flag.metric,
+                    "detail": flag.detail,
+                    "page": flag.page,
+                }
+                for flag in flags
+            ],
+            "spoken_summary": spoken_summary,
+        }
+    )
+    flags = [
+        RedFlagItem(
+            title=str(item.get("title") or ""),
+            severity=str(item.get("severity") or "watch"),
+            metric=str(item.get("metric") or ""),
+            detail=str(item.get("detail") or ""),
+            page=int(item.get("page") or 1),
+        )
+        for item in (guarded.get("flags") or [])
+        if isinstance(item, dict)
+    ]
+    spoken_summary = str(guarded.get("spoken_summary") or spoken_summary)
+    kept_pages = {flag.page for flag in flags}
+    if kept_pages:
+        citations = [cite for cite in citations if cite.page in kept_pages]
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     return RedFlagsResponse(
@@ -3423,10 +3728,17 @@ async def _generate_money_check_scorecard_direct(
                         items[i_idx][field] = tr_val
 
     overall_verdict = sanitize_hindi_wording(overall_verdict, lang)
+    overall_verdict = repair_indic_financial_semantics(overall_verdict, lang, overall_verdict)
     for it in items:
-        it["title"] = sanitize_hindi_wording(it.get("title", ""), lang)
-        it["metric"] = sanitize_hindi_wording(it.get("metric", ""), lang)
-        it["detail"] = sanitize_hindi_wording(it.get("detail", ""), lang)
+        it["title"] = repair_indic_financial_semantics(
+            sanitize_hindi_wording(it.get("title", ""), lang), lang, str(it.get("title") or "")
+        )
+        it["metric"] = repair_indic_financial_semantics(
+            sanitize_hindi_wording(it.get("metric", ""), lang), lang, str(it.get("metric") or "")
+        )
+        it["detail"] = repair_indic_financial_semantics(
+            sanitize_hindi_wording(it.get("detail", ""), lang), lang, str(it.get("detail") or "")
+        )
     repaired_mc = repair_money_check_pages(
         {"items": items},
         max_page=index.filing.num_pages,
@@ -3891,6 +4203,50 @@ _INDIC_SEMANTIC_REPAIRS: list[tuple[str, re.Pattern[str], str, re.Pattern[str] |
 ]
 
 
+# P0.3: Tamil financial glossary. Mayura renders "provisions" as "விதிமுறைகள்" (rules)
+# and "margin" as "வரம்பு" (limit). Loan-loss provisions and profit/interest margin
+# must never use those words.
+TAMIL_FINANCIAL_GLOSSARY: dict[str, str] = {
+    "provisions": "கடன் ஒதுக்கீடு",
+    "provision": "கடன் ஒதுக்கீடு",
+    "loan-loss provisions": "கடன் ஒதுக்கீடு",
+    "margin": "லாப வரம்பு",
+    "profit margin": "லாப வரம்பு",
+    "operating margin": "லாப வரம்பு",
+    "net interest margin": "வட்டி விளிம்பு",
+    "interest margin": "வட்டி விளிம்பு",
+    "NIM": "வட்டி விளிம்பு",
+}
+_TA_PROVISION_BAD_RE = re.compile(r"விதிமுறைகள்")
+# Standalone "வரம்பு" only. "வரம்புகள்" (limits) and an already-correct "லாப வரம்பு" stay put.
+_TA_MARGIN_BAD_RE = re.compile(r"வரம்பு(?![\u0B80-\u0BFF])")
+_TA_INTEREST_CTX_RE = re.compile(
+    r"வட்டி|NIM|என்\.?\s*ஐ\.?\s*எம்|நிகர\s+வட்டி|interest\s+margin|\bNIM\b",
+    re.IGNORECASE,
+)
+
+
+def apply_tamil_financial_glossary(text: str, source: str = "") -> str:
+    """Replace Tamil mistranslations of provisions and margin. Idempotent."""
+    if not text or ("விதிமுறை" not in text and "வரம்பு" not in text):
+        return text
+    out = _TA_PROVISION_BAD_RE.sub(TAMIL_FINANCIAL_GLOSSARY["provisions"], text)
+    src = source or ""
+
+    def _margin(match: re.Match[str]) -> str:
+        prefix = out[max(0, match.start() - 8): match.start()]
+        if prefix.endswith("லாப "):
+            return match.group(0)
+        if prefix.endswith("வட்டி "):
+            return "விளிம்பு"
+        window = out[max(0, match.start() - 48): match.end() + 48]
+        if _TA_INTEREST_CTX_RE.search(window) or _TA_INTEREST_CTX_RE.search(src):
+            return TAMIL_FINANCIAL_GLOSSARY["net interest margin"]
+        return TAMIL_FINANCIAL_GLOSSARY["margin"]
+
+    return _TA_MARGIN_BAD_RE.sub(_margin, out)
+
+
 def repair_indic_financial_semantics(text: str, language_code: str, source: str = "") -> str:
     """P0.2: fix known Mayura financial mistranslations in a translated scorecard field.
 
@@ -3910,6 +4266,10 @@ def repair_indic_financial_semantics(text: str, language_code: str, source: str 
             if lang == "od-IN" and _PER_CAPITA_SOURCE_RE.search(src):
                 continue
         out = pat.sub(repl, out)
+    if language_code == "ta-IN":
+        glossed = apply_tamil_financial_glossary(out, src)
+        if glossed != out:
+            out = glossed
     if out != text:
         out = re.sub(r"[ \t]{2,}", " ", out)
         out = re.sub(r"\s+([।.])", r"\1", out)
@@ -7878,11 +8238,37 @@ def fix_red_flag_titles(payload: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def repair_red_flags_language(payload: dict[str, Any]) -> dict[str, Any]:
+    """P0.3: Tamil (and other Indic) financial-glossary repair on a Red Flags payload."""
+    if not isinstance(payload, dict):
+        return payload
+    lang = str(payload.get("language_code") or "en-IN")
+    if lang == "en-IN":
+        return payload
+    out = dict(payload)
+    flags = []
+    for flag in out.get("flags") or []:
+        if not isinstance(flag, dict):
+            flags.append(flag)
+            continue
+        item = dict(flag)
+        for key in ("title", "metric", "detail"):
+            if isinstance(item.get(key), str):
+                item[key] = repair_indic_financial_semantics(item[key], lang, item[key])
+        flags.append(item)
+    out["flags"] = flags
+    if isinstance(out.get("spoken_summary"), str):
+        out["spoken_summary"] = repair_indic_financial_semantics(out["spoken_summary"], lang, out["spoken_summary"])
+    return out
+
+
 def refine_red_flags_payload(payload: dict[str, Any], page_texts: dict[int, str] | None = None) -> dict[str, Any]:
-    """Direction check plus v12.5 P1 citation-page and title-consistency fixes."""
+    """Direction check, citation fixes, native-script glossary repair, and current-quarter grounding."""
     out = verify_red_flags_direction(payload)
     out = fix_red_flag_titles(out)
     out = correct_red_flag_pages(out, page_texts)
+    out = repair_red_flags_language(out)
+    out = guard_red_flag_comparison_period(out)
     return out
 
 

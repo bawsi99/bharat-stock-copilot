@@ -2506,7 +2506,7 @@
       const summary = document.createElement("div");
       summary.className = "msg-card";
       summary.innerHTML =
-        '<div class="msg-meta"><span>Summary</span>' +
+        '<div class="msg-meta"><span>' + escapeHtml(i18nT("flags.summary", "Summary")) + '</span>' +
         metaCaption(data.grounding, [typeof data.latency_ms === "number" ? fmtSecs(data.latency_ms) : ""], { hideCount: true }) +
         "</div>" +
         '<div class="msg-body">' + renderRichMarkdown(safeSummary, fid) + "</div>";
@@ -2514,7 +2514,13 @@
 
       (data.flags || []).forEach((flag) => {
         const sev = (flag.severity || "watch").toLowerCase();
-        const sevLabel = sev === "high" ? "High risk" : sev === "medium" ? "Medium" : sev === "low" ? "Low" : "Watch";
+        const sevLabel = sev === "high"
+          ? i18nT("flags.sevHigh", "High risk")
+          : sev === "medium"
+            ? i18nT("flags.sevMedium", "Medium")
+            : sev === "low"
+              ? i18nT("flags.sevLow", "Low")
+              : i18nT("flags.sevWatch", "Watch");
         const card = document.createElement("div");
         card.className = "flag-card " + sev;
         const detailHtml = renderRichMarkdown(flag.detail, fid);

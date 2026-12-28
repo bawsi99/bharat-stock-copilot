@@ -174,16 +174,18 @@ def test_cached_hindi_red_flags_are_devanagari_with_same_numbers() -> None:
     res = client.post("/api/red-flags", json={"filing_id": "hdfc_bank_q2_fy27", "language_code": "hi-IN"})
     assert res.status_code == 200
     body = res.json()
-    assert len(body["flags"]) == 5
+    assert len(body["flags"]) == 4
     blob = " ".join(f"{f['title']} {f['metric']} {f['detail']}" for f in body["flags"]) + " " + body["spoken_summary"]
     assert not is_romanized_hindi(blob)
     low = blob.lower()
     for marker in ROMAN_MARKERS:
         assert marker not in low, marker
-    for num in ("-3.6%", "3.6%", "+16.8%", "16.8%", "30.6", "35.7", "220", "735", "+4.3%", "4.3%", "181.9", "189.7", "3.16%", "3.32%"):
+    for num in ("-3.6%", "3.6%", "+16.8%", "16.8%", "30.6", "35.7", "+4.3%", "4.3%", "181.9", "189.7", "3.16%", "3.32%"):
         assert num in blob, num
-    assert [f["page"] for f in body["flags"]] == [4, 4, 42, 4, 3]
-    assert "[Page 42]" in blob and "[Page 3]" in blob
+    assert [f["page"] for f in body["flags"]] == [4, 4, 4, 3]
+    assert "[Page 42]" not in blob and "[Page 3]" in blob
+    assert "sep'20" not in low and "proforma" not in low
+    assert all(f["severity"] != "high" for f in body["flags"])
 
 
 def test_hindi_red_flag_prompt_requires_devanagari() -> None:
