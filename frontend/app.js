@@ -715,7 +715,42 @@
       .join(" ");
   }
 
+  // Day-1 P0.1: internal metadata ("abstained: true.", '"abstained": false', JSON wrappers,
+  // raw model ids) must never render to users, even if an older cached payload leaks it.
+  function sanitizeUserFacingText(text) {
+    if (typeof text !== "string" || !text) return text;
+    let out = text;
+    const trimmed = out.trim();
+    if (trimmed.startsWith("{") && /"(?:answer|spoken_summary)"\s*:/.test(trimmed)) {
+      try {
+        const obj = JSON.parse(trimmed);
+        if (obj && typeof obj === "object") out = String(obj.answer || obj.spoken_summary || out);
+      } catch (_) {
+        out = trimmed.replace(/^\{\s*"(?:answer|spoken_summary)"\s*:\s*"?/, "")
+          .replace(/"?\s*,\s*"(?:spoken_summary|cited_pages|abstained|citations)"\s*:[\s\S]*$/, "");
+      }
+    }
+    out = out.replace(/["'\u201c\u201d`]?\babstained\b["'\u201c\u201d`]?\s*[:=]\s*["'`]?(?:true|false)\b["'`]?\s*[,.;]?/gi, " ");
+    out = out.replace(/\s*[\(\[]?\b(?:sarvam-\d+b(?:-[\w.]+)?|offline-extractive)\b[\)\]]?/gi, "");
+    if (out === text) return text;
+    return out.replace(/[ \t]{2,}/g, " ").replace(/^\s*[,.;:\-]+\s*/, "").trim();
+  }
+
+  function refusalActionsHtml(data) {
+    if (!data || data.refusal_kind !== "wrong_company") return "";
+    const actions = data.refusal_actions || {};
+    const btns = [];
+    if (data.suggested_filing_id) {
+      btns.push('<button type="button" class="btn-action refusal-switch-btn" data-filing-id="' + escapeHtml(data.suggested_filing_id) + '">' +
+        escapeHtml(actions.switch_label || ("Switch to " + (data.requested_company || ""))) + "</button>");
+    }
+    btns.push('<button type="button" class="ws-upload-btn refusal-search-btn" data-search="' + escapeHtml(data.suggested_search || data.requested_company || "") + '">' +
+      escapeHtml(actions.search_label || ("Search or upload " + (data.requested_company || "") + " filing")) + "</button>");
+    return '<div class="refusal-actions sources-row">' + btns.join("") + "</div>";
+  }
+
   function renderRichMarkdown(mdText, defaultFilingId) {
+    mdText = sanitizeUserFacingText(mdText);
     state.tableFilingId = defaultFilingId || null;
     const lines = String(mdText || "").split("\n");
     let html = "";
@@ -2125,6 +2160,12 @@
       if (data.citations && data.citations.length) {
         loadInspectorPage(fid, data.citations[0].page, true);
       }
+      const refusalHtml = refusalActionsHtml(data);
+      if (answerCard && refusalHtml) {
+        const body = answerCard.querySelector(".msg-body");
+        if (body) body.insertAdjacentHTML("afterend", refusalHtml);
+        else answerCard.insertAdjacentHTML("beforeend", refusalHtml);
+      }
       if (answerCard) {
         answerCard.dataset.qaQuestion = q;
         answerCard.dataset.qaFid = fid;
@@ -2432,7 +2473,7 @@
 
       card.innerHTML =
         '<div class="msg-meta"><span>' + escapeHtml(i18nT("card.audioBrief60s", "60s Audio Brief")) + " · " + escapeHtml(lang) + "</span>" + caption + "</div>" +
-        '<div class="spoken-script-box"><strong>' + escapeHtml(i18nT("brief.spokenScript", "Spoken script")) + '</strong>' + escapeHtml(data.spoken_text || qa.spoken_summary) + "</div>" +
+        '<div class="spoken-script-box"><strong>' + escapeHtml(i18nT("brief.spokenScript", "Spoken script")) + '</strong>' + escapeHtml(sanitizeUserFacingText(data.spoken_text || qa.spoken_summary) || "") + "</div>" +
         '<div class="msg-body">' + bodyHtml + "</div>" +
         sourcesRow(missing);
       if (data.audio_base64) {
@@ -2651,6 +2692,23 @@
   });
 
   document.addEventListener("click", async (e) => {
+    const swBtn = e.target.closest(".refusal-switch-btn");
+    if (swBtn && swBtn.dataset.filingId) {
+      const sel = $("filingSelect");
+      if (sel) sel.value = swBtn.dataset.filingId;
+      selectActiveFiling(swBtn.dataset.filingId);
+      return;
+    }
+    const srBtn = e.target.closest(".refusal-search-btn");
+    if (srBtn) {
+      const input = $("marketTickerInput");
+      if (input) {
+        input.value = srBtn.dataset.search || "";
+        input.focus();
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      return;
+    }
     const lBtn = e.target.closest(".listen-answer-btn");
     if (lBtn) {
       const card = lBtn.closest(".msg-card");

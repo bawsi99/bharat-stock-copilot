@@ -79,6 +79,7 @@ from backend.live_concall_feed import (
     translate_live_concall,
 )
 from backend.demo_cache import demo_cache
+from backend.refusals import build_scope_refusal, sanitize_payload_texts, sanitize_user_facing_answer
 from backend.rate_limit import client_ip, live_limiter, voice_agent_limiter
 from backend.sarvam_client import DUBBING_LANGUAGE_NAMES, SUPPORTED_LANGUAGES, SarvamClient
 from backend.speech_localize import (
@@ -395,10 +396,12 @@ async def claim_check_endpoint(request: Request, req: ClaimCheckRequest) -> dict
         raise HTTPException(status_code=400, detail="Please enter a stock tip or claim to verify.")
     preset = get_preset_claim_check(req.filing_id, claim_text, lang)
     if preset is not None:
-        return preset
+        return sanitize_payload_texts(dict(preset))
     hit = demo_cache.get("claim-check", req.filing_id, claim_text, lang)
     if hit is not None:
-        return label_trace_for_parser(ensure_pipeline_trace(hit, "claim-check", cached=True), await _parser_for(req.filing_id))
+        return sanitize_payload_texts(
+            label_trace_for_parser(ensure_pipeline_trace(hit, "claim-check", cached=True), await _parser_for(req.filing_id))
+        )
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:
@@ -413,7 +416,9 @@ async def claim_check_endpoint(request: Request, req: ClaimCheckRequest) -> dict
         payload = await verify_claim_against_filing(
             idx, claim_text, language_code=lang, client=SarvamClient(api_key="")
         )
-    payload = label_trace_for_parser(ensure_pipeline_trace(payload, "claim-check", cached=False), await _parser_for(req.filing_id))
+    payload = sanitize_payload_texts(
+        label_trace_for_parser(ensure_pipeline_trace(payload, "claim-check", cached=False), await _parser_for(req.filing_id))
+    )
     if _is_live_response(payload):
         demo_cache.put("claim-check", req.filing_id, claim_text, lang, payload)
     return payload
@@ -1780,17 +1785,58 @@ async def upload_and_ingest(
     return await _handle_pdf_upload(file, use_vision=use_vision)
 
 
+
+async def _finish_scope_refusal(
+    refusal: dict[str, Any], req: AskRequest, request: Request, answer_language: str
+) -> dict[str, Any]:
+    """Attach an honest trace (no retrieval / generation happened) and optional TTS."""
+    payload = dict(refusal)
+    payload["language_code"] = answer_language
+    payload["pipeline_trace"] = [
+        {
+            "step": "Scope Check",
+            "product": "Bhav Scope Guard",
+            "status": "ok",
+            "detail": (
+                "Question asks about a different company than the open filing"
+                if payload.get("refusal_kind") == "wrong_company"
+                else "Question is outside the scope of the open filing"
+            ),
+            "latency_ms": 1,
+        }
+    ]
+    if req.speak:
+        client = _get_sarvam_client()
+        if client.is_configured:
+            try:
+                _reserve_live_call(request)
+                tts = await client.text_to_speech(payload["spoken_summary"], language_code=answer_language)
+                payload.update({
+                    "audio_base64": tts.audio_base64,
+                    "audio_mime_type": tts.mime_type,
+                    "tts_latency_ms": tts.latency_ms,
+                })
+            except Exception:
+                pass
+    return payload
+
+
 @app.post("/api/ask")
 async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
     history = [{"role": t.role, "content": t.content[:700]} for t in req.history[-6:]]
     # Batch 3 (#9): a question typed in an Indic script is answered in that script's language,
     # even when the UI language differs; Latin-script questions keep the UI language.
     answer_language = detect_question_language(req.question, req.language_code)
+    # Day-1 P0.1: wrong-company / out-of-scope questions get a clean localized refusal
+    # (never cached answers, never figures from the open filing).
+    scope_refusal = build_scope_refusal(req.filing_id, req.question, answer_language)
+    if scope_refusal is not None:
+        return await _finish_scope_refusal(scope_refusal, req, request, answer_language)
     # Only read/write standalone first-turn answers in demo_cache so follow-ups never collide.
     if not history:
         hit = demo_cache.get("ask", req.filing_id, req.question, answer_language)
         if hit is not None:
-            hit = refine_ask_payload(hit, await _get_index(req.filing_id))
+            hit = sanitize_payload_texts(refine_ask_payload(hit, await _get_index(req.filing_id)))
             if req.speak and not hit.get("audio_base64"):
                 client = _get_sarvam_client()
                 if client.is_configured:
@@ -1834,6 +1880,7 @@ async def ask(req: AskRequest, request: Request) -> dict[str, Any]:
         ensure_pipeline_trace(refine_ask_payload(asdict(res), idx), "ask", cached=False),
         str(getattr(idx.filing, "parser", "") or ""),
     )
+    payload = sanitize_payload_texts(payload)
     if not history and _is_live_response(payload):
         demo_cache.put("ask", req.filing_id, req.question, answer_language, payload)
     if req.speak and client.is_configured:
@@ -1860,14 +1907,14 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Please select at least 2 distinct filings to compare.")
     hit = demo_cache.get("compare", unique_ids, req.question, req.language_code)
     if hit is not None:
-        refined = refine_compare_payload(
+        refined = sanitize_payload_texts(refine_compare_payload(
             label_trace_for_parser(
                 ensure_pipeline_trace(hit, "compare", cached=True),
                 [await _parser_for(f) for f in unique_ids],
             ),
             await _compare_source_text(unique_ids),
             await _compare_sources_by_filing(unique_ids),
-        )
+        ))
         # v12.3: never serve Compare answers that failed grounding / unit-scale checks.
         if (refined.get("grounding") or {}).get("hallucination_free") is not False:
             return refined
@@ -1896,7 +1943,7 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
     # is_valid_cacheable_response also rejects hallucination_free=false Compare payloads.
     if _is_live_response(payload) and (payload.get("grounding") or {}).get("hallucination_free") is not False:
         demo_cache.put("compare", unique_ids, req.question, req.language_code, payload)
-    return payload
+    return sanitize_payload_texts(payload)
 
 
 @app.post("/api/red-flags")
@@ -2060,19 +2107,44 @@ async def _voice_ask_live(
         mode="codemix",
     )
     idx = await _get_index(filing_id)
+    # Day-1 P0.1: spoken wrong-company / out-of-scope questions get the same clean refusal.
+    voice_refusal = build_scope_refusal(
+        filing_id,
+        stt.transcript,
+        language_code,
+        company_name=display_company_name(filing_id, getattr(idx.filing, "title", None)),
+    )
+    if voice_refusal is not None:
+        qa_payload = sanitize_payload_texts(voice_refusal)
+        tts = await client.text_to_speech(qa_payload["spoken_summary"], language_code=language_code)
+        return {
+            "transcript": stt.transcript,
+            "detected_language": stt.language_code,
+            "qa": qa_payload,
+            "audio_base64": tts.audio_base64,
+            "audio_mime_type": tts.mime_type,
+            "latency_breakdown_ms": {
+                "stt_ms": stt.latency_ms,
+                "rag_llm_ms": 0.0,
+                "tts_ms": tts.latency_ms,
+                "total_ms": round((time.perf_counter() - t0) * 1000, 1),
+            },
+        }
     qa = await answer_question(
         idx,
         stt.transcript,
         language_code=language_code,
         client=client,
     )
-    tts = await client.text_to_speech(qa.spoken_summary, language_code=language_code)
+    tts = await client.text_to_speech(
+        sanitize_user_facing_answer(qa.spoken_summary), language_code=language_code
+    )
     total_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     return {
         "transcript": stt.transcript,
         "detected_language": stt.language_code,
-        "qa": asdict(qa),
+        "qa": sanitize_payload_texts(asdict(qa)),
         "audio_base64": tts.audio_base64,
         "audio_mime_type": tts.mime_type,
         "latency_breakdown_ms": {
