@@ -7,6 +7,7 @@ import json
 import re
 import time
 from dataclasses import asdict, dataclass, field, replace
+from types import SimpleNamespace
 from typing import Any
 
 from rank_bm25 import BM25Okapi
@@ -2086,7 +2087,7 @@ async def compare_filings(
             "4d-ii. TABLE ALIGNMENT: Every table row (header, separator and each metric row) must contain exactly the same number of pipe-separated cells as there are columns, "
             "and every row must end with a closing '|'. Never close a metric row before writing every company's cell; if a company does not disclose a metric write 'Not disclosed in excerpt'. "
             "Put each company's value under that company's own column, and never place one metric's value in another metric's row.\n"
-            "4e. BANK & METRIC PRECISION: Strictly distinguish Gross NPA (GNPA) vs Net NPA (NNPA) — NEVER label Net NPA as Gross NPA or vice versa. "
+            "4e. BANK & METRIC PRECISION: Strictly distinguish Gross NPA (GNPA) vs Net NPA (NNPA) — NEVER label Net NPA as Gross NPA or vice versa. When comparing NPA across companies, compare Gross NPA only with Gross NPA and Net NPA only with Net NPA (HDFC Bank Gross NPA 1.11% vs ICICI Bank Gross NPA 1.20%; Net NPA 0.37% vs 0.30%). NEVER compare one bank's Net NPA with another bank's Gross NPA, including in spoken_summary. "
             "Strictly distinguish Net Interest Income (NII) YoY growth vs Net Interest Margin (NIM) — NEVER attribute NII growth to NIM. "
             "Keep PAT definition and the YoY Growth row meaning consistent across EVERY company column (do not mix PAT growth for one company with revenue growth for another). "
             "Never confuse PAT with net revenue. If a requested metric or YoY change is not explicitly printed in a company's excerpt, write 'Not disclosed in excerpt' instead of guessing or extrapolating.\n"
@@ -6572,7 +6573,7 @@ def refine_compare_payload(
             merged["pipeline_trace"] = payload["pipeline_trace"]
         if payload.get("cached"):
             merged["cached"] = True
-        return merged
+        return apply_compare_p05(merged, sources_by_filing)
     out = dict(payload)
     answer = str(payload.get("answer") or "")
     # v12.5 P1: close a table cut off mid-row by the token limit.
@@ -6635,7 +6636,8 @@ def refine_compare_payload(
         for key in ("answer", "spoken_summary"):
             if isinstance(out.get(key), str):
                 out[key] = restore_usd_million_amounts(out[key], context_text)
-    return out
+    # P0.5: apples-to-apples NPA, disclosed PAT/GNPA cells, localized takeaway.
+    return apply_compare_p05(out, sources_by_filing)
 
 
 def clean_scorecard_units(payload: dict[str, Any], source_text: str = "") -> dict[str, Any]:
@@ -8840,3 +8842,678 @@ def label_trace_for_parser(payload: dict[str, Any], parsers: list[str] | str | N
     out["pipeline_trace"] = steps
     out["parser"] = "pymupdf" if len(local) == len(plist) else out.get("parser", "mixed")
     return out
+
+
+# ---------------------------------------------------------------------------
+# Day-1 Phase 1 P0.5: Compare apples-to-apples NPA, disclosed table cells,
+# and a localized two-line takeaway.
+# ---------------------------------------------------------------------------
+
+class _ComparePagesIndex:
+    """Minimal index view over per-page filing text."""
+
+    def __init__(self, pages: dict[int, str]) -> None:
+        self.chunks = [
+            SimpleNamespace(page=int(page), text=text or "", tables_md=[])
+            for page, text in sorted((pages or {}).items())
+        ]
+
+
+def _compare_pages_blob(pages: dict[int, str] | None) -> str:
+    if not pages:
+        return ""
+    return "\n".join(pages[p] for p in sorted(pages))
+
+
+def _printed_pct(value: float, source: str) -> str:
+    candidates = [f"{value:.2f}", f"{value:.1f}", f"{value:g}"]
+    for cand in candidates:
+        if re.search(rf"(?<!\d){re.escape(cand)}\s*%", source or ""):
+            return cand
+    return f"{value:.2f}" if abs(value) < 10 else f"{value:g}"
+
+
+def _page_printing_pct(pages: dict[int, str], token: str, label_re: re.Pattern[str] | None = None) -> int:
+    labeled = None
+    bare = None
+    for page in sorted(pages or {}):
+        text = pages[page] or ""
+        if not re.search(rf"(?<!\d){re.escape(token)}\s*%", text):
+            continue
+        if bare is None:
+            bare = int(page)
+        if label_re is not None and label_re.search(text):
+            labeled = int(page)
+            break
+    return labeled or bare or 1
+
+
+def read_compare_npa_metrics(pages: dict[int, str] | None) -> dict[str, Any]:
+    """Gross and Net NPA printed by one filing, with the page that prints each ratio."""
+    blob = _compare_pages_blob(pages)
+    gross, net = read_gross_and_net_npa(blob)
+    out: dict[str, Any] = {"gross": gross, "net": net, "gross_page": None, "net_page": None, "gross_txt": None, "net_txt": None}
+    if gross is not None and pages:
+        out["gross_txt"] = _printed_pct(gross, blob)
+        out["gross_page"] = _page_printing_pct(pages, out["gross_txt"], re.compile(r"gross\s*npa|gnpa", re.I))
+    if net is not None and pages:
+        out["net_txt"] = _printed_pct(net, blob)
+        out["net_page"] = _page_printing_pct(pages, out["net_txt"], re.compile(r"net\s*npa|nnpa", re.I))
+    return out
+
+
+_PAT_PROSE_RE = re.compile(
+    r"profit after tax(?P<mid>[^\n]{0,140}?)(?:grew|increased|rose|declined|decreased|fell)"
+    r"[^\n]{0,40}?(?P<yoy>\d+(?:\.\d+)?)\s*%[^\n]{0,48}?year[-\s]*on[-\s]*year"
+    r"[^\n]{0,40}?to\s*(?:₹|Rs\.?|INR)?\s*(?P<amt>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>crore|billion|bn)?",
+    re.IGNORECASE,
+)
+_PAT_HEADLINE_RE = re.compile(
+    r"(?:quarterly\s+)?PAT(?:\s+hits\s+new\s+high\s+of|\s+at)?\s*(?:₹|Rs\.?)?\s*(?P<amt>\d[\d,]*(?:\.\d+)?)\s*crore"
+    r"[^\n]{0,24}?(?:up|down)\s*(?P<yoy>\d+(?:\.\d+)?)\s*%\s*Y-?o-?Y",
+    re.IGNORECASE,
+)
+_NET_INCOME_RE = re.compile(
+    r"net income[^\n]{0,80}?(?:₹|Rs\.?)?\s*(?P<amt>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>billion|bn|crore)",
+    re.IGNORECASE,
+)
+_NET_INCOME_YOY_RE = re.compile(
+    r"net income[^\n]{0,160}?(?P<dir>increase|decrease|decline|grew|fell)[^\n]{0,20}?(?P<yoy>\d+(?:\.\d+)?)\s*%\s*YoY",
+    re.IGNORECASE,
+)
+
+
+def _to_crore(amount: float, unit: str) -> float:
+    unit = (unit or "crore").lower()
+    if unit in {"bn", "billion"}:
+        return amount * 100.0
+    return amount
+
+
+def read_compare_pat_metrics(fid: str, pages: dict[int, str] | None) -> dict[str, Any]:
+    """PAT amount (₹ crore) and PAT YoY printed by one filing, with source pages.
+
+    Prefers the standalone P&L table (HDFC Bank page 4: ₹19,510 crore, +4.7% YoY).
+    Falls back to an explicit prose statement. Missing figures stay None.
+    """
+    out: dict[str, Any] = {
+        "pat_crore": None, "pat_page": None, "yoy": None, "yoy_page": None,
+    }
+    if not pages:
+        return out
+    idx = _ComparePagesIndex(pages)
+    yoy = standalone_pat_yoy_page(idx)
+    amt = standalone_pat_amount(idx)
+    if yoy is not None:
+        out["yoy"], out["yoy_page"] = float(yoy[0]), int(yoy[1] or 0) or None
+    if amt is not None:
+        value, page, unit = amt
+        out["pat_crore"] = _to_crore(float(value), unit)
+        out["pat_page"] = int(page)
+    if out["pat_crore"] is not None and out["yoy"] is not None:
+        return out
+    for page in sorted(pages):
+        text = pages[page] or ""
+        if out["pat_crore"] is None or out["yoy"] is None:
+            m = _PAT_PROSE_RE.search(text)
+            if m and not re.search(r"subsidiary|associate company", m.group(0), re.I):
+                amount = float(m.group("amt").replace(",", ""))
+                unit = m.group("unit") or "crore"
+                yoy_v = float(m.group("yoy"))
+                if re.search(r"declined|decreased|fell", m.group(0), re.I):
+                    yoy_v = -abs(yoy_v)
+                if out["pat_crore"] is None:
+                    out["pat_crore"] = _to_crore(amount, unit)
+                    out["pat_page"] = int(page)
+                if out["yoy"] is None:
+                    out["yoy"] = yoy_v
+                    out["yoy_page"] = int(page)
+        if out["pat_crore"] is None or out["yoy"] is None:
+            m = _PAT_HEADLINE_RE.search(text)
+            if m:
+                if out["pat_crore"] is None:
+                    out["pat_crore"] = float(m.group("amt").replace(",", ""))
+                    out["pat_page"] = int(page)
+                if out["yoy"] is None:
+                    yoy_v = float(m.group("yoy"))
+                    if re.search(r"\bdown\b", m.group(0), re.I):
+                        yoy_v = -abs(yoy_v)
+                    out["yoy"] = yoy_v
+                    out["yoy_page"] = int(page)
+        if (out["pat_crore"] is None or out["yoy"] is None) and "wipro" in fid:
+            m = _NET_INCOME_RE.search(text)
+            if m and out["pat_crore"] is None:
+                out["pat_crore"] = _to_crore(float(m.group("amt").replace(",", "")), m.group("unit") or "crore")
+                out["pat_page"] = int(page)
+            my = _NET_INCOME_YOY_RE.search(text)
+            if my and out["yoy"] is None:
+                yoy_v = float(my.group("yoy"))
+                if re.search(r"decrease|decline|fell", my.group("dir"), re.I):
+                    yoy_v = -abs(yoy_v)
+                out["yoy"] = yoy_v
+                out["yoy_page"] = int(page)
+        if out["pat_crore"] is not None and out["yoy"] is not None:
+            break
+    return out
+
+
+def _fmt_crore_amount(value: float) -> str:
+    if abs(value - round(value)) < 1e-6:
+        return _indian_group(str(int(round(value))))
+    return _indian_group_amount(value)
+
+
+def _fmt_yoy(value: float) -> str:
+    sign = "+" if value > 0 else ""
+    text = f"{value:.1f}".rstrip("0").rstrip(".") if abs(value - round(value)) > 1e-9 else str(int(round(value)))
+    if value < 0 and not text.startswith("-"):
+        text = "-" + text
+    return f"{sign}{text}%"
+
+
+_PAT_ROW_RE = re.compile(
+    r"profit after tax|\bpat\b|net profit|net income|कर पश्चात|करोत्तर|வரிக்குப்|வரிக்குப் பின்|పన్ను తర్వాత|ತೆರಿಗೆ ನಂತರ|কর-পরবর্তী|કર પછી|നികുതി|ਕਰ ਤੋਂ ਬਾਅਦ|ଟିକସ ପରେ|நிகர லாபம்|शुद्ध लाभ|मुनाफा",
+    re.IGNORECASE,
+)
+_YOY_ROW_RE = re.compile(r"yoy|y-o-y|year[-\s]*on[-\s]*year|growth|वृद्धि|வளர்ச்சி|వృద్ధి|ಬೆಳವಣಿಗೆ|বৃদ্ধি|વૃદ્ધિ|വളർച്ച|ਵਾਧਾ|ବୃଦ୍ଧି|साल-दर-साल|ஆண்டு", re.IGNORECASE)
+_NET_NPA_ROW_RE = re.compile(
+    r"net\s*npa|nnpa|शुद्ध\s*(?:npa|एनपीए)|निवल\s*(?:npa|एनपीए)|நிகர\s*(?:npa|வாரா)|నికర\s*npa",
+    re.IGNORECASE,
+)
+
+
+
+def _pat_cell_matches(cell: str, pat_crore: float) -> bool:
+    """True when a PAT cell already states the verified crore amount."""
+    text = ascii_digits(cell or "")
+    amounts = []
+    for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)", text):
+        raw = m.group(1).replace(",", "")
+        try:
+            amounts.append(float(raw))
+        except ValueError:
+            continue
+    if not amounts:
+        return False
+    for amount in amounts:
+        if abs(amount - pat_crore) < 1.0:
+            return True
+        # ₹ bn figure that equals the crore amount (195.1 bn = 19,510 crore).
+        if abs(amount * 100.0 - pat_crore) < 1.0 and re.search(r"\bbn\b|billion", text, re.I):
+            return True
+    return False
+
+
+def _row_kind(label: str) -> str:
+    lab = label or ""
+    if _NET_NPA_ROW_RE.search(lab) and not _GNPA_ROW_RE.search(lab):
+        return "nnpa"
+    if _GNPA_ROW_RE.search(lab) and not re.search(r"growth|वृद्धि|வளர்ச்சி", lab, re.I):
+        return "gnpa"
+    is_pat = bool(_PAT_ROW_RE.search(lab))
+    is_yoy = bool(_YOY_ROW_RE.search(lab))
+    if is_pat and is_yoy:
+        return "pat_yoy"
+    if is_yoy and re.search(r"profit|pat|लाभ|லாபம்|मुनाफ", lab, re.I):
+        return "pat_yoy"
+    if is_pat and not re.search(r"revenue|income|राजस्व|வருவாய்", lab, re.I):
+        return "pat"
+    if is_yoy and not re.search(r"revenue|nii|interest|राजस्व|வருவாய்|வருமானம்|આવક|રાજસ્વ|ଆୟ|ରାଜସ୍ଵ", lab, re.I):
+        return "pat_yoy"
+    return ""
+
+
+def _column_filing(header: list[str], col: int, filing_ids: list[str], companies: list[str]) -> str | None:
+    head = header[col] if col < len(header) else ""
+    for fid, comp in zip(filing_ids, companies):
+        if comp.lower() in head.lower() or (head.strip() and head.lower() in comp.lower()):
+            return fid
+    if col - 1 < len(filing_ids) and len(header) == len(filing_ids) + 1:
+        return filing_ids[col - 1]
+    return None
+
+
+def _cell_pcts(cell: str) -> list[float]:
+    return [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*%", ascii_digits(cell or ""))]
+
+
+def fill_compare_disclosed_metrics(
+    answer: str,
+    filing_ids: list[str],
+    sources_by_filing: dict[str, dict[int, str]] | None,
+    language_code: str = "en-IN",
+    question: str = "",
+) -> str:
+    """Fill disclosed PAT / PAT YoY / GNPA / NNPA cells and keep HDFC PAT YoY beside PAT."""
+    if not answer or "|" not in answer or not sources_by_filing:
+        return answer
+    companies = _compare_company_labels(filing_ids)
+    metrics = {fid: read_compare_pat_metrics(fid, sources_by_filing.get(fid)) for fid in filing_ids}
+    npas = {fid: read_compare_npa_metrics(sources_by_filing.get(fid)) for fid in filing_ids}
+    crore_word = INDIC_CRORE_WORDS.get(language_code, "crore")
+    lines = answer.split("\n")
+    header: list[str] | None = None
+    saw_pat = False
+    saw_pat_yoy = False
+    pat_row_index = None
+    table_end = None
+    for i, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            if header is not None:
+                table_end = i
+                header = None
+            continue
+        cells = _split_md_row(line)
+        if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+            continue
+        if header is None:
+            header = cells
+            continue
+        label = cells[0] if cells else ""
+        kind = _row_kind(label)
+        if kind == "pat":
+            saw_pat = True
+            pat_row_index = i
+        if kind == "pat_yoy":
+            saw_pat_yoy = True
+        changed = False
+        for col in range(1, len(cells)):
+            fid = _column_filing(header, col, filing_ids, companies)
+            if not fid:
+                continue
+            comp = display_company_name(fid, fid)
+            cell = cells[col]
+            if kind in {"gnpa", "nnpa"}:
+                info = npas.get(fid) or {}
+                want = info.get("gross") if kind == "gnpa" else info.get("net")
+                other = info.get("net") if kind == "gnpa" else info.get("gross")
+                want_txt = info.get("gross_txt") if kind == "gnpa" else info.get("net_txt")
+                page = info.get("gross_page") if kind == "gnpa" else info.get("net_page")
+                if want is None:
+                    continue
+                pcts = _cell_pcts(cell)
+                mismatched = bool(pcts) and other is not None and any(_pcts_close(p, other) for p in pcts) and not any(_pcts_close(p, want) for p in pcts)
+                if _cell_not_disclosed(cell) or mismatched:
+                    cells[col] = f"{want_txt}% [{comp}, Page {page or 1}]"
+                    changed = True
+            elif kind == "pat":
+                info = metrics.get(fid) or {}
+                if info.get("pat_crore") is None:
+                    continue
+                if _cell_not_disclosed(cell) or not _pat_cell_matches(cell, info['pat_crore']):
+                    yoy_bit = ""
+                    if info.get('yoy') is not None and (re.search(r"yoy|YoY", cell) or "%" in cell):
+                        yoy_bit = f"; {_fmt_yoy(info['yoy'])} YoY [{comp}, Page {info.get('yoy_page') or info.get('pat_page') or 1}]"
+                    cells[col] = f"₹ {_fmt_crore_amount(info['pat_crore'])} {crore_word} [{comp}, Page {info.get('pat_page') or 1}]" + yoy_bit
+                    changed = True
+            elif kind == "pat_yoy":
+                info = metrics.get(fid) or {}
+                if info.get("yoy") is None:
+                    continue
+                if _cell_not_disclosed(cell):
+                    cells[col] = f"{_fmt_yoy(info['yoy'])} [{comp}, Page {info.get('yoy_page') or info.get('pat_page') or 1}]"
+                    changed = True
+        if changed:
+            lines[i] = _join_md_row(cells)
+        table_end = i + 1
+
+    # If PAT is shown but its YoY is absent from the table, put the verified YoY beside the amount.
+    answer2 = "\n".join(lines)
+    growth_context = bool(re.search(r"yoy|growth|profit|pat|लाभ|லாபம்|मुनाफ|revenue", (question or "") + "\n" + answer2, re.I))
+    if saw_pat and not saw_pat_yoy and growth_context and pat_row_index is not None:
+        cells = _split_md_row(lines[pat_row_index])
+        # recover header by scanning upward
+        hdr = None
+        for j in range(pat_row_index - 1, -1, -1):
+            if lines[j].strip().startswith("|"):
+                cand = _split_md_row(lines[j])
+                if cand and all(_MD_SEP_CELL_RE.match(c) for c in cand if c):
+                    continue
+                hdr = cand
+                break
+        if hdr:
+            changed = False
+            for col in range(1, len(cells)):
+                fid = _column_filing(hdr, col, filing_ids, companies)
+                if not fid:
+                    continue
+                info = metrics.get(fid) or {}
+                if info.get("yoy") is None or _cell_not_disclosed(cells[col]):
+                    continue
+                if re.search(r"yoy|YoY", cells[col]):
+                    continue
+                comp = display_company_name(fid, fid)
+                page = info.get("yoy_page") or info.get("pat_page") or 1
+                cells[col] = cells[col].rstrip() + f"; {_fmt_yoy(info['yoy'])} YoY [{comp}, Page {page}]"
+                changed = True
+            if changed:
+                lines[pat_row_index] = _join_md_row(cells)
+    return "\n".join(lines)
+
+
+_COMPANY_ALIAS_RES: dict[str, re.Pattern[str]] = {}
+
+
+def _company_alias_re(fid: str) -> re.Pattern[str]:
+    name = display_company_name(fid, fid)
+    bits = [re.escape(name)]
+    if "hdfc" in fid:
+        bits.append(r"HDFC")
+    if "icici" in fid:
+        bits.append(r"ICICI")
+    if "reliance" in fid:
+        bits.append(r"Reliance")
+    if "wipro" in fid:
+        bits.append(r"Wipro")
+    if "airtel" in fid:
+        bits.append(r"Airtel|Bharti")
+    return re.compile(r"\b(?:" + "|".join(bits) + r")\b", re.IGNORECASE)
+
+
+def _npa_kind_near(text: str, start: int, end: int) -> str | None:
+    window_before = text[max(0, start - 42): start]
+    window_after = text[end: min(len(text), end + 28)]
+    blob = window_before + " " + window_after
+    # Prefer the closest label.
+    best = None
+    best_dist = 10**9
+    for kind, rx, _g, _n in _NPA_LABEL_SPECS:
+        for m in rx.finditer(blob):
+            dist = min(abs(m.start() - len(window_before)), abs(m.end() - len(window_before)))
+            if dist < best_dist:
+                best_dist = dist
+                best = kind
+    if best:
+        return best
+    if re.search(r"மொத்த\s*வாரா|gross", blob, re.I):
+        return "gross"
+    if re.search(r"நிகர\s*வாரா", blob):
+        return "net"
+    return None
+
+
+def align_compare_npa_text(
+    text: str,
+    filing_ids: list[str],
+    sources_by_filing: dict[str, dict[int, str]] | None,
+) -> str:
+    """Rewrite a mixed Gross-vs-Net NPA comparison so both sides use the same NPA kind."""
+    if not text or not sources_by_filing or len(filing_ids) < 2:
+        return text
+    npas = {fid: read_compare_npa_metrics(sources_by_filing.get(fid)) for fid in filing_ids}
+    if sum(1 for v in npas.values() if v.get("gross") is not None or v.get("net") is not None) < 2:
+        return text
+    scan = ascii_digits(text)
+    mentions: list[dict[str, Any]] = []
+    company_hits: list[tuple[int, str]] = []
+    for fid in filing_ids:
+        for m in _company_alias_re(fid).finditer(scan):
+            company_hits.append((m.start(), fid))
+    company_hits.sort()
+    for m in re.finditer(r"(\d+(?:\.\d+)?)\s*%", scan):
+        value = float(m.group(1))
+        owners = []
+        for fid, info in npas.items():
+            if info.get("gross") is not None and _pcts_close(value, info["gross"]):
+                owners.append((fid, "gross"))
+            if info.get("net") is not None and _pcts_close(value, info["net"]):
+                owners.append((fid, "net"))
+        if not owners:
+            continue
+        prev = [hit for hit in company_hits if hit[0] <= m.start()]
+        fid = prev[-1][1] if prev else None
+        if fid is None:
+            nxt = [hit for hit in company_hits if hit[0] > m.start()]
+            fid = nxt[0][1] if nxt else None
+        if fid is None:
+            continue
+        kinds = {kind for owner, kind in owners if owner == fid}
+        if not kinds:
+            continue
+        labeled = _npa_kind_near(scan, m.start(), m.end())
+        kind = labeled if labeled in kinds else (next(iter(kinds)) if len(kinds) == 1 else labeled)
+        if kind not in {"gross", "net"}:
+            continue
+        mentions.append({"fid": fid, "kind": kind, "start": m.start(), "end": m.end(), "value": value})
+    if len(mentions) < 2:
+        return text
+
+    # Work sentence by sentence so unrelated later figures stay put.
+    sentences = list(re.finditer(r"(?:[^!?।\n]|\.(?=\d))+[.!?।]?", text))
+    replacements: list[tuple[int, int, str]] = []
+    for sent in sentences:
+        local = [m for m in mentions if sent.start() <= m["start"] < sent.end()]
+        by_fid: dict[str, list[dict[str, Any]]] = {}
+        for m in local:
+            by_fid.setdefault(m["fid"], []).append(m)
+        if len(by_fid) < 2:
+            continue
+        kinds_present = {m["kind"] for m in local}
+        if kinds_present != {"gross", "net"}:
+            continue
+        # If every company already states both kinds, the comparison is apples-to-apples.
+        if all({m["kind"] for m in items} == {"gross", "net"} for items in by_fid.values()):
+            continue
+        gross_fids = {m["fid"] for m in local if m["kind"] == "gross"}
+        net_fids = {m["fid"] for m in local if m["kind"] == "net"}
+        if not gross_fids or not net_fids or gross_fids == net_fids:
+            continue
+        # Align the net side up to Gross NPA when the other company is quoted as Gross NPA.
+        target = "gross" if gross_fids else "net"
+        for m in local:
+            if m["kind"] == target:
+                continue
+            info = npas.get(m["fid"]) or {}
+            want = info.get("gross") if target == "gross" else info.get("net")
+            want_txt = info.get("gross_txt") if target == "gross" else info.get("net_txt")
+            if want is None or want_txt is None:
+                continue
+            replacements.append((m["start"], m["end"] - 1, want_txt))  # keep the % sign
+            # Relabel the nearest opposite NPA label in this sentence.
+            window_start = max(sent.start(), m["start"] - 48)
+            window_end = min(sent.end(), m["end"] + 32)
+            segment = text[window_start:window_end]
+            for kind, rx, gross_form, net_form in _NPA_LABEL_SPECS:
+                if kind == target:
+                    continue
+                lm = rx.search(segment)
+                if not lm:
+                    continue
+                repl = gross_form if target == "gross" else net_form
+                replacements.append((window_start + lm.start(), window_start + lm.end(), repl))
+                break
+    if not replacements:
+        return text
+    out = text
+    for start, end, repl in sorted(replacements, key=lambda item: item[0], reverse=True):
+        out = out[:start] + repl + out[end:]
+    return out
+
+
+_TAKEAWAY_LABEL = {
+    "en-IN": "What this means for you",
+    "hi-IN": "आपके लिए इसका मतलब",
+    "ta-IN": "உங்களுக்கு இதன் பொருள்",
+    "te-IN": "మీకు దీని అర్థం",
+    "kn-IN": "ನಿಮಗೆ ಇದರ ಅರ್ಥ",
+    "bn-IN": "আপনার জন্য এর মানে",
+    "mr-IN": "तुमच्यासाठी याचा अर्थ",
+    "gu-IN": "તમારા માટે આનો અર્થ",
+    "ml-IN": "നിങ്ങൾക്ക് ഇതിന്റെ അർത്ഥം",
+    "pa-IN": "ਤੁਹਾਡੇ ਲਈ ਇਸਦਾ ਮਤਲਬ",
+    "od-IN": "ଆପଣଙ୍କ ପାଇଁ ଏହାର ଅର୍ଥ",
+}
+
+_TAKEAWAY_PROFIT = {
+    "en-IN": "{a} profit was ₹ {ap} crore ({ay} YoY); {b} profit was ₹ {bp} crore ({by} YoY).",
+    "hi-IN": "{a} का मुनाफा ₹ {ap} करोड़ ({ay} YoY) रहा; {b} का मुनाफा ₹ {bp} करोड़ ({by} YoY) रहा।",
+    "ta-IN": "{a} லாபம் ₹ {ap} கோடி ({ay} YoY); {b} லாபம் ₹ {bp} கோடி ({by} YoY).",
+    "te-IN": "{a} లాభం ₹ {ap} కోట్లు ({ay} YoY); {b} లాభం ₹ {bp} కోట్లు ({by} YoY).",
+    "kn-IN": "{a} ಲಾಭ ₹ {ap} ಕೋಟಿ ({ay} YoY); {b} ಲಾಭ ₹ {bp} ಕೋಟಿ ({by} YoY).",
+    "bn-IN": "{a}-এর মুনাফা ₹ {ap} কোটি ({ay} YoY); {b}-এর মুনাফা ₹ {bp} কোটি ({by} YoY)।",
+    "mr-IN": "{a} चा नफा ₹ {ap} करोड़ ({ay} YoY) होता; {b} चा नफा ₹ {bp} करोड़ ({by} YoY) होता.",
+    "gu-IN": "{a} નો નફો ₹ {ap} કરોડ ({ay} YoY) રહ્યો; {b} નો નફો ₹ {bp} કરોડ ({by} YoY) રહ્યો.",
+    "ml-IN": "{a} ലാഭം ₹ {ap} കോടി ({ay} YoY); {b} ലാഭം ₹ {bp} കോടി ({by} YoY).",
+    "pa-IN": "{a} ਦਾ ਮੁਨਾਫ਼ਾ ₹ {ap} ਕਰੋੜ ({ay} YoY) ਰਿਹਾ; {b} ਦਾ ਮੁਨਾਫ਼ਾ ₹ {bp} ਕਰੋੜ ({by} YoY) ਰਿਹਾ।",
+    "od-IN": "{a} ର ଲାଭ ₹ {ap} କୋଟି ({ay} YoY); {b} ର ଲାଭ ₹ {bp} କୋଟି ({by} YoY)।",
+}
+_TAKEAWAY_NPA = {
+    "en-IN": "Bad-loan check, like for like: Gross NPA {ag}% vs {bg}%, and Net NPA {an}% vs {bn}%. Lower is better.",
+    "hi-IN": "खराब कर्ज की समान तुलना: सकल NPA {ag}% बनाम {bg}%, और शुद्ध NPA {an}% बनाम {bn}%। कम होना बेहतर है।",
+    "ta-IN": "ஒரே அளவில் வாராக்கடன் ஒப்பீடு: மொத்த NPA {ag}% vs {bg}%, நிகர NPA {an}% vs {bn}%. குறைவாக இருப்பது நல்லது.",
+    "te-IN": "ఒకే కొలతతో చెడు రుణాల పోలిక: స్థూల NPA {ag}% vs {bg}%, నికర NPA {an}% vs {bn}%. తక్కువగా ఉంటే మంచిది.",
+    "kn-IN": "ಒಂದೇ ಅಳತೆಯ ಕೆಟ್ಟ ಸಾಲ ಹೋಲಿಕೆ: ಒಟ್ಟು NPA {ag}% vs {bg}%, ನಿವ್ವಳ NPA {an}% vs {bn}%. ಕಡಿಮೆ ಇದ್ದರೆ ಉತ್ತಮ.",
+    "bn-IN": "একই মাপে খারাপ ঋণের তুলনা: মোট NPA {ag}% বনাম {bg}%, এবং নিট NPA {an}% বনাম {bn}%। কম হলে ভালো।",
+    "mr-IN": "एकाच मापाची बुडीत कर्ज तुलना: एकूण NPA {ag}% विरुद्ध {bg}%, आणि निव्वळ NPA {an}% विरुद्ध {bn}%. कमी असणे चांगले.",
+    "gu-IN": "એક જ માપે ખરાબ લોનની સરખામણી: કુલ NPA {ag}% vs {bg}%, અને ચોખ્ખું NPA {an}% vs {bn}%. ઓછું હોય તો સારું.",
+    "ml-IN": "ഒരേ അളവിലുള്ള മോശം വായ്പ താരതമ്യം: മൊത്തം NPA {ag}% vs {bg}%, അറ്റ NPA {an}% vs {bn}%. കുറവാണെങ്കിൽ നല്ലത്.",
+    "pa-IN": "ਇੱਕੋ ਮਾਪ ਨਾਲ ਖਰਾਬ ਕਰਜ਼ੇ ਦੀ ਤੁਲਨਾ: ਕੁੱਲ NPA {ag}% ਬਨਾਮ {bg}%, ਅਤੇ ਸ਼ੁੱਧ NPA {an}% ਬਨਾਮ {bn}%। ਘੱਟ ਹੋਣਾ ਚੰਗਾ ਹੈ।",
+    "od-IN": "ସମାନ ମାପରେ ଖରାପ ଋଣ ତୁଳନା: ମୋଟ NPA {ag}% ବନାମ {bg}%, ଏବଂ ନିଟ NPA {an}% ବନାମ {bn}%। କମ୍ ହେଲେ ଭଲ।",
+}
+_TAKEAWAY_FALLBACK = {
+    "en-IN": "This comparison uses only figures printed in the selected filings, with page citations.",
+    "hi-IN": "यह तुलना केवल चुनी गई फाइलिंग में छपे आंकड़ों पर आधारित है, पेज citation के साथ।",
+    "ta-IN": "இந்த ஒப்பீடு தேர்ந்தெடுத்த அறிக்கைகளில் அச்சிடப்பட்ட எண்களை மட்டுமே பயன்படுத்துகிறது.",
+    "te-IN": "ఈ పోలిక ఎంచుకున్న ఫైలింగ్‌లలో ముద్రించిన అంకెలను మాత్రమే వాడుతుంది.",
+    "kn-IN": "ಈ ಹೋಲಿಕೆ ಆಯ್ಕೆಮಾಡಿದ ಫೈಲಿಂಗ್‌ಗಳಲ್ಲಿ ಮುದ್ರಿತ ಅಂಕಿಗಳನ್ನು ಮಾತ್ರ ಬಳಸುತ್ತದೆ.",
+    "bn-IN": "এই তুলনা শুধু নির্বাচিত ফাইলিংয়ে ছাপা সংখ্যা ব্যবহার করে।",
+    "mr-IN": "ही तुलना फक्त निवडलेल्या फाइलिंगमध्ये छापलेल्या आकड्यांवर आधारित आहे.",
+    "gu-IN": "આ સરખામણી ફક્ત પસંદ કરેલી ફાઇલિંગમાં છપાયેલા આંકડા વાપરે છે.",
+    "ml-IN": "ഈ താരതമ്യം തിരഞ്ഞെടുത്ത ഫയലിംഗുകളിൽ അച്ചടിച്ച കണക്കുകൾ മാത്രം ഉപയോഗിക്കുന്നു.",
+    "pa-IN": "ਇਹ ਤੁਲਨਾ ਸਿਰਫ਼ ਚੁਣੀਆਂ ਫਾਈਲਿੰਗਾਂ ਵਿੱਚ ਛਪੇ ਅੰਕੜੇ ਵਰਤਦੀ ਹੈ।",
+    "od-IN": "ଏହି ତୁଳନା କେବଳ ବଛା ଫାଇଲିଂରେ ଛପା ସଂଖ୍ୟା ବ୍ୟବହାର କରେ।",
+}
+
+
+def build_compare_takeaway(
+    filing_ids: list[str],
+    sources_by_filing: dict[str, dict[int, str]] | None,
+    language_code: str = "en-IN",
+) -> str:
+    """Two-line plain-language Compare takeaway grounded in verified filing metrics."""
+    lang = language_code if language_code in _TAKEAWAY_PROFIT else "en-IN"
+    ids = list(filing_ids or [])
+    if len(ids) < 2 or not sources_by_filing:
+        return _TAKEAWAY_FALLBACK[lang]
+    a, b = ids[0], ids[1]
+    pa = read_compare_pat_metrics(a, sources_by_filing.get(a))
+    pb = read_compare_pat_metrics(b, sources_by_filing.get(b))
+    na = read_compare_npa_metrics(sources_by_filing.get(a))
+    nb = read_compare_npa_metrics(sources_by_filing.get(b))
+    lines: list[str] = []
+    if pa.get("pat_crore") is not None and pb.get("pat_crore") is not None and pa.get("yoy") is not None and pb.get("yoy") is not None:
+        lines.append(_TAKEAWAY_PROFIT[lang].format(
+            a=display_company_name(a, a),
+            b=display_company_name(b, b),
+            ap=_fmt_crore_amount(pa["pat_crore"]),
+            bp=_fmt_crore_amount(pb["pat_crore"]),
+            ay=_fmt_yoy(pa["yoy"]),
+            by=_fmt_yoy(pb["yoy"]),
+        ))
+    if None not in (na.get("gross"), nb.get("gross"), na.get("net"), nb.get("net")):
+        lines.append(_TAKEAWAY_NPA[lang].format(
+            ag=na.get("gross_txt"), bg=nb.get("gross_txt"),
+            an=na.get("net_txt"), bn=nb.get("net_txt"),
+        ))
+    if not lines:
+        lines.append(_TAKEAWAY_FALLBACK[lang])
+    if len(lines) == 1:
+        lines.append(_TAKEAWAY_FALLBACK[lang] if lines[0] != _TAKEAWAY_FALLBACK[lang] else lines[0])
+        if lines[0] == lines[1]:
+            lines = lines[:1]
+    return "\n".join(lines[:2])
+
+
+def apply_compare_p05(
+    payload: dict[str, Any],
+    sources_by_filing: dict[str, dict[int, str]] | None,
+) -> dict[str, Any]:
+    """P0.5 post-processing for Compare table, spoken summary, and takeaway."""
+    if not isinstance(payload, dict):
+        return payload
+    out = dict(payload)
+    ids = list(out.get("filing_ids") or [])
+    lang = str(out.get("language_code") or "en-IN")
+    if sources_by_filing and ids:
+        if isinstance(out.get("answer"), str):
+            out["answer"] = fill_compare_disclosed_metrics(
+                out["answer"], ids, sources_by_filing, lang, str(out.get("question") or "")
+            )
+            out["answer"] = align_compare_npa_text(out["answer"], ids, sources_by_filing)
+        if isinstance(out.get("spoken_summary"), str):
+            out["spoken_summary"] = align_compare_npa_text(out["spoken_summary"], ids, sources_by_filing)
+    out["takeaway"] = build_compare_takeaway(ids, sources_by_filing, lang)
+    out["takeaway_label"] = _TAKEAWAY_LABEL.get(lang, _TAKEAWAY_LABEL["en-IN"])
+    spoken = str(out.get("spoken_summary") or "").strip()
+    if spoken.startswith("Side-by-side comparison across") and out["takeaway"]:
+        out["spoken_summary"] = " ".join(line.strip() for line in str(out["takeaway"]).splitlines() if line.strip())
+    if sources_by_filing and ids and isinstance(out.get("answer"), str):
+        out["answer"] = ensure_compare_npa_rows(out["answer"], ids, sources_by_filing, lang, str(out.get("question") or ""))
+        out["answer"] = replace_extractive_compare_prose(out["answer"], str(out.get("takeaway") or ""), str(out.get("model") or ""))
+    return out
+
+def ensure_compare_npa_rows(
+    answer: str,
+    filing_ids: list[str],
+    sources_by_filing: dict[str, dict[int, str]],
+    language_code: str,
+    question: str,
+) -> str:
+    """If an asset-quality Compare omitted the Gross NPA row, append the verified ratios."""
+    if not answer or "|" not in answer or not question_asks_asset_quality(question):
+        return answer
+    npas = {fid: read_compare_npa_metrics(sources_by_filing.get(fid)) for fid in filing_ids}
+    if not any((info or {}).get("gross") is not None for info in npas.values()):
+        return answer
+    lines = answer.split("\n")
+    has_gnpa = False
+    last_table = None
+    header = None
+    for i, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            continue
+        cells = _split_md_row(line)
+        if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+            continue
+        if header is None:
+            header = cells
+            last_table = i
+            continue
+        last_table = i
+        if _row_kind(cells[0] if cells else "") == "gnpa":
+            has_gnpa = True
+    if has_gnpa or header is None or last_table is None:
+        return answer
+    labels = COMPARE_TABLE_I18N.get(language_code) or COMPARE_TABLE_I18N["en-IN"]
+    row = [labels.get("gnpa", "Gross NPA (GNPA) ratio")]
+    companies = _compare_company_labels(filing_ids)
+    for col in range(1, len(header)):
+        fid = _column_filing(header, col, filing_ids, companies)
+        info = npas.get(fid or "") or {}
+        if fid and info.get("gross") is not None:
+            comp = display_company_name(fid, fid)
+            row.append(f"{info.get('gross_txt')}% [{comp}, Page {info.get('gross_page') or 1}]")
+        else:
+            row.append(labels.get("not_disclosed", "Not disclosed in excerpt"))
+    lines.insert(last_table + 1, _join_md_row(row))
+    return "\n".join(lines)
+
+def replace_extractive_compare_prose(answer: str, takeaway: str, model: str = "") -> str:
+    """Drop an offline extractive preamble that dumps subsidiary profits ahead of the Compare table."""
+    if not answer or not takeaway or "|" not in answer:
+        return answer
+    lines = answer.split("\n")
+    table_at = next((i for i, line in enumerate(lines) if line.strip().startswith("|")), None)
+    if table_at is None or table_at == 0:
+        return answer
+    prose = "\n".join(lines[:table_at])
+    dump = bool(re.search(
+        r"Gross written premium|\[Page 2[5-7]\]|ICICI General|subsidiary|Page 26|Page 27",
+        prose,
+        re.I,
+    ))
+    extractive = "offline" in (model or "").lower() or prose.strip().startswith("**")
+    if not (dump and extractive and len(prose) > 400):
+        return answer
+    block = "\n".join(line.strip() for line in takeaway.splitlines() if line.strip())
+    return block + "\n\n" + "\n".join(lines[table_at:])

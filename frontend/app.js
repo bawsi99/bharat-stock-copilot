@@ -1827,8 +1827,20 @@
       const stage = document.createElement("div");
       stage.className = "pdf-stage";
       const img = document.createElement("img");
-      img.src = data.image_url;
       img.alt = inspectorTitleText(data.title, data.page);
+      // P0.5: never assign an empty/undefined src — that paints a broken-image icon.
+      img.classList.add("is-loading");
+      const imageUrl = typeof data.image_url === "string" ? data.image_url.trim() : "";
+      if (imageUrl && imageUrl !== "undefined" && imageUrl !== "null") {
+        img.src = imageUrl;
+      } else {
+        img.removeAttribute("src");
+        img.hidden = true;
+      }
+      img.addEventListener("error", () => {
+        img.hidden = true;
+        img.removeAttribute("src");
+      });
       img.style.width = state.zoomPct + "%";
       img.style.height = "auto";
       // Fit the whole page width at or below 100% zoom; allow overflow only when zoomed in.
@@ -2550,6 +2562,33 @@
     }
   }
 
+
+  // P0.5: pick a cited page from the Compare answer. Prefer a non-cover page (not Page 1)
+  // that the answer actually cites, and keep that citation's company.
+  function preferredCompareCitation(data, selected, answerText) {
+    const ids = (selected || []).filter(Boolean);
+    const cites = [];
+    const re = /\[([^\],]+),\s*(?:Pages?|पेज|पृष्ठ|பக்கம்|పేజీ|ಪುಟ|পৃষ্ঠা|પાનું|ਪੰਨਾ|ପୃଷ୍ଠା)\s*(\d+)/gi;
+    let m;
+    const text = String(answerText || (data && data.answer) || "");
+    while ((m = re.exec(text))) {
+      const fid = resolveFilingIdFromCompany(m[1].trim());
+      const page = Number(m[2]);
+      if (fid && page) cites.push({ fid: fid, page: page });
+    }
+    (data && data.citations || []).forEach((c) => {
+      if (c && c.filing_id && c.page) cites.push({ fid: c.filing_id, page: Number(c.page) });
+    });
+    if (!cites.length) return null;
+    // Keep the inspector on the active workspace company; never jump it to the other filing.
+    const pillSources = cites;
+    const ownCite = pillSources.find((c) => c.filing_id === state.activeFilingId);
+    const own = cites.filter((c) => c.fid === state.activeFilingId);
+    if (!ownCite || !own.length) return null;
+    const nonCover = own.find((c) => Number(c.page) > 1);
+    return nonCover || own[0];
+  }
+
   async function runCompare(e) {
     if (e) e.preventDefault();
     const selected = Array.from(document.querySelectorAll("#compareCheckboxes input:checked")).map((i) => i.value);
@@ -2595,25 +2634,27 @@
         citePills.push({ fid: c.filing_id, page: c.page, label: (c.company || c.filing_id) + " · " + citePageLabel(c.page) });
       });
 
+      const takeawayText = String(data.takeaway || "").trim();
+      const takeawayHtml = takeawayText
+        ? '<div class="compare-takeaway"><div class="compare-takeaway-label">' +
+          escapeHtml(data.takeaway_label || i18nT("compare.takeaway", "What this means for you")) +
+          "</div>" +
+          takeawayText.split(/\n+/).map((line) => "<p>" + escapeHtml(line.trim()) + "</p>").join("") +
+          "</div>"
+        : "";
       card.innerHTML =
         '<div class="msg-meta"><span>Comparison · ' + selected.length + " filings</span>" +
         metaCaption(data.grounding, [typeof data.latency_ms === "number" ? fmtSecs(data.latency_ms) : ""]) +
         "</div>" +
+        takeawayHtml +
         '<div class="msg-body">' + answerHtml + "</div>" +
         sourcesRow(citePills) +
         renderPipelineTrace(data.pipeline_trace || []);
       out.appendChild(card);
       updateTelemetry({ llmMs: data.latency_ms, actionLabel: "Compare (" + selected.length + " filings) · " + Math.round(data.latency_ms) + " ms" });
-      if (pillSources.length) {
-        // v11.10: keep the inspector on the active workspace company; only jump when the
-        // cited page belongs to it. Other companies' pages open when their citation is clicked
-        // (the inspector title always names the company shown).
-        const own = pillSources.find((c) => c.filing_id === state.activeFilingId);
-        if (own) loadInspectorPage(own.filing_id, own.page, true);
-        else if (state.activeFilingId && state.inspectorFilingId !== state.activeFilingId) {
-          loadInspectorPage(state.activeFilingId, 1, false);
-        }
-      }
+      // P0.5: open the actual cited filing page, not the Page 1 cover, when Compare finishes.
+      const jump = preferredCompareCitation(data, selected, answerText);
+      if (jump) loadInspectorPage(jump.fid, jump.page, true);
     } catch (err) {
       out.innerHTML = '<div class="empty-state"><h3>Comparison failed</h3><p>' + escapeHtml(err.message) + "</p></div>";
     } finally {
