@@ -256,7 +256,7 @@
 
 
   function citePageLabel(page) {
-    return i18nT("cite.pageShort", "p." + page, { page: page });
+    return i18nT("inspector.pageWord", "Page") + " " + page;
   }
 
   function inspectorTitleText(title, page) {
@@ -708,11 +708,56 @@
   const SINGLE_PAGE_CITE_RE = new RegExp("\\[(?:" + LOCALIZED_PAGE_WORDS + ")\\s*(\\d+)\\]", "gi");
   const COMP_PAGE_CITE_RE = new RegExp("\\[([^\\],]+),\\s*(?:" + LOCALIZED_PAGE_WORDS + ")\\s*(\\d+)\\]", "gi");
   const MULTI_PAGE_CITE_RE = new RegExp("\\[(?:" + LOCALIZED_PAGE_WORDS + ")\\s*\\d+(?:\\s*(?:,|&|and)\\s*(?:(?:" + LOCALIZED_PAGE_WORDS + ")\\s*)?\\d+)+\\]", "gi");
+  function uniquePageNumbers(nums) {
+    const seen = new Set();
+    const out = [];
+    (nums || []).forEach((n) => {
+      const s = String(n);
+      if (!/^\d+$/.test(s) || seen.has(s)) return;
+      seen.add(s);
+      out.push(s);
+    });
+    return out;
+  }
+
+  function pageCiteButton(filingId, pg) {
+    return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(filingId || state.activeFilingId) + '" data-page="' + pg + '">' + escapeHtml(citePageLabel(pg)) + "</button>";
+  }
+
   function multiPageCiteButtons(match, filingId) {
-    const fid = escapeHtml(filingId);
-    return (match.match(/\d+/g) || [])
-      .map((pg) => '<button type="button" class="inline-cite" data-fid="' + fid + '" data-page="' + pg + '">' + escapeHtml(citePageLabel(pg)) + "</button>")
-      .join(" ");
+    const fid = filingId || state.activeFilingId;
+    return uniquePageNumbers(match.match(/\d+/g) || []).map((pg) => pageCiteButton(fid, pg)).join(" ");
+  }
+
+  function looksLikePageToken(label) {
+    const re = new RegExp("^(?:" + LOCALIZED_PAGE_WORDS + ")\\s*\\d+$", "i");
+    return re.test(String(label || "").trim());
+  }
+
+  // Multi-page citations run BEFORE company citations. Otherwise "[Page 3, Page 4]"
+  // is parsed as company "Page 3" + page 4 ("Page 3 · पृ. 4").
+  function replacePageCitations(escapedLine, filingId) {
+    const fallback = filingId || state.activeFilingId;
+    return String(escapedLine || "")
+      .replace(MULTI_PAGE_CITE_RE, (m) => multiPageCiteButtons(m, fallback))
+      .replace(COMP_PAGE_CITE_RE, (_, comp, pg) => {
+        const company = String(comp || "").trim();
+        if (looksLikePageToken(company)) {
+          const pages = uniquePageNumbers((company.match(/\d+/g) || []).concat([String(pg)]));
+          return pages.map((p) => pageCiteButton(fallback, p)).join(" ");
+        }
+        const fid = resolveFilingIdFromCompany(company);
+        return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(company) + " · " + escapeHtml(citePageLabel(pg)) + "</button>";
+      })
+      .replace(SINGLE_PAGE_CITE_RE, (_, pg) => pageCiteButton(fallback, pg));
+  }
+
+  function inlineCitedPages(html) {
+    const pages = new Set();
+    const re = /data-page="(\d+)"/g;
+    let m;
+    while ((m = re.exec(String(html || "")))) pages.add(Number(m[1]));
+    return pages;
   }
 
   // Day-1 P0.1: internal metadata ("abstained: true.", '"abstained": false', JSON wrappers,
@@ -802,31 +847,13 @@
   }
 
   function formatInlineMarkdown(line, defaultFilingId) {
-    return escapeHtml(line)
-        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-        .replace(COMP_PAGE_CITE_RE, (_, comp, pg) => {
-          const fid = resolveFilingIdFromCompany(comp.trim());
-          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(comp.trim()) + " · " + escapeHtml(citePageLabel(pg)) + "</button>";
-        })
-        .replace(MULTI_PAGE_CITE_RE, (m) => multiPageCiteButtons(m, defaultFilingId || state.activeFilingId))
-        .replace(SINGLE_PAGE_CITE_RE, (_, pg) => {
-          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(defaultFilingId || state.activeFilingId) + '" data-page="' + pg + '">' + escapeHtml(citePageLabel(pg)) + "</button>";
-        });
+    const escaped = escapeHtml(line).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    return replacePageCitations(escaped, defaultFilingId || state.activeFilingId);
   }
 
   function renderMarkdownTable(lines) {
     const linkCell = (c, colFilingId) =>
-      escapeHtml(c.trim())
-        .replace(COMP_PAGE_CITE_RE, (_, comp, pg) => {
-          const fid = resolveFilingIdFromCompany(comp.trim());
-          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(comp.trim()) + " · " + escapeHtml(citePageLabel(pg)) + "</button>";
-        })
-        .replace(MULTI_PAGE_CITE_RE, (m) =>
-          multiPageCiteButtons(m, colFilingId || state.tableFilingId || state.activeFilingId)
-        )
-        .replace(SINGLE_PAGE_CITE_RE, (_, pg) => {
-          return '<button type="button" class="inline-cite" data-fid="' + escapeHtml(colFilingId || state.tableFilingId || state.activeFilingId) + '" data-page="' + pg + '">' + escapeHtml(citePageLabel(pg)) + "</button>";
-        });
+      replacePageCitations(escapeHtml(c.trim()), colFilingId || state.tableFilingId || state.activeFilingId);
 
     const rawCells = (r) => r.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
     const rawHeaders = rawCells(lines[0]);
@@ -1204,6 +1231,36 @@
     }
     const filing = (state.filings || []).find((f) => f.filing_id === (filingId || state.activeFilingId));
     return filing ? (filing.company || filing.title) : "the active filing";
+  }
+
+  const CURATED_COMPANY_NAMES = {
+    hdfc_bank_q2_fy27: "HDFC Bank",
+    icici_bank_q2_fy27: "ICICI Bank",
+    reliance_q2_fy27: "Reliance Industries",
+    wipro_q2_fy27: "Wipro",
+    bharti_airtel_q2_fy27: "Bharti Airtel",
+  };
+
+  function companyDisplayName(filingId) {
+    const id = String(filingId || "").trim();
+    const filing = (state.filings || []).find((f) => f && f.filing_id === id);
+    let name = filing ? String(filing.company || filing.title || "").trim() : "";
+    if (!name && state.activeLiveStock && (!id || id === state.activeLiveStock.filingId || id === "__live__")) {
+      name = String(state.activeLiveStock.company || state.activeLiveStock.resolvedSymbol || state.activeLiveStock.symbol || "").trim();
+    }
+    if (!name && CURATED_COMPANY_NAMES[id]) name = CURATED_COMPANY_NAMES[id];
+    if (!name) name = id.replace(/_q\d+_fy\d+.*$/i, "").replace(/[_-]+/g, " ").trim();
+    if (!name || /_q\d+_fy\d+/i.test(name)) return CURATED_COMPANY_NAMES[id] || "this company";
+    return name;
+  }
+
+  function companiesDisplayLabel(ids) {
+    const seen = [];
+    (ids || []).forEach((id) => {
+      const name = companyDisplayName(id);
+      if (name && seen.indexOf(name) === -1) seen.push(name);
+    });
+    return seen.join(", ");
   }
 
   function renderKpiLedger() {
@@ -3603,6 +3660,76 @@
     });
   }
 
+  // Day-1 P0.6: bold localized verdict banner fallbacks (backend sends verdict_banner /
+  // verdict_explainer; these keep the banner localized even for an older cached payload).
+  const CLAIM_BANNER_FALLBACK = {
+    "FALSE": {
+      "en-IN": "This tip is FALSE", "hi-IN": "यह टिप गलत है", "ta-IN": "தவறான தகவல்",
+      "te-IN": "ఈ టిప్ తప్పు", "kn-IN": "ಈ ಮಾಹಿತಿ ತಪ್ಪು", "bn-IN": "এই তথ্য ভুল",
+      "mr-IN": "ही टिप चुकीची आहे", "gu-IN": "આ ટિપ ખોટી છે", "ml-IN": "ഈ വിവരം തെറ്റാണ്",
+      "pa-IN": "ਇਹ ਟਿਪ ਗਲਤ ਹੈ", "od-IN": "ଏହି ଟିପ୍ ଭୁଲ"
+    },
+    "TRUE": {
+      "en-IN": "This tip is TRUE", "hi-IN": "यह टिप सही है", "ta-IN": "சரியான தகவல்",
+      "te-IN": "ఈ టిప్ నిజం", "kn-IN": "ಈ ಮಾಹಿತಿ ಸರಿ", "bn-IN": "এই তথ্য সঠিক",
+      "mr-IN": "ही टिप खरी आहे", "gu-IN": "આ ટિપ સાચી છે", "ml-IN": "ഈ വിവരം ശരിയാണ്",
+      "pa-IN": "ਇਹ ਟਿਪ ਸਹੀ ਹੈ", "od-IN": "ଏହି ଟିପ୍ ଠିକ୍"
+    },
+    "MISLEADING": {
+      "en-IN": "This tip is MISLEADING", "hi-IN": "यह टिप भ्रामक है", "ta-IN": "தவறாக வழிநடத்தும் தகவல்",
+      "te-IN": "ఈ టిప్ తప్పుదోవ పట్టిస్తోంది", "kn-IN": "ಈ ಮಾಹಿತಿ ದಾರಿ ತಪ್ಪಿಸುತ್ತದೆ", "bn-IN": "এই তথ্য বিভ্রান্তিকর",
+      "mr-IN": "ही टिप दिशाभूल करणारी आहे", "gu-IN": "આ ટિપ ગેરમાર્ગે દોરે છે", "ml-IN": "ഈ വിവരം തെറ്റിദ്ധരിപ്പിക്കുന്നു",
+      "pa-IN": "ਇਹ ਟਿਪ ਭ੍ਰਮਿਤ ਕਰਦੀ ਹੈ", "od-IN": "ଏହି ଟିପ୍ ଭ୍ରାନ୍ତିକର"
+    },
+    "NOT STATED": {
+      "en-IN": "Not stated in the filing", "hi-IN": "फाइलिंग में यह नहीं है", "ta-IN": "அறிக்கையில் இது இல்லை",
+      "te-IN": "ఫైలింగ్‌లో ఇది లేదు", "kn-IN": "ಫೈಲಿಂಗ್‌ನಲ್ಲಿ ಇದಿಲ್ಲ", "bn-IN": "ফাইলিংয়ে এটা নেই",
+      "mr-IN": "फाइलिंगमध्ये हे नाही", "gu-IN": "ફાઇલિંગમાં આ નથી", "ml-IN": "ഫയലിംഗിൽ ഇത് ഇല്ല",
+      "pa-IN": "ਫਾਈਲਿੰਗ ਵਿੱਚ ਇਹ ਨਹੀਂ", "od-IN": "ଫାଇଲିଂରେ ଏହା ନାହିଁ"
+    }
+  };
+
+  function claimVerdictKey(verdict) {
+    const v = String(verdict || "").toUpperCase().replace(/_/g, " ").trim();
+    if (v === "TRUE" || v === "FALSE" || v === "MISLEADING") return v;
+    return "NOT STATED";
+  }
+
+  function claimBannerI18nKey(verdict) {
+    return "claim.banner." + claimVerdictKey(verdict).toLowerCase().replace(" ", "_");
+  }
+
+  function claimVerdictBannerText(data, verdict, lang) {
+    if (data && typeof data.verdict_banner === "string" && data.verdict_banner.trim()) return data.verdict_banner.trim();
+    const key = claimVerdictKey(verdict);
+    const table = CLAIM_BANNER_FALLBACK[key];
+    const fallback = table[lang] || table["en-IN"];
+    return i18nT(claimBannerI18nKey(key), fallback);
+  }
+
+  function claimVerdictExplainerText(data, verdict, lang) {
+    if (data && typeof data.verdict_explainer === "string" && data.verdict_explainer.trim()) return data.verdict_explainer.trim();
+    return "";
+  }
+
+  // Day-1 P0.6: one consistent, deduplicated, localized proof citation. The primary page is
+  // the first page the "Actual Filing Fact" cites (e.g. Page 4 for standalone PAT YoY),
+  // otherwise the first cited page.
+  const CLAIM_PAGE_REF_RE = new RegExp("(?:" + LOCALIZED_PAGE_WORDS + ")\\s*(\\d+)", "gi");
+  function claimProofPages(data) {
+    const cited = uniquePageNumbers((Array.isArray(data && data.cited_pages) ? data.cited_pages : []).map((p) => String(Number(p))))
+      .map(Number).filter((n) => n > 0);
+    const fact = String((data && data.actual_filing_fact) || "");
+    const factPages = [];
+    let m;
+    CLAIM_PAGE_REF_RE.lastIndex = 0;
+    while ((m = CLAIM_PAGE_REF_RE.exec(fact))) factPages.push(Number(m[1]));
+    const primary = factPages.find((n) => n > 0 && (cited.length === 0 || cited.indexOf(n) !== -1));
+    if (primary) return [primary];
+    if (cited.length) return [cited[0]];
+    return [];
+  }
+
   async function runClaimCheck(claimTextOverride, filingIdOverride) {
     if (filingIdOverride && filingIdOverride !== state.activeFilingId) {
       state.activeFilingId = filingIdOverride;
@@ -3622,7 +3749,7 @@
     if (input) input.value = claim;
     if (btn) btn.disabled = true;
 
-    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.claim", "Fact-checking claim against {filing} filing pages…", { filing: fid })) + '</div>';
+    out.innerHTML = '<div class="empty-state"><span class="spinner"></span> ' + escapeHtml(i18nT("loading.claim", "Fact-checking claim against {filing} filing pages…", { filing: companyDisplayName(fid) })) + '</div>';
     try {
       const res = await fetch("/api/claim-check", {
         method: "POST",
@@ -3635,31 +3762,36 @@
       }
       const data = await res.json();
       const verdict = String(data.verdict || "NOT STATED").toUpperCase();
-      const stampCls = verdict === "TRUE"
-        ? "claim-stamp-true"
-        : verdict === "FALSE"
-          ? "claim-stamp-false"
-          : verdict === "MISLEADING"
-            ? "claim-stamp-misleading"
-            : "claim-stamp-not-stated";
-      const pages = Array.isArray(data.cited_pages) ? data.cited_pages : [];
-      const citeChips = pages.map((pg) => {
-        const pgNum = Number(pg);
-        return '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + pgNum + '">' + escapeHtml(i18nT("card.verifyOnPage", "Verify on p." + pgNum, { page: pgNum })) + "</button>";
+      const pages = claimProofPages(data);
+      const citeChips = pages.map((pgNum) => {
+        return '<button type="button" class="source-link cite-pill" data-fid="' + escapeHtml(fid) + '" data-page="' + pgNum + '">' + escapeHtml(citePageLabel(pgNum)) + "</button>";
       }).join("");
+      const verdictBanner = claimVerdictBannerText(data, verdict, lang);
+      const verdictExplainer = claimVerdictExplainerText(data, verdict, lang);
+      const bannerCls = verdict === "TRUE"
+        ? "claim-banner-true"
+        : verdict === "FALSE"
+          ? "claim-banner-false"
+          : verdict === "MISLEADING"
+            ? "claim-banner-misleading"
+            : "claim-banner-not-stated";
+      const companyLabel = (data.company && !/_q\d+_fy\d+/i.test(String(data.company))) ? data.company : companyDisplayName(fid);
 
       const shareText =
-        "Bhav Filing Check [" + verdict + "] — " + (data.company || fid) + "\n" +
+        "Bhav Filing Check [" + verdictBanner + "] — " + companyLabel + "\n" +
         "Claim: " + claim + "\n" +
         "Verdict: " + (data.headline || "") + "\n" +
         "Filing Fact: " + (data.actual_filing_fact || "") + "\n" +
-        "Pages: " + pages.map((p) => "p." + p).join(", ");
+        "Pages: " + pages.map((p) => citePageLabel(p)).join(", ");
 
       out.innerHTML =
         '<div class="claim-verdict-card">' +
+        '<div class="claim-verdict-banner ' + bannerCls + '" role="status" data-verdict="' + escapeHtml(verdict) + '">' +
+        '<span class="claim-verdict-banner-text">' + escapeHtml(verdictBanner) + "</span>" +
+        (verdictExplainer ? '<span class="claim-verdict-explainer">' + escapeHtml(verdictExplainer) + "</span>" : "") +
+        "</div>" +
         '<div class="claim-verdict-top">' +
-        '<span class="claim-stamp ' + stampCls + '">' + escapeHtml(verdict) + "</span>" +
-        '<span class="meta-caption">' + escapeHtml(data.company || fid) + ' · ' + fmtSecs(data.latency_ms) + "</span>" +
+        '<span class="meta-caption">' + escapeHtml(companyLabel) + ' · ' + fmtSecs(data.latency_ms) + "</span>" +
         '<button type="button" class="claim-copy-btn" id="copyVerdictCardBtn">' + escapeHtml(i18nT("card.copyVerdict", "Copy verdict")) + "</button>" +
         '<button type="button" class="claim-copy-btn" id="claimSavePngBtn">' + escapeHtml(i18nT("card.saveCardPng", "Save card (PNG)")) + "</button>" +
         '<button type="button" class="claim-copy-btn" id="claimHearBtn">' + escapeHtml(i18nT("card.hearSummary", "Hear summary")) + "</button>" +

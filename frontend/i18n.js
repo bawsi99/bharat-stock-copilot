@@ -4922,6 +4922,80 @@
     }
   });
 
+
+  // Day-1 P0.6: bold localized Check-a-Tip verdict banners.
+  const P06_CLAIM_BANNER_TRANSLATIONS = {
+    "en-IN": {
+      "claim.banner.false": "This tip is FALSE",
+      "claim.banner.true": "This tip is TRUE",
+      "claim.banner.misleading": "This tip is MISLEADING",
+      "claim.banner.not_stated": "Not stated in the filing",
+    },
+    "hi-IN": {
+      "claim.banner.false": "यह टिप गलत है",
+      "claim.banner.true": "यह टिप सही है",
+      "claim.banner.misleading": "यह टिप भ्रामक है",
+      "claim.banner.not_stated": "फाइलिंग में यह नहीं है",
+    },
+    "ta-IN": {
+      "claim.banner.false": "தவறான தகவல்",
+      "claim.banner.true": "சரியான தகவல்",
+      "claim.banner.misleading": "தவறாக வழிநடத்தும் தகவல்",
+      "claim.banner.not_stated": "அறிக்கையில் இது இல்லை",
+    },
+    "te-IN": {
+      "claim.banner.false": "ఈ టిప్ తప్పు",
+      "claim.banner.true": "ఈ టిప్ నిజం",
+      "claim.banner.misleading": "ఈ టిప్ తప్పుదోవ పట్టిస్తోంది",
+      "claim.banner.not_stated": "ఫైలింగ్‌లో ఇది లేదు",
+    },
+    "kn-IN": {
+      "claim.banner.false": "ಈ ಮಾಹಿತಿ ತಪ್ಪು",
+      "claim.banner.true": "ಈ ಮಾಹಿತಿ ಸರಿ",
+      "claim.banner.misleading": "ಈ ಮಾಹಿತಿ ದಾರಿ ತಪ್ಪಿಸುತ್ತದೆ",
+      "claim.banner.not_stated": "ಫೈಲಿಂಗ್‌ನಲ್ಲಿ ಇದಿಲ್ಲ",
+    },
+    "bn-IN": {
+      "claim.banner.false": "এই তথ্য ভুল",
+      "claim.banner.true": "এই তথ্য সঠিক",
+      "claim.banner.misleading": "এই তথ্য বিভ্রান্তিকর",
+      "claim.banner.not_stated": "ফাইলিংয়ে এটা নেই",
+    },
+    "mr-IN": {
+      "claim.banner.false": "ही टिप चुकीची आहे",
+      "claim.banner.true": "ही टिप खरी आहे",
+      "claim.banner.misleading": "ही टिप दिशाभूल करणारी आहे",
+      "claim.banner.not_stated": "फाइलिंगमध्ये हे नाही",
+    },
+    "gu-IN": {
+      "claim.banner.false": "આ ટિપ ખોટી છે",
+      "claim.banner.true": "આ ટિપ સાચી છે",
+      "claim.banner.misleading": "આ ટિપ ગેરમાર્ગે દોરે છે",
+      "claim.banner.not_stated": "ફાઇલિંગમાં આ નથી",
+    },
+    "ml-IN": {
+      "claim.banner.false": "ഈ വിവരം തെറ്റാണ്",
+      "claim.banner.true": "ഈ വിവരം ശരിയാണ്",
+      "claim.banner.misleading": "ഈ വിവരം തെറ്റിദ്ധരിപ്പിക്കുന്നു",
+      "claim.banner.not_stated": "ഫയലിംഗിൽ ഇത് ഇല്ല",
+    },
+    "pa-IN": {
+      "claim.banner.false": "ਇਹ ਟਿਪ ਗਲਤ ਹੈ",
+      "claim.banner.true": "ਇਹ ਟਿਪ ਸਹੀ ਹੈ",
+      "claim.banner.misleading": "ਇਹ ਟਿਪ ਭ੍ਰਮਿਤ ਕਰਦੀ ਹੈ",
+      "claim.banner.not_stated": "ਫਾਈਲਿੰਗ ਵਿੱਚ ਇਹ ਨਹੀਂ",
+    },
+    "od-IN": {
+      "claim.banner.false": "ଏହି ଟିପ୍ ଭୁଲ",
+      "claim.banner.true": "ଏହି ଟିପ୍ ଠିକ୍",
+      "claim.banner.misleading": "ଏହି ଟିପ୍ ଭ୍ରାନ୍ତିକର",
+      "claim.banner.not_stated": "ଫାଇଲିଂରେ ଏହା ନାହିଁ",
+    },
+  };
+  Object.keys(P06_CLAIM_BANNER_TRANSLATIONS).forEach((code) => {
+    if (TRANSLATIONS[code]) Object.assign(TRANSLATIONS[code], P06_CLAIM_BANNER_TRANSLATIONS[code]);
+  });
+
   function translateKpi(label, lang) {
     const raw = String(label || "").trim();
     if (!raw) return raw;

@@ -50,6 +50,7 @@ from backend.rag import (
     repair_money_check_pages,
     get_preset_claim_check,
     get_preset_money_check,
+    polish_claim_verdict_clarity,
     list_claim_check_presets,
     refine_ask_payload,
     refine_compare_payload,
@@ -397,11 +398,14 @@ async def claim_check_endpoint(request: Request, req: ClaimCheckRequest) -> dict
         raise HTTPException(status_code=400, detail="Please enter a stock tip or claim to verify.")
     preset = get_preset_claim_check(req.filing_id, claim_text, lang)
     if preset is not None:
-        return sanitize_payload_texts(dict(preset))
+        return polish_claim_verdict_clarity(sanitize_payload_texts(dict(preset)), lang)
     hit = demo_cache.get("claim-check", req.filing_id, claim_text, lang)
     if hit is not None:
-        return sanitize_payload_texts(
-            label_trace_for_parser(ensure_pipeline_trace(hit, "claim-check", cached=True), await _parser_for(req.filing_id))
+        return polish_claim_verdict_clarity(
+            sanitize_payload_texts(
+                label_trace_for_parser(ensure_pipeline_trace(hit, "claim-check", cached=True), await _parser_for(req.filing_id))
+            ),
+            lang,
         )
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
@@ -417,8 +421,11 @@ async def claim_check_endpoint(request: Request, req: ClaimCheckRequest) -> dict
         payload = await verify_claim_against_filing(
             idx, claim_text, language_code=lang, client=SarvamClient(api_key="")
         )
-    payload = sanitize_payload_texts(
-        label_trace_for_parser(ensure_pipeline_trace(payload, "claim-check", cached=False), await _parser_for(req.filing_id))
+    payload = polish_claim_verdict_clarity(
+        sanitize_payload_texts(
+            label_trace_for_parser(ensure_pipeline_trace(payload, "claim-check", cached=False), await _parser_for(req.filing_id))
+        ),
+        lang,
     )
     if _is_live_response(payload):
         demo_cache.put("claim-check", req.filing_id, claim_text, lang, payload)

@@ -5040,7 +5040,8 @@ def get_preset_claim_check(
     norm = _normalize_claim_key(claim)
     for preset in PRESET_CLAIM_CHECKS:
         if preset["filing_id"] == filing_id and _normalize_claim_key(preset["claim"]) == norm:
-            return ensure_pipeline_trace(dict(preset), "claim-check", cached=True)
+            payload = ensure_pipeline_trace(dict(preset), "claim-check", cached=True)
+            return polish_claim_verdict_clarity(payload, language_code)
     return None
 
 
@@ -5055,6 +5056,239 @@ def _normalize_claim_verdict(raw: str | None) -> str:
     if "TRUE" in val or "CORRECT" in val or "ACCURATE" in val:
         return "TRUE"
     return "NOT STATED"
+
+
+# Localized Check-a-Tip banner + the short prefix that keeps a FALSE / MISLEADING
+# headline from reading like a confirmation ("HDFC Bank PAT 20% YoY உயர்வு").
+_CLAIM_VERDICT_BANNERS: dict[str, dict[str, str]] = {
+    "FALSE": {
+        "en-IN": "This tip is FALSE",
+        "hi-IN": "यह टिप गलत है",
+        "ta-IN": "தவறான தகவல்",
+        "te-IN": "ఈ టిప్ తప్పు",
+        "kn-IN": "ಈ ಮಾಹಿತಿ ತಪ್ಪು",
+        "bn-IN": "এই তথ্য ভুল",
+        "mr-IN": "ही टिप चुकीची आहे",
+        "gu-IN": "આ ટિપ ખોટી છે",
+        "ml-IN": "ഈ വിവരം തെറ്റാണ്",
+        "pa-IN": "ਇਹ ਟਿਪ ਗਲਤ ਹੈ",
+        "od-IN": "ଏହି ଟିପ୍ ଭୁଲ",
+    },
+    "TRUE": {
+        "en-IN": "This tip is TRUE",
+        "hi-IN": "यह टिप सही है",
+        "ta-IN": "சரியான தகவல்",
+        "te-IN": "ఈ టిప్ నిజం",
+        "kn-IN": "ಈ ಮಾಹಿತಿ ಸರಿ",
+        "bn-IN": "এই তথ্য সঠিক",
+        "mr-IN": "ही टिप खरी आहे",
+        "gu-IN": "આ ટિપ સાચી છે",
+        "ml-IN": "ഈ വിവരം ശരിയാണ്",
+        "pa-IN": "ਇਹ ਟਿਪ ਸਹੀ ਹੈ",
+        "od-IN": "ଏହି ଟିପ୍ ଠିକ୍",
+    },
+    "MISLEADING": {
+        "en-IN": "This tip is MISLEADING",
+        "hi-IN": "यह टिप भ्रामक है",
+        "ta-IN": "தவறாக வழிநடத்தும் தகவல்",
+        "te-IN": "ఈ టిప్ తప్పుదోవ పట్టిస్తోంది",
+        "kn-IN": "ಈ ಮಾಹಿತಿ ದಾರಿ ತಪ್ಪಿಸುತ್ತದೆ",
+        "bn-IN": "এই তথ্য বিভ্রান্তিকর",
+        "mr-IN": "ही टिप दिशाभूल करणारी आहे",
+        "gu-IN": "આ ટિપ ગેરમાર્ગે દોરે છે",
+        "ml-IN": "ഈ വിവരം തെറ്റിദ്ധരിപ്പിക്കുന്നു",
+        "pa-IN": "ਇਹ ਟਿਪ ਭ੍ਰਮਿਤ ਕਰਦੀ ਹੈ",
+        "od-IN": "ଏହି ଟିପ୍ ଭ୍ରାନ୍ତିକର",
+    },
+    "NOT STATED": {
+        "en-IN": "Not stated in the filing",
+        "hi-IN": "फाइलिंग में यह नहीं है",
+        "ta-IN": "அறிக்கையில் இது இல்லை",
+        "te-IN": "ఫైలింగ్‌లో ఇది లేదు",
+        "kn-IN": "ಫೈಲಿಂಗ್‌ನಲ್ಲಿ ಇದಿಲ್ಲ",
+        "bn-IN": "ফাইলিংয়ে এটা নেই",
+        "mr-IN": "फाइलिंगमध्ये हे नाही",
+        "gu-IN": "ફાઇલિંગમાં આ નથી",
+        "ml-IN": "ഫയലിംഗിൽ ഇത് ഇല്ല",
+        "pa-IN": "ਫਾਈਲਿੰਗ ਵਿੱਚ ਇਹ ਨਹੀਂ",
+        "od-IN": "ଫାଇଲିଂରେ ଏହା ନାହିଁ",
+    },
+}
+
+_CLAIM_VERDICT_EXPLAINERS: dict[str, dict[str, str]] = {
+    "FALSE": {
+        "en-IN": "Do not act on this tip — the filing says something different.",
+        "hi-IN": "इस टिप पर भरोसा न करें — फाइलिंग कुछ और कहती है।",
+        "ta-IN": "இந்தத் தகவலை நம்பாதீர்கள் — அறிக்கை வேறு ஒன்றைச் சொல்கிறது.",
+        "te-IN": "ఈ టిప్‌ను నమ్మకండి — ఫైలింగ్ వేరే విషయం చెబుతోంది.",
+        "kn-IN": "ಈ ಮಾಹಿತಿಯನ್ನು ನಂಬಬೇಡಿ — ಫೈಲಿಂಗ್ ಬೇರೆ ವಿಷಯ ಹೇಳುತ್ತದೆ.",
+        "bn-IN": "এই তথ্যে আস্থা রাখবেন না — ফাইলিং অন্য কথা বলছে।",
+        "mr-IN": "या टिपवर विश्वास ठेवू नका — फाइलिंग वेगळे सांगते.",
+        "gu-IN": "આ ટિપ પર ભરોસો ન કરો — ફાઇલિંગ કંઈક બીજું કહે છે.",
+        "ml-IN": "ഈ വിവരം വിശ്വസിക്കരുത് — ഫയലിംഗ് മറ്റൊന്നാണ് പറയുന്നത്.",
+        "pa-IN": "ਇਸ ਟਿਪ ਉੱਤੇ ਭਰੋਸਾ ਨਾ ਕਰੋ — ਫਾਈਲਿੰਗ ਕੁਝ ਹੋਰ ਕਹਿੰਦੀ ਹੈ।",
+        "od-IN": "ଏହି ଟିପ୍ ଉପରେ ବିଶ୍ୱାସ କରନ୍ତୁ ନାହିଁ — ଫାଇଲିଂ ଅନ୍ୟ କଥା କହେ।",
+    },
+    "TRUE": {
+        "en-IN": "This tip matches what the filing actually reports.",
+        "hi-IN": "यह टिप फाइलिंग में लिखी बात से मेल खाती है।",
+        "ta-IN": "இந்தத் தகவல் அறிக்கையில் உள்ளதையே சொல்கிறது.",
+        "te-IN": "ఈ టిప్ ఫైలింగ్‌లో ఉన్న దానితో సరిపోతుంది.",
+        "kn-IN": "ಈ ಮಾಹಿತಿ ಫೈಲಿಂಗ್‌ನಲ್ಲಿ ಇರುವುದಕ್ಕೆ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ.",
+        "bn-IN": "এই তথ্য ফাইলিংয়ের হিসাবের সঙ্গে মিলে যায়।",
+        "mr-IN": "ही टिप फाइलिंगमधील माहितीशी जुळते.",
+        "gu-IN": "આ ટિપ ફાઇલિંગમાં લખેલી વાત સાથે મળે છે.",
+        "ml-IN": "ഈ വിവരം ഫയലിംഗിൽ പറയുന്നതുമായി യോജിക്കുന്നു.",
+        "pa-IN": "ਇਹ ਟਿਪ ਫਾਈਲਿੰਗ ਵਿਚਲੀ ਗੱਲ ਨਾਲ ਮੇਲ ਖਾਂਦੀ ਹੈ।",
+        "od-IN": "ଏହି ଟିପ୍ ଫାଇଲିଂରେ ଥିବା ତଥ୍ୟ ସହ ମେଳ ଖାଏ।",
+    },
+    "MISLEADING": {
+        "en-IN": "Part of this tip is off — read the filing fact before you act.",
+        "hi-IN": "यह टिप अधूरी या तोड़-मरोड़ कर कही गई है — फाइलिंग का तथ्य पढ़ें।",
+        "ta-IN": "இந்தத் தகவல் திசைதிருப்பும் — அறிக்கையின் உண்மையைப் படியுங்கள்.",
+        "te-IN": "ఈ టిప్ పూర్తి నిజం కాదు — ఫైలింగ్ వాస్తవం చదవండి.",
+        "kn-IN": "ಈ ಮಾಹಿತಿ ದಾರಿ ತಪ್ಪಿಸುತ್ತದೆ — ಫೈಲಿಂಗ್‌ನ ವಾಸ್ತವವನ್ನು ಓದಿ.",
+        "bn-IN": "এই তথ্য বিভ্রান্তিকর — ফাইলিংয়ের আসল তথ্য পড়ুন।",
+        "mr-IN": "ही टिप दिशाभूल करणारी आहे — फाइलिंगमधील तथ्य वाचा.",
+        "gu-IN": "આ ટિપ ગેરમાર્ગે દોરે છે — ફાઇલિંગની હકીકત વાંચો.",
+        "ml-IN": "ഈ വിവരം തെറ്റിദ്ധരിപ്പിക്കുന്നു — ഫയലിംഗിലെ വസ്തുത വായിക്കുക.",
+        "pa-IN": "ਇਹ ਟਿਪ ਭ੍ਰਮਿਤ ਕਰਦੀ ਹੈ — ਫਾਈਲਿੰਗ ਦਾ ਤੱਥ ਪੜ੍ਹੋ।",
+        "od-IN": "ଏହି ଟିପ୍ ଭ୍ରାନ୍ତି ସୃଷ୍ଟି କରେ — ଫାଇଲିଂର ତଥ୍ୟ ପଢ଼ନ୍ତୁ।",
+    },
+    "NOT STATED": {
+        "en-IN": "The filing does not state this. Do not treat the tip as a filing fact.",
+        "hi-IN": "फाइलिंग में यह बात नहीं है। इसे फाइलिंग का तथ्य न मानें।",
+        "ta-IN": "அறிக்கையில் இது இல்லை. இதை அறிக்கையின் உண்மையாக எடுத்துக்கொள்ளாதீர்கள்.",
+        "te-IN": "ఫైలింగ్‌లో ఇది లేదు. దీన్ని ఫైలింగ్ వాస్తవంగా తీసుకోకండి.",
+        "kn-IN": "ಫೈಲಿಂಗ್‌ನಲ್ಲಿ ಇದಿಲ್ಲ. ಇದನ್ನು ಫೈಲಿಂಗ್ ವಾಸ್ತವವೆಂದು ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ.",
+        "bn-IN": "ফাইলিংয়ে এটা নেই। এটাকে ফাইলিংয়ের তথ্য ভাববেন না।",
+        "mr-IN": "फाइलिंगमध्ये हे नाही. याला फाइलिंगचे तथ्य मानू नका.",
+        "gu-IN": "ફાઇલિંગમાં આ નથી. આને ફાઇલિંગની હકીકત ન ગણો.",
+        "ml-IN": "ഫയലിംഗിൽ ഇത് ഇല്ല. ഇതിനെ ഫയലിംഗ് വസ്തുതയായി എടുക്കരുത്.",
+        "pa-IN": "ਫਾਈਲਿੰਗ ਵਿੱਚ ਇਹ ਨਹੀਂ। ਇਸ ਨੂੰ ਫਾਈਲਿੰਗ ਦਾ ਤੱਥ ਨਾ ਮੰਨੋ।",
+        "od-IN": "ଫାଇଲିଂରେ ଏହା ନାହିଁ। ଏହାକୁ ଫାଇଲିଂ ତଥ୍ୟ ଭାବି ନିଅନ୍ତୁ ନାହିଁ।",
+    },
+}
+
+_CLAIM_HEADLINE_PREFIX: dict[str, dict[str, str]] = {
+    "FALSE": {
+        "en-IN": "False — ",
+        "hi-IN": "गलत — ",
+        "ta-IN": "தவறான தகவல் — ",
+        "te-IN": "తప్పు — ",
+        "kn-IN": "ತಪ್ಪು — ",
+        "bn-IN": "ভুল — ",
+        "mr-IN": "चुकीचे — ",
+        "gu-IN": "ખોટું — ",
+        "ml-IN": "തെറ്റ് — ",
+        "pa-IN": "ਗਲਤ — ",
+        "od-IN": "ଭୁଲ — ",
+    },
+    "MISLEADING": {
+        "en-IN": "Misleading — ",
+        "hi-IN": "भ्रामक — ",
+        "ta-IN": "தவறாக வழிநடத்தும் — ",
+        "te-IN": "తప్పుదోవ — ",
+        "kn-IN": "ದಾರಿತಪ್ಪಿಸುವ — ",
+        "bn-IN": "বিভ্রান্তিকর — ",
+        "mr-IN": "दिशाभूल — ",
+        "gu-IN": "ગેરમાર્ગે દોરતું — ",
+        "ml-IN": "തെറ്റിദ്ധരിപ്പിക്കുന്ന — ",
+        "pa-IN": "ਭ੍ਰਮਿਤ — ",
+        "od-IN": "ଭ୍ରାନ୍ତିକର — ",
+    },
+}
+
+# A headline that already says the tip is false must not be prefixed again.
+_LATIN_CLAIM_NEGATION_RE = re.compile(
+    r"\b(?:false|misleading|incorrect|untrue|wrong|not|never)\b",
+    re.IGNORECASE,
+)
+_INDIC_CLAIM_NEGATION: dict[str, tuple[str, ...]] = {
+    "hi-IN": ("गलत", "ग़लत", "झूठ", "नहीं", "भ्रामक", "असत्य"),
+    "mr-IN": ("चुकी", "खोट", "नाही", "दिशाभूल", "भ्रामक", "गलत"),
+    "ta-IN": ("தவறு", "தவறான", "தவறாக", "பொய்", "இல்லை", "வில்லை"),
+    "te-IN": ("తప్పు", "తప్పుదోవ", "అబద్ధం", "లేదు", "కాదు"),
+    "kn-IN": ("ತಪ್ಪು", "ಸುಳ್ಳು", "ಇಲ್ಲ", "ದಾರಿತಪ್ಪ"),
+    "bn-IN": ("ভুল", "মিথ্যা", "নেই", "বিভ্রান্ত", "নয়"),
+    "gu-IN": ("ખોટ", "જૂઠ", "નથી", "ગેરમાર્ગ"),
+    "ml-IN": ("തെറ്റ", "കള്ള", "ഇല്ല", "തെറ്റിദ്ധ"),
+    "pa-IN": ("ਗਲਤ", "ਝੂਠ", "ਨਹੀਂ", "ਭ੍ਰਮ"),
+    "od-IN": ("ଭୁଲ", "ମିଥ୍ୟା", "ନାହିଁ", "ଭ୍ରାନ୍ତ", "ନୁହେଁ"),
+}
+
+
+def _claim_lang(language_code: str | None) -> str:
+    lang = language_code or "en-IN"
+    return lang if lang in SUPPORTED_LANGUAGES else "en-IN"
+
+
+def claim_verdict_banner(verdict: str | None, language_code: str = "en-IN") -> str:
+    """Bold localized banner for TRUE / FALSE / MISLEADING / NOT STATED."""
+    verdict_n = _normalize_claim_verdict(verdict)
+    lang = _claim_lang(language_code)
+    table = _CLAIM_VERDICT_BANNERS.get(verdict_n) or _CLAIM_VERDICT_BANNERS["NOT STATED"]
+    return table.get(lang) or table["en-IN"]
+
+
+def claim_verdict_explainer(verdict: str | None, language_code: str = "en-IN") -> str:
+    """One plain-language line under the banner. The filing fact stays separate."""
+    verdict_n = _normalize_claim_verdict(verdict)
+    lang = _claim_lang(language_code)
+    table = _CLAIM_VERDICT_EXPLAINERS.get(verdict_n) or _CLAIM_VERDICT_EXPLAINERS["NOT STATED"]
+    return table.get(lang) or table["en-IN"]
+
+
+def headline_already_states_false(headline: str, language_code: str = "en-IN") -> bool:
+    """True when the headline already contains a localized false / negation word."""
+    text = headline or ""
+    if _LATIN_CLAIM_NEGATION_RE.search(text):
+        return True
+    lang = _claim_lang(language_code)
+    markers = _INDIC_CLAIM_NEGATION.get(lang, ())
+    return any(marker in text for marker in markers)
+
+
+def ensure_claim_headline_states_verdict(
+    headline: str,
+    verdict: str | None,
+    language_code: str = "en-IN",
+) -> str:
+    """Prepend a localized false prefix when a FALSE / MISLEADING headline reads like a confirmation.
+
+    "HDFC Bank PAT 20% YoY உயர்வு Q2 FY27" becomes "தவறான தகவல் — …".
+    Headlines that already say false ("False — …", "गलत", "இல்லை") are left alone.
+    """
+    text = str(headline or "").strip()
+    verdict_n = _normalize_claim_verdict(verdict)
+    if verdict_n not in {"FALSE", "MISLEADING"} or not text:
+        return text
+    if headline_already_states_false(text, language_code):
+        return text
+    lang = _claim_lang(language_code)
+    prefixes = _CLAIM_HEADLINE_PREFIX.get(verdict_n) or _CLAIM_HEADLINE_PREFIX["FALSE"]
+    prefix = prefixes.get(lang) or prefixes["en-IN"]
+    if text.startswith(prefix):
+        return text
+    return (prefix + text).strip()
+
+
+def polish_claim_verdict_clarity(payload: dict[str, Any], language_code: str = "en-IN") -> dict[str, Any]:
+    """Attach the localized banner and make FALSE / MISLEADING headlines say so."""
+    if not isinstance(payload, dict):
+        return payload
+    lang = _claim_lang(language_code or str(payload.get("language_code") or "en-IN"))
+    verdict = _normalize_claim_verdict(payload.get("verdict"))
+    payload["verdict"] = verdict
+    payload["headline"] = ensure_claim_headline_states_verdict(
+        str(payload.get("headline") or ""),
+        verdict,
+        lang,
+    )
+    payload["verdict_banner"] = claim_verdict_banner(verdict, lang)
+    payload["verdict_explainer"] = claim_verdict_explainer(verdict, lang)
+    payload["language_code"] = payload.get("language_code") or lang
+    return payload
 
 
 _CLAIM_KPI_RE = re.compile(
@@ -5846,27 +6080,30 @@ async def verify_claim_against_filing(
         },
     ])
 
-    return {
-        "filing_id": index.filing.filing_id,
-        "company": company,
-        "claim": claim,
-        "language_code": lang,
-        "verdict": res_data["verdict"],
-        "headline": res_data["headline"],
-        "explanation": res_data["explanation"],
-        "actual_filing_fact": res_data["actual_filing_fact"],
-        "cited_pages": cited_pages,
-        "citations": citations,
-        "prism": {
-            "model": prism_res.get("model", "sarvam-prism"),
-            "decisions": prism_res.get("decisions", {}),
-            "latency_ms": prism_res.get("latency_ms", 0.0),
+    return polish_claim_verdict_clarity(
+        {
+            "filing_id": index.filing.filing_id,
+            "company": company,
+            "claim": claim,
+            "language_code": lang,
+            "verdict": res_data["verdict"],
+            "headline": res_data["headline"],
+            "explanation": res_data["explanation"],
+            "actual_filing_fact": res_data["actual_filing_fact"],
+            "cited_pages": cited_pages,
+            "citations": citations,
+            "prism": {
+                "model": prism_res.get("model", "sarvam-prism"),
+                "decisions": prism_res.get("decisions", {}),
+                "latency_ms": prism_res.get("latency_ms", 0.0),
+            },
+            "grounding": grounding,
+            "pipeline_trace": insert_embeddings_trace(trace, emb_status),
+            "latency_ms": latency_ms,
+            "model": model_used,
         },
-        "grounding": grounding,
-        "pipeline_trace": insert_embeddings_trace(trace, emb_status),
-        "latency_ms": latency_ms,
-        "model": model_used,
-    }
+        lang,
+    )
 
 
 # ---------------------------------------------------------------------------

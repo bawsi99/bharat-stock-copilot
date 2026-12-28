@@ -3799,6 +3799,40 @@ body.view-workspace {
   gap: 10px;
   flex-wrap: wrap;
 }
+/* Day-1 P0.6: bold, color-coded, localized Check-a-Tip verdict banner. */
+.claim-verdict-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+}
+.claim-verdict-banner-text {
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+.claim-verdict-explainer {
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 500;
+  opacity: 0.95;
+}
+.claim-banner-false { background: rgba(248, 113, 113, 0.16); border-color: rgba(248, 113, 113, 0.75); color: #fecaca; }
+.claim-banner-true { background: rgba(52, 211, 153, 0.16); border-color: rgba(52, 211, 153, 0.75); color: #a7f3d0; }
+.claim-banner-misleading { background: rgba(251, 191, 36, 0.16); border-color: rgba(251, 191, 36, 0.75); color: #fde68a; }
+.claim-banner-not-stated { background: rgba(148, 163, 184, 0.16); border-color: rgba(148, 163, 184, 0.7); color: #e2e8f0; }
+.claim-fact-box { font-size: 14px; }
+@media (max-width: 640px) {
+  .claim-verdict-banner { padding: 10px 12px; }
+  .claim-verdict-banner-text { font-size: 19px; }
+}
+
 .claim-stamp {
   font-family: var(--font-mono);
   font-size: 12px;
