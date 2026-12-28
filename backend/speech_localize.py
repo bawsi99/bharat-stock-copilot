@@ -99,6 +99,19 @@ _CURRENCY_WORDS: dict[str, str] = {
     "hi-IN": "रुपये", "mr-IN": "रुपये", "bn-IN": "টাকা", "pa-IN": "ਰੁਪਏ", "gu-IN": "રૂપિયા",
     "od-IN": "ଟଙ୍କା", "ta-IN": "ரூபாய்", "te-IN": "రూపాయలు", "kn-IN": "ರೂಪಾಯಿ", "ml-IN": "രൂപ",
 }
+_SPEECH_CRORE_WORDS = {
+    "hi-IN": "करोड़", "mr-IN": "करोड़", "ta-IN": "கோடி", "te-IN": "కోట్లు", "kn-IN": "ಕೋಟಿ",
+    "bn-IN": "কোটি", "gu-IN": "કરોડ", "ml-IN": "കോടി", "pa-IN": "ਕਰੋੜ", "od-IN": "କୋଟି",
+}
+_SPEECH_LAKH_WORDS = {
+    "hi-IN": "लाख", "mr-IN": "लाख", "ta-IN": "லட்சம்", "te-IN": "లక్షలు", "kn-IN": "ಲಕ್ಷ",
+    "bn-IN": "লাখ", "gu-IN": "લાખ", "ml-IN": "ലക്ഷം", "pa-IN": "ਲੱਖ", "od-IN": "ଲକ୍ଷ",
+}
+_SPEECH_LATIN_CRORE_RE = re.compile(
+    r"(?<![A-Za-z])(?:crores|crore)(?![A-Za-z])|(?<=\d)cr(?![A-Za-z])|(?<=\d )cr(?![A-Za-z])", re.IGNORECASE
+)
+_SPEECH_LATIN_LAKH_RE = re.compile(r"(?<![A-Za-z])(?:lakhs|lakh)(?![A-Za-z])", re.IGNORECASE)
+
 _UNIT_ALT = (
     r"करोड़|करोड|crores?|Cr|लाख|lakhs?|अरब|billions?|bn|millions?|mn|"
     r"கோடி|কোটি|కోట్ల\w*|ಕೋಟಿ|കോടി|કરોડ|ਕਰੋੜ|କୋଟି|பில்லியன்|மில்லியன்|বিলিয়ন|মিলিয়ন|బిలియన్|మిలియన్|ಬಿಲಿಯನ್|ബില്യൺ|બિલિયન|ਬਿਲੀਅਨ|ବିଲିୟନ"
@@ -152,7 +165,9 @@ def _currency_sub(text: str, language_code: str) -> str:
         amount = m.group(1)
         unit = (m.group(2) or "").strip()
         if unit.lower() in {"crore", "crores", "cr"}:
-            unit = "करोड़" if language_code in {"hi-IN", "mr-IN"} else unit
+            unit = _SPEECH_CRORE_WORDS.get(language_code, unit)
+        elif unit.lower() in {"lakh", "lakhs"}:
+            unit = _SPEECH_LAKH_WORDS.get(language_code, unit)
         return f"{amount} {unit} {word}" if unit else f"{amount} {word}"
 
     return _RS_PREFIX_RE.sub(_sub, text)
@@ -227,6 +242,10 @@ def prepare_speech_text(text: str, language_code: str) -> str:
     out = _currency_sub(out, language_code)
     out = _glossary_sub(out, GLOSSARIES.get(language_code, {}))
     out = _fiscal_sub(out, language_code)
+    # v12.4: any remaining English crore/lakh (e.g. without a ₹/Rs prefix) is localized too.
+    if language_code in _SPEECH_CRORE_WORDS:
+        out = _SPEECH_LATIN_CRORE_RE.sub(_SPEECH_CRORE_WORDS[language_code], out)
+        out = _SPEECH_LATIN_LAKH_RE.sub(_SPEECH_LAKH_WORDS[language_code], out)
     out = re.sub(r"\s+([,.।])", r"\1", out)
     return re.sub(r"\s{2,}", " ", out).strip()
 

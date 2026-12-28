@@ -55,7 +55,7 @@ HDFC_CONTEXT = "\n".join(
 
 def test_compare_cache_keys_are_versioned() -> None:
     key = dc.make_key("compare", ["hdfc_bank_q2_fy27", "icici_bank_q2_fy27"], "Compare PAT", "hi-IN")
-    assert key.endswith("|v12 3")  # normalized schema version suffix
+    assert key.endswith("|v12 4")  # normalized schema version suffix (v12.4)
     ask_key = dc.make_key("ask", ["hdfc_bank_q2_fy27"], "PAT?", "hi-IN")
     assert COMPARE_CACHE_SCHEMA_VERSION not in ask_key.split("|")
 

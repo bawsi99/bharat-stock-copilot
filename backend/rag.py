@@ -368,8 +368,9 @@ _HI_DUP_CRORE_FLAT_RE = re.compile(
 def _bn_to_crore(num: str) -> str:
     value = float(num.replace(",", "")) * 100.0
     if abs(value - round(value)) < 1e-9:
-        return f"{int(round(value)):,}"
-    return f"{value:,.1f}"
+        return _indian_group(str(int(round(value))))
+    whole, frac = f"{value:.1f}".split(".")
+    return _indian_group(whole) + "." + frac
 
 
 def dedupe_crore_formatting(text: str) -> str:
@@ -1412,6 +1413,21 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
             out["answer"] = dedupe_crore_formatting(str(out.get("answer") or ""))
         # v12.3 Gap 2: numerical-direction verifier on Q&A answers (no false flips).
         out = apply_direction_to_text_fields(out, ["answer", "spoken_summary"], mark_ungrounded=False)
+        # v12.4: Indic Q&A unit words, Tamil/other-script bn -> localized crore, source-backed
+        # qualitative direction, and derived-total grounding.
+        lang = str(out.get("language_code") or "en-IN")
+        source_text = "\n".join(page_texts.values())
+        for key in ("answer", "spoken_summary"):
+            if isinstance(out.get(key), str):
+                out[key] = localize_indic_money_text(out[key], lang, convert_billion=True)
+                res = verify_qualitative_source_direction(out[key], source_text, lang)
+                if res["corrected"]:
+                    out[key] = res["text"]
+                    g = dict(out.get("grounding") or {})
+                    g["direction_corrected"] = True
+                    g["source_direction_corrections"] = list(g.get("source_direction_corrections") or []) + res["corrections"]
+                    out["grounding"] = g
+        out = apply_derived_total_guard(out, source_text)
         return out
     except Exception:
         return payload
@@ -1823,7 +1839,8 @@ async def compare_filings(
             "4f. UNIT NORMALIZATION: Present monetary values consistently in ₹ crore for apples-to-apples comparison across Indian companies, in BOTH the prose and the table. "
             "If a filing reports in ₹ billion (1 billion = 100 crore, e.g. HDFC Bank ₹ 346.2 bn), write the value in ₹ crore, e.g. '₹ 34,620 crore' (₹ 195.1 bn = ₹ 19,510 crore — NEVER ₹ 1,951 crore). "
             "1 million = 0.1 crore; 1 lakh = 0.01 crore. Write each currency symbol once per value (never '₹ 484.5 ₹ bn').\n"
-            "4g. Always include a clean Markdown comparison table even when responding in Hindi, Telugu, or any other Indian language — localize the Metric header and row labels, but keep digits and ₹ crore units exact.\n"
+            "4g. Always include a clean Markdown comparison table even when responding in Hindi, Telugu, or any other Indian language — localize the Metric header and row labels, and keep digits exact. For non-English answers write the unit in the answer language's own script "
+            f"(e.g. {INDIC_CRORE_WORDS.get(language_code, 'crore')} / {INDIC_LAKH_WORDS.get(language_code, 'lakh')}) instead of the English words crore / lakh.\n"
             f"5. Respond in {lang_label}.\n"
             "6. Return valid JSON with keys: "
             '{"answer": "markdown comparison with [Company, Page X] citations", "spoken_summary": "concise <=70-word voice takeaway", "citations_by_filing": {"filing_id": [1]}}.'
@@ -3329,7 +3346,7 @@ async def generate_money_check_scorecard(
         "model": model_used,
         "pipeline_trace": mc_trace,
     }
-    return verify_scorecard_direction(scorecard)
+    return verify_scorecard_direction(scorecard, filing_source_text(index))
 
 
 # ---------------------------------------------------------------------------
@@ -4083,7 +4100,7 @@ def _repair_table_rows(rows: list[list[str]], ncols: int) -> list[list[str]]:
     return fixed
 
 
-COMPARE_CACHE_SCHEMA_VERSION = "v12.3"
+COMPARE_CACHE_SCHEMA_VERSION = "v12.4"
 
 # Localized Compare table labels (Metric header, common rows, not-disclosed).
 COMPARE_TABLE_I18N: dict[str, dict[str, str]] = {
@@ -4624,6 +4641,8 @@ def refine_compare_payload(payload: dict[str, Any], context_text: str = "") -> d
     companies = _compare_company_labels(ids)
     answer = ensure_compare_markdown_table(answer, companies=companies, language_code=lang)
     answer = normalize_compare_answer(answer, lang)
+    # v12.4: Indic Compare prose/table cells use the localized unit word (करोड़, கோடி, ...).
+    answer = localize_indic_money_text(answer, lang, convert_billion=True)
     out["answer"] = answer
     if payload.get("spoken_summary"):
         spoken = normalize_inr_to_crore(str(payload["spoken_summary"]))
@@ -4631,6 +4650,7 @@ def refine_compare_payload(payload: dict[str, Any], context_text: str = "") -> d
         spoken = spoken_scale["text"]
         if re.search(r"[\u0900-\u097F]", spoken):
             spoken = normalize_hindi_billion_units(spoken)
+        spoken = localize_indic_money_text(spoken, lang, convert_billion=True)
         out["spoken_summary"] = spoken
         if spoken_scale.get("unverified"):
             scale = {**scale, "unverified": True}
@@ -4643,13 +4663,25 @@ def refine_compare_payload(payload: dict[str, Any], context_text: str = "") -> d
         grounding["hallucination_free"] = False
         grounding["unit_scale_unverified"] = True
     out["grounding"] = grounding
+    # v12.4: derived-total grounding (needs filing context) + period-alignment guard.
+    if context_text:
+        out = apply_derived_total_guard(out, context_text)
+    out = apply_compare_period_guard(out)
     return out
 
 
-def verify_scorecard_direction(payload: dict[str, Any]) -> dict[str, Any]:
-    """Apply numerical-direction verifier to Money Check / scorecard payloads."""
+def verify_scorecard_direction(payload: dict[str, Any], source_text: str = "") -> dict[str, Any]:
+    """Apply numerical-direction verifier to Money Check / scorecard payloads.
+
+    v12.4: also localizes English crore/lakh words for Indic scorecards and, when the filing
+    text is supplied, corrects watch-outs that reverse a qualitative source direction
+    (e.g. "significantly lower than prior year").
+    """
     if not isinstance(payload, dict):
         return payload
+    payload = localize_scorecard_units(payload)
+    if source_text:
+        payload = apply_qualitative_direction_to_scorecard(payload, source_text)
     out = apply_direction_to_text_fields(
         dict(payload),
         ["overall_verdict", "spoken_summary", "explanation"],
@@ -4678,4 +4710,724 @@ def verify_scorecard_direction(payload: dict[str, Any]) -> dict[str, Any]:
         grounding["direction_corrected"] = True
         grounding["direction_corrections"] = corrections
         out["grounding"] = grounding
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Bhav v12.4: Indic unit-word localization, source-backed qualitative direction
+# checks, derived-total grounding, and Compare period-alignment guard.
+# ---------------------------------------------------------------------------
+
+INDIC_CRORE_WORDS: dict[str, str] = {
+    "hi-IN": "करोड़", "mr-IN": "करोड़", "ta-IN": "கோடி", "te-IN": "కోట్లు",
+    "kn-IN": "ಕೋಟಿ", "bn-IN": "কোটি", "gu-IN": "કરોડ", "ml-IN": "കോടി",
+    "pa-IN": "ਕਰੋੜ", "od-IN": "କୋଟି",
+}
+INDIC_LAKH_WORDS: dict[str, str] = {
+    "hi-IN": "लाख", "mr-IN": "लाख", "ta-IN": "லட்சம்", "te-IN": "లక్షలు",
+    "kn-IN": "ಲಕ್ಷ", "bn-IN": "লাখ", "gu-IN": "લાખ", "ml-IN": "ലക്ഷം",
+    "pa-IN": "ਲੱਖ", "od-IN": "ଲକ୍ଷ",
+}
+# Native words for "billion" (used only to spot a bare bn echo such as "(346.2 bn)").
+_INDIC_BILLION_WORDS = (
+    "billion", "bn", "बिलियन", "பில்லியன்", "బిలియన్", "ಬಿಲಿಯನ್", "বিলিয়ন", "બિલિયન",
+    "ബില്യൺ", "ਬਿਲੀਅਨ", "ବିଲିୟନ",
+)
+_LATIN_CRORE_RE = re.compile(
+    r"(?<![A-Za-z])(?:crores|crore)(?![A-Za-z])|(?<=\d)(?:crs|cr)(?![A-Za-z])|(?<=\d )(?:crs|cr)(?![A-Za-z])", re.IGNORECASE
+)
+_LATIN_LAKH_RE = re.compile(r"(?<![A-Za-z])(?:lakhs|lakh)(?![A-Za-z])", re.IGNORECASE)
+_INDIC_BN_AMOUNT_RE = re.compile(
+    r"(?P<sym>₹|Rs\.?|INR)?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?:"
+    + "|".join(sorted(map(re.escape, _INDIC_BILLION_WORDS), key=len, reverse=True))
+    + r")(?![A-Za-z\u0900-\u0D7F])",
+    re.IGNORECASE,
+)
+
+
+def localize_indic_unit_words(text: str, language_code: str) -> str:
+    """Replace English "crore"/"crores"/"cr"/"lakh"/"lakhs" with the answer language's unit word.
+
+    English (en-IN) text is returned unchanged. Only standalone Latin unit words are touched,
+    so company names, digits and citation tags stay exact.
+    """
+    if not text or language_code not in INDIC_CRORE_WORDS:
+        return text
+    out = _LATIN_CRORE_RE.sub(INDIC_CRORE_WORDS[language_code], text)
+    return _LATIN_LAKH_RE.sub(INDIC_LAKH_WORDS[language_code], out)
+
+
+def normalize_indic_billion_units(text: str, language_code: str) -> str:
+    """Indic (non-Devanagari) answers: rewrite ₹ bn / billion amounts as localized ₹ crore.
+
+    "₹ 346.2 bn" -> "₹ 34,620 கோடி (346.2)" for ta-IN. Hindi/Marathi keep the existing
+    normalize_hindi_billion_units path. A bare parenthetical echo "(346.2)" right after the
+    converted amount is preserved once, never duplicated.
+    """
+    if not text or language_code not in INDIC_CRORE_WORDS:
+        return text
+    if language_code in {"hi-IN", "mr-IN"}:
+        return normalize_hindi_billion_units(text) if re.search(r"[\u0900-\u097F]", text) else text
+    word = INDIC_CRORE_WORDS[language_code]
+
+    def _sub(m: re.Match[str]) -> str:
+        sym = m.group("sym") or "₹"
+        num = m.group("num")
+        return f"{sym} {_scale_to_crore(num, 'bn')} {word} ({num})"
+
+    # "₹ 34,620 கோடி (346.2 bn)" -> "₹ 34,620 கோடி (346.2)": the crore value is already written.
+    crore_words = "|".join(re.escape(w) for w in ("crore", "crores", word))
+    out = re.sub(
+        r"(\d[\d,]*(?:\.\d+)?\s*(?:" + crore_words + r")\s*\(\s*(?:₹\s*)?)(\d[\d,]*(?:\.\d+)?)\s*(?:"
+        + "|".join(sorted(map(re.escape, _INDIC_BILLION_WORDS), key=len, reverse=True))
+        + r")\s*\)",
+        lambda m: m.group(1) + m.group(2) + ")"
+        if abs(float(m.group(2).replace(",", "")) * 100.0 - float(re.match(r"\d[\d,]*(?:\.\d+)?", m.group(1)).group(0).replace(",", ""))) <= 1.0
+        else m.group(0),
+        text,
+        flags=re.IGNORECASE,
+    )
+    out = _INDIC_BN_AMOUNT_RE.sub(_sub, out)
+    # "₹ 34,620 கோடி (346.2) (346.2)" -> once
+    out = re.sub(
+        r"(" + re.escape(word) + r"\s*\((\d[\d,]*(?:\.\d+)?)\))\s*\(\s*\2\s*\)",
+        r"\1",
+        out,
+    )
+    return out
+
+
+def localize_indic_money_text(text: str, language_code: str, *, convert_billion: bool = False) -> str:
+    """Apply bn -> localized crore (optional) and English crore/lakh -> native unit word."""
+    if not text or language_code not in INDIC_CRORE_WORDS:
+        return text
+    out = text
+    if convert_billion:
+        out = normalize_indic_billion_units(out, language_code)
+    return localize_indic_unit_words(out, language_code)
+
+
+def localize_scorecard_units(payload: dict[str, Any]) -> dict[str, Any]:
+    """Localize English crore/lakh words in Before You Buy scorecard text fields."""
+    if not isinstance(payload, dict):
+        return payload
+    lang = str(payload.get("language_code") or "en-IN")
+    if lang not in INDIC_CRORE_WORDS:
+        return payload
+    out = dict(payload)
+    for key in ("overall_verdict", "spoken_summary", "explanation"):
+        if isinstance(out.get(key), str):
+            out[key] = localize_indic_unit_words(out[key], lang)
+    items = []
+    for item in out.get("items") or []:
+        if isinstance(item, dict):
+            item = dict(item)
+            for key in ("title", "metric", "detail", "watch_out"):
+                if isinstance(item.get(key), str):
+                    item[key] = localize_indic_unit_words(item[key], lang)
+        items.append(item)
+    if "items" in out:
+        out["items"] = items
+    return out
+
+
+# --- Source-backed qualitative direction -------------------------------------
+
+_SRC_PRIOR = r"(?:the\s+)?(?:prior|previous|last)\s+(?:year|period|quarter)"
+_SRC_YOY = r"(?:yoy|y-o-y|y/y|year[-\s]on[-\s]year|year[-\s]over[-\s]year|over\s+(?:the\s+)?(?:prior|previous|last)\s+year)"
+_QUAL_SRC_DOWN_RE = re.compile(
+    r"(?:significant(?:ly)?\s+|much\s+|well\s+|materially\s+|sharply\s+)?"
+    r"(?:lower|below)\s+(?:than\s+)?" + _SRC_PRIOR
+    + r"|(?:declined|decreased|fell|dropped|reduced|down|lower|contracted)\s+(?:by\s+[\d.]+\s*%?\s*)?" + _SRC_YOY
+    + r"|\bdown\s+from\b|\bdeclined\s+from\b|\bfell\s+from\b",
+    re.IGNORECASE,
+)
+_QUAL_SRC_UP_RE = re.compile(
+    r"(?:significant(?:ly)?\s+|much\s+|well\s+|materially\s+|sharply\s+)?"
+    r"(?:higher|above)\s+(?:than\s+)?" + _SRC_PRIOR
+    + r"|(?:increased|rose|grew|improved|up|higher|expanded|climbed)\s+(?:by\s+[\d.]+\s*%?\s*)?" + _SRC_YOY
+    + r"|\bimproved\s+(?:year[-\s]on[-\s]year|yoy)\b|\brose\s+from\b|\bup\s+from\b|\bincreased\s+from\b",
+    re.IGNORECASE,
+)
+_QUAL_NUM_RE = re.compile(r"(?<![A-Za-z\d.,'\u2019\-\u2070-\u209f])\d[\d,]*(?:\.\d+)?(?![\dA-Za-z])")
+
+# Direction words in generated answers, by script family. Each entry: (regex, sign).
+_ANS_DIR_UP: dict[str, list[str]] = {
+    "latin": [r"higher", r"increased?", r"rose", r"risen", r"grew", r"growth", r"up", r"above", r"more"],
+    "deva": ["अधिक", "जास्त", "ज़्यादा", "ज्यादा", "वृद्धि", "वाढ", "बढ़ा", "बढ़ी", "बढ़े", "बढ़कर", "ऊपर"],
+    "tamil": ["அதிக", "உயர்", "கூடுதல்", "மேல்"],
+    "telugu": ["అధిక", "ఎక్కువ", "పెరిగ", "పెరుగ"],
+    "kannada": ["ಹೆಚ್ಚ", "ಅಧಿಕ"],
+    "bengali": ["বেশি", "অধিক", "বৃদ্ধি", "বেড়ে"],
+    "gujarati": ["વધુ", "વધારે", "વધ્ય", "ઉપર"],
+    "malayalam": ["കൂടുതൽ", "ഉയർ", "വർദ്ധ"],
+    "punjabi": ["ਵੱਧ", "ਜ਼ਿਆਦਾ", "ਵਧਿਆ", "ਉੱਪਰ"],
+    "odia": ["ଅଧିକ", "ବୃଦ୍ଧି", "ବଢ଼", "ଉପର"],
+}
+_ANS_DIR_DOWN: dict[str, list[str]] = {
+    "latin": [r"lower", r"decreased?", r"fell", r"fallen", r"declined?", r"down", r"below", r"reduced", r"less"],
+    "deva": ["कम", "कमी", "घट", "घटा", "घटी", "घटे", "घटकर", "गिरावट", "नीचे", "खाली"],
+    "tamil": ["குறை", "சரிவ", "வீழ்ச்ச", "கீழ்"],
+    "telugu": ["తక్కువ", "తగ్గ", "కింద"],
+    "kannada": ["ಕಡಿಮೆ", "ಇಳಿಕೆ", "ಕೆಳಗ"],
+    "bengali": ["কম", "হ্রাস", "কমে", "নিচে"],
+    "gujarati": ["ઓછ", "ઘટ", "નીચે"],
+    "malayalam": ["കുറവ", "കുറഞ്ഞ", "താഴ"],
+    "punjabi": ["ਘੱਟ", "ਘਟ", "ਹੇਠਾਂ"],
+    "odia": ["କମ", "ହ୍ରାସ", "ତଳ"],
+}
+# Replacement used when an answer word of the opposite sign must be corrected.
+_ANS_DIR_FIX: dict[str, dict[int, str]] = {
+    # sign -> word meaning that sign
+    "latin": {1: "higher", -1: "lower"},
+    "deva": {1: "अधिक", -1: "कम"},
+    "tamil": {1: "அதிகம்", -1: "குறைவு"},
+    "telugu": {1: "అధిక", -1: "తక్కువ"},
+    "kannada": {1: "ಹೆಚ್ಚು", -1: "ಕಡಿಮೆ"},
+    "bengali": {1: "বেশি", -1: "কম"},
+    "gujarati": {1: "વધુ", -1: "ઓછું"},
+    "malayalam": {1: "കൂടുതൽ", -1: "കുറവ്"},
+    "punjabi": {1: "ਵੱਧ", -1: "ਘੱਟ"},
+    "odia": {1: "ଅଧିକ", -1: "କମ"},
+}
+_ANS_DIR_FIX_MR = {1: "जास्त", -1: "कमी"}
+# Noun forms keep the sentence grammatical ("एसेट्स में वृद्धि" -> "एसेट्स में कमी").
+_ANS_DIR_NOUN_FIX = {"वृद्धि": {1: "वृद्धि", -1: "कमी"}, "वाढ": {1: "वाढ", -1: "घट"}, "गिरावट": {1: "वृद्धि", -1: "गिरावट"},
+                    "growth": {1: "growth", -1: "decline"}, "decline": {1: "growth", -1: "decline"}}
+
+
+def _script_family(word_or_lang: str) -> str:
+    ch = word_or_lang[:1]
+    o = ord(ch) if ch else 0
+    for lo, hi, fam in (
+        (0x0900, 0x097F, "deva"), (0x0980, 0x09FF, "bengali"), (0x0A00, 0x0A7F, "punjabi"),
+        (0x0A80, 0x0AFF, "gujarati"), (0x0B00, 0x0B7F, "odia"), (0x0B80, 0x0BFF, "tamil"),
+        (0x0C00, 0x0C7F, "telugu"), (0x0C80, 0x0CFF, "kannada"), (0x0D00, 0x0D7F, "malayalam"),
+    ):
+        if lo <= o <= hi:
+            return fam
+    return "latin"
+
+
+# Inflectional endings that keep a direction stem a direction word
+# (அதிக -> அதிகம்/அதிகமாக, குறை -> குறைவு/குறைவாக, Bengali বেড়েছে, etc.).
+_INDIC_DIR_SUFFIX = (
+    r"(?:மாக|மான|வை|வு|ம்|து|க|యింది|ింది|ాయి|గా|ಮಾಗಿ|ವಾಗಿ|ಿದೆ|েছে|ে|া|ম|"
+    r"્યું|્યો|્યા|ുന്നു|ായി|ਿਆ|ି|ଛି|ा|ी|े|या|कर|करके)?"
+)
+
+
+def _dir_word_pattern(words: list[str], latin: bool) -> re.Pattern[str]:
+    if latin:
+        return re.compile(r"\b(?:" + "|".join(words) + r")\b", re.IGNORECASE)
+    # Indic words must not match inside a longer word ("कम" inside "कमल"/"कमजोर",
+    # "अधिक" inside "अधिकतम"). Only genuine inflectional endings may follow the stem,
+    # and the match must end at a word boundary.
+    return re.compile(
+        r"(?<![\w\u0900-\u0D7F])(?:"
+        + "|".join(sorted(map(re.escape, words), key=len, reverse=True))
+        + r")" + _INDIC_DIR_SUFFIX + r"(?![\w\u0900-\u0963\u0966-\u0D7F])"
+    )
+
+
+_QUAL_MONTH_RE = re.compile(
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|"
+    r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _qual_skip_number(before: str, m: "re.Match[str]") -> bool:
+    """Numbers that are not the metric level: change deltas ("up by 0.5% QoQ") and dates."""
+    raw = m.group(0)
+    prev = before[: m.start()]
+    after = before[m.end():]
+    # "up by 0.5% QoQ and down by ..." -> 0.5 is a delta of another comparison.
+    if re.search(r"\bby\s+(?:[₹$]\s*)?$", prev, re.IGNORECASE):
+        return True
+    try:
+        val = float(raw.replace(",", ""))
+    except ValueError:
+        return True
+    if val == int(val) and 1900 <= val <= 2100 and "," not in raw and "." not in raw:
+        # Calendar year: "September 30, 2026", "in 2026".
+        if _QUAL_MONTH_RE.search(prev) or re.search(r"\b(?:in|during|of|for|fy|cy)\s*$", prev, re.IGNORECASE):
+            return True
+        if re.search(r"\d{1,2},\s*$", prev):
+            return True
+    if _QUAL_MONTH_RE.search(prev) and val <= 31:
+        return True  # day of month
+    if after[:1] in {"'", "\u2019"}:
+        return True
+    # "7.3% sequentially", "3.1% QoQ": a sequential change, not the metric level.
+    if re.match(r"\s*%\s*(?:sequential(?:ly)?|qoq|q-o-q|q/q)", after, re.IGNORECASE):
+        return True
+    # "5-year average", "3-month": a span, not a value.
+    if re.match(r"\s*-\s*(?:year|month|quarter|day|week)", after, re.IGNORECASE):
+        return True
+    return False
+
+
+def extract_source_qualitative_directions(source_text: str) -> list[dict[str, Any]]:
+    """Find qualitative prior-period direction statements in filing text.
+
+    Returns facts {"value": float|None, "sign": +1/-1, "phrase": str, "metric": str}.
+    The value is the nearest number BEFORE the phrase on the same line (e.g.
+    "Gross Stage 3 assets at 2.43% significant lower than prior year" -> 2.43, -1).
+    """
+    facts: list[dict[str, Any]] = []
+    if not source_text:
+        return facts
+    for line in source_text.splitlines():
+        hits: list[tuple[int, int, int]] = []
+        for m in _QUAL_SRC_DOWN_RE.finditer(line):
+            hits.append((m.start(), m.end(), -1))
+        for m in _QUAL_SRC_UP_RE.finditer(line):
+            hits.append((m.start(), m.end(), 1))
+        hits.sort()
+        taken: list[tuple[int, int]] = []
+        for start, end, sign in hits:
+            if any(not (end <= a or start >= b) for a, b in taken):
+                continue
+            taken.append((start, end))
+            before = line[:start]
+            nums = [m for m in _QUAL_NUM_RE.finditer(before) if not _qual_skip_number(before, m)]
+            value = None
+            metric = before
+            if nums:
+                last = nums[-1]
+                try:
+                    value = float(last.group(0).replace(",", ""))
+                except ValueError:
+                    value = None
+                metric = before[: last.start()]
+            metric = re.sub(r"[\u2022\u2013\-•]+", " ", metric)
+            metric = re.sub(r"\b(?:at|of|was|is|to|stood)\b\s*[:]?\s*$", "", metric.strip(), flags=re.I)
+            facts.append({
+                "value": value,
+                "sign": sign,
+                "phrase": line[start:end].strip(),
+                "metric": metric.strip(" :–-"),
+            })
+    return facts
+
+
+def _metric_keywords(metric: str) -> list[str]:
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9]+", metric or "") if len(w) > 2]
+    stop = {"the", "and", "for", "with", "gross", "net", "total", "assets", "ratio", "bank"}
+    keys = [w.lower() for w in words if w.lower() not in stop]
+    # Keep a distinctive multiword anchor such as "stage 3".
+    m = re.search(r"stage\s*\d", metric or "", re.I)
+    if m:
+        keys.append(re.sub(r"\s+", " ", m.group(0).lower()))
+    return keys
+
+
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?।])\s+|\n+")
+
+
+def _value_in_text(value: float, text: str) -> bool:
+    for m in _QUAL_NUM_RE.finditer(text or ""):
+        try:
+            if abs(float(m.group(0).replace(",", "")) - value) < 1e-9:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _sentence_direction_hits(sentence: str) -> list[tuple[int, int, int, str]]:
+    hits: list[tuple[int, int, int, str]] = []
+    for fam in _ANS_DIR_UP:
+        latin = fam == "latin"
+        for sign, table in ((1, _ANS_DIR_UP), (-1, _ANS_DIR_DOWN)):
+            for m in _dir_word_pattern(table[fam], latin).finditer(sentence):
+                hits.append((m.start(), m.end(), sign, fam))
+    hits.sort()
+    out: list[tuple[int, int, int, str]] = []
+    for h in hits:
+        if out and h[0] < out[-1][1]:
+            continue
+        out.append(h)
+    return out
+
+
+_STAGE_COMPARE_RE = re.compile(
+    r"(?:than|versus|vs\.?|compared\s+(?:to|with)|से|पेक्षा|விட|కంటే|ಗಿಂತ|চেয়ে|કરતાં|കാൾ|നാൾ|ਨਾਲੋਂ|ଠାରୁ)\s+"
+    r"(?:the\s+)?(?:gross\s+|net\s+)?(?:stage|स्टेज|స్టేజ్|ஸ்டேஜ்|ಸ್ಟೇಜ್|স্টেজ)\s*[12]\b",
+    re.IGNORECASE,
+)
+_CHANGE_WORD_RE = re.compile(
+    r"\b(?:increase[sd]?|growth|grew|grown|rose|risen|decline[sd]?|decrease[sd]?|fell|fallen|reduction|reduced|drop(?:ped)?|improv\w*)\b|"
+    r"वृद्धि|वाढ|गिरावट|बढ़|घट|कमी|அதிகரி|குறை|పెరుగ|తగ్గ|ಹೆಚ್ಚ|ಇಳಿಕೆ|বৃদ্ধি|হ্রাস|বেড়ে|કમી|વધ|വർദ്ധ|കുറ|ਵਾਧਾ|ਘਟ|ବୃଦ୍ଧି|ହ୍ରାସ",
+    re.IGNORECASE,
+)
+_SEQUENTIAL_RE = re.compile(r"\bqoq\b|\bq-o-q\b|\bq/q\b|sequential(?:ly)?|quarter[-\s]on[-\s]quarter|पिछली\s+तिमाही|गत\s+तिमाही", re.IGNORECASE)
+_YOY_WORD_RE = re.compile(r"\byoy\b|\by-o-y\b|year[-\s]on[-\s]year|prior\s+year|previous\s+year|last\s+year|पिछले\s+वर्ष|गत\s*वर्ष", re.IGNORECASE)
+_NEG_BEFORE_RE = re.compile(r"(?:\bnot|\bnever|n't|नहीं|नही|नाही|இல்லை|కాదు|ಇಲ್ಲ|নয়|নয়|નથી|അല്ല|ਨਹੀਂ|ନୁହେଁ)\s+$", re.IGNORECASE)
+_NEG_AFTER_RE = re.compile(r"^\s*(?:नहीं|नही|नाही|இல்லை|కాదు|ಇಲ್ಲ|নয়|નથી|അല്ല|ਨਹੀਂ|ନୁହେଁ)", re.IGNORECASE)
+
+
+def _negated_direction(clause: str, start: int, end: int) -> bool:
+    return bool(_NEG_BEFORE_RE.search(clause[:start]) or _NEG_AFTER_RE.search(clause[end:]))
+
+
+def verify_qualitative_source_direction(
+    text: str,
+    source_text: str,
+    language_code: str = "en-IN",
+) -> dict[str, Any]:
+    """Correct answer sentences that reverse a qualitative direction stated in the filing.
+
+    Example: filing page 23 says "Gross Stage 3 assets at 2.43% significant lower than prior
+    year"; a Hindi watch-out "... 2.43% हैं, जो पिछले वर्ष की तुलना में अधिक है" is corrected to "कम".
+    A sentence is linked to a source fact by the fact's value (2.43) or a distinctive metric
+    keyword ("stage 3"). Only sentences that mention a prior-period comparison are touched.
+    """
+    result = {"text": text, "corrected": False, "corrections": []}
+    if not text or not source_text:
+        return result
+    facts = extract_source_qualitative_directions(source_text)
+    if not facts:
+        return result
+    # Drop values that carry conflicting directions in the source.
+    by_value: dict[float, set[int]] = {}
+    for f in facts:
+        if f["value"] is not None:
+            by_value.setdefault(f["value"], set()).add(f["sign"])
+    facts = [f for f in facts if f["value"] is None or len(by_value[f["value"]]) == 1]
+    prior_ref = re.compile(
+        r"prior|previous|last\s+year|year[-\s]on[-\s]year|yoy|y-o-y|पिछले|गत\s*वर्ष|मागील|முந்தைய|கடந்த|గత|ಮುಂಚಿನ|ಹಿಂದಿನ|"
+        r"আগের|গত|અગાઉ|ગયા|മുൻ|ਪਿਛਲੇ|ପୂର୍ବ|गत",
+        re.IGNORECASE,
+    )
+    corrections: list[dict[str, Any]] = []
+    parts = re.split(r"((?<=[.!?।])\s+|\n+)", text)
+    for i in range(0, len(parts), 2):
+        sent = parts[i]
+        if not sent.strip():
+            continue
+        clauses = re.split(r"((?:\s*,)?\s+(?:लेकिन|परंतु|परन्तु|किन्तु|किंतु|पण|but|however|whereas|जबकि)\s+|[;])",
+                           sent, flags=re.IGNORECASE)
+        for j in range(0, len(clauses), 2):
+            clause = clauses[j]
+            if not clause or not clause.strip():
+                continue
+            has_prior = bool(prior_ref.search(clause))
+            linked = []
+            stage_here = bool(re.search(r"(?:stage|स्टेज|స్టేజ్|ஸ்டேஜ்|ಸ್ಟೇಜ್|স্টেজ)\s*3", clause, re.I))
+            for f in facts:
+                if f["value"] is not None and _value_in_text(f["value"], clause):
+                    linked.append(f)
+                elif stage_here and any(k.startswith("stage") for k in _metric_keywords(f["metric"])):
+                    linked.append(f)
+            if not has_prior:
+                # Without a prior-period reference, only a Stage 3 clause that itself describes a
+                # change ("Stage 3 assets में वृद्धि") may be corrected; a comparison with another
+                # metric ("Stage 3 assets are higher than Stage 2 assets") must be left alone.
+                if _STAGE_COMPARE_RE.search(clause) or not _CHANGE_WORD_RE.search(clause):
+                    linked = []
+                else:
+                    linked = [f for f in linked if stage_here and any(k.startswith("stage") for k in _metric_keywords(f["metric"]))]
+            # A sequential / QoQ claim is not checked against a year-on-year source direction.
+            if _SEQUENTIAL_RE.search(clause) and not _YOY_WORD_RE.search(clause):
+                continue
+            signs = {f["sign"] for f in linked}
+            if len(signs) != 1:
+                continue
+            want = signs.pop()
+            hits = _sentence_direction_hits(clause)
+            # Negated direction words ("not higher", "अधिक नहीं") are left alone: swapping the
+            # word would invert the meaning of the negation.
+            hits = [h for h in hits if not _negated_direction(clause, h[0], h[1])]
+            if not hits or any(h[2] == want for h in hits):
+                continue
+            new_clause = clause
+            for start_, end_, sign, fam in reversed(hits):
+                word = new_clause[start_:end_]
+                if fam == "deva" and language_code == "mr-IN":
+                    repl = _ANS_DIR_FIX_MR[want]
+                else:
+                    repl = _ANS_DIR_FIX[fam][want]
+                if fam == "latin" and word[:1].isupper():
+                    repl = repl[:1].upper() + repl[1:]
+                noun = _ANS_DIR_NOUN_FIX.get(word.lower() if fam == "latin" else word)
+                if noun:
+                    repl = noun[want]
+                    if word[:1].isupper():
+                        repl = repl[:1].upper() + repl[1:]
+                corrections.append({
+                    "claim": clause.strip(),
+                    "from_word": word,
+                    "to_word": repl,
+                    "source_phrase": linked[0]["phrase"],
+                    "source_metric": linked[0]["metric"],
+                })
+                new_clause = new_clause[:start_] + repl + new_clause[end_:]
+            clauses[j] = new_clause
+        parts[i] = "".join(c or "" for c in clauses)
+    if corrections:
+        result = {"text": "".join(parts), "corrected": True, "corrections": corrections}
+    return result
+
+
+def apply_qualitative_direction_to_scorecard(payload: dict[str, Any], source_text: str) -> dict[str, Any]:
+    if not isinstance(payload, dict) or not source_text:
+        return payload
+    lang = str(payload.get("language_code") or "en-IN")
+    out = dict(payload)
+    corrections: list[dict[str, Any]] = []
+    for key in ("overall_verdict", "spoken_summary"):
+        if isinstance(out.get(key), str):
+            res = verify_qualitative_source_direction(out[key], source_text, lang)
+            if res["corrected"]:
+                out[key] = res["text"]
+                corrections.extend(res["corrections"])
+    items = []
+    for item in out.get("items") or []:
+        if isinstance(item, dict):
+            item = dict(item)
+            for key in ("metric", "detail", "watch_out"):
+                if isinstance(item.get(key), str):
+                    res = verify_qualitative_source_direction(item[key], source_text, lang)
+                    if res["corrected"]:
+                        item[key] = res["text"]
+                        corrections.extend(res["corrections"])
+        items.append(item)
+    if "items" in out:
+        out["items"] = items
+    if corrections:
+        grounding = dict(out.get("grounding") or {})
+        grounding["direction_corrected"] = True
+        grounding["source_direction_corrections"] = corrections
+        out["grounding"] = grounding
+    return out
+
+
+def filing_source_text(index: Any) -> str:
+    """Full filing text (all pages) for source-backed checks."""
+    try:
+        return "\n".join(
+            (c.text or "") + "\n" + "\n".join(c.tables_md or []) for c in index.chunks
+        )
+    except Exception:
+        return ""
+
+
+# --- Derived / invented totals ------------------------------------------------
+
+_TOTAL_WORD_RE = re.compile(
+    r"\b(?:total|combined|altogether|aggregate|sum)\b|कुल|एकूण|एकत्रित|மொத்த|మొత్తం|ಒಟ್ಟು|মোট|સરવાળ|કુલ|ആകെ|ਕੁੱਲ|ମୋଟ",
+    re.IGNORECASE,
+)
+
+
+def _numbers_outside_pages(text: str) -> list[float]:
+    return extract_numbers(text or "")
+
+
+def detect_derived_totals(answer: str, context_text: str) -> list[dict[str, Any]]:
+    """Find totals that equal the sum of two filing figures but are not printed in the filing.
+
+    A sentence with a total/combined word (English or Indic) whose number is absent from the
+    context and equals a + b for two distinct context figures is a derived total.
+    """
+    found: list[dict[str, Any]] = []
+    if not answer or not context_text:
+        return found
+    ctx = [n for n in _numbers_outside_pages(context_text)]
+    ctx_set = ctx
+
+    def in_ctx(n: float) -> bool:
+        # Near-exact only: the generic 0.5% grounding tolerance lets an invented sum pass when an
+        # unrelated filing figure happens to sit within 0.5% (e.g. 3,91,818 vs 3,91,869).
+        return any(abs(n - c) <= max(abs(c) * 0.00002, 0.05) for c in ctx_set)
+
+    def printed_in_other_unit(n: float, sent: str) -> bool:
+        # The same amount printed in another unit: 34,620 crore == 346.2 bn (x100),
+        # 39,180 crore == 391,800 million (x10); or the sentence itself echoes the filing's
+        # bn figure next to the crore value ("₹ 34,620 crore (346.2 bn)").
+        sent_nums = _numbers_outside_pages(sent)
+        for factor in (100.0, 10.0, 0.1, 0.01):
+            alt = n / factor
+            if alt <= 0:
+                continue
+            # Near-exact, like in_ctx: a loose tolerance matched unrelated figures (39,181.8 vs 39,173).
+            tol = max(abs(alt) * 0.00002, 0.05)
+            if any(abs(alt - c) <= tol for c in ctx_set) and factor in (100.0, 10.0):
+                return True
+            if any(abs(alt - sn) <= tol for sn in sent_nums) and any(abs(alt - c) <= tol for c in ctx_set):
+                return True
+        return False
+
+    for sent in _SENTENCE_SPLIT_RE.split(answer):
+        if not sent or not _TOTAL_WORD_RE.search(sent):
+            continue
+        for n in _numbers_outside_pages(sent):
+            if n < 10 or in_ctx(n) or printed_in_other_unit(n, sent):
+                continue
+            pair = None
+            uniq = sorted({round(c, 4) for c in ctx if c >= 1})
+            for i, a in enumerate(uniq):
+                for b in uniq[i:]:
+                    if abs((a + b) - n) <= max(n * 0.005, 0.05) and not (a == b and False):
+                        pair = (a, b)
+                        break
+                if pair:
+                    break
+            if pair:
+                found.append({"total": n, "components": list(pair), "sentence": sent.strip()})
+    return found
+
+
+def apply_derived_total_guard(payload: dict[str, Any], context_text: str, keys: tuple[str, ...] = ("answer", "spoken_summary")) -> dict[str, Any]:
+    if not isinstance(payload, dict) or not context_text or payload.get("abstained"):
+        return payload
+    hits: list[dict[str, Any]] = []
+    for key in keys:
+        if isinstance(payload.get(key), str):
+            hits.extend(detect_derived_totals(payload[key], context_text))
+    if not hits:
+        return payload
+    out = dict(payload)
+    grounding = dict(out.get("grounding") or {})
+    grounding["hallucination_free"] = False
+    grounding["derived_totals"] = hits
+    ungrounded = list(grounding.get("ungrounded_numbers") or [])
+    for h in hits:
+        if h["total"] not in ungrounded:
+            ungrounded.append(h["total"])
+    grounding["ungrounded_numbers"] = ungrounded
+    out["grounding"] = grounding
+    return out
+
+
+# --- Compare period alignment ---------------------------------------------------
+
+_YOY_LABEL_RE = re.compile(
+    r"\byoy\b|\by-o-y\b|\by/y\b|year[-\s]on[-\s]year|year[-\s]over[-\s]year|साल-दर-साल|वर्षभरात|वर्षानुवर्ष|வருடாந்திர|ஆண்டுக்கு\s*ஆண்டு|"
+    r"సంవత్సరానికి|ವರ್ಷದಿಂದ|বছর-প্রতি|વાર્ષિક|വാർഷിക|ਸਾਲਾਨਾ|ବାର୍ଷିକ|वार्षिक",
+    re.IGNORECASE,
+)
+_QOQ_LABEL_RE = re.compile(
+    r"\bqoq\b|\bq-o-q\b|\bq/q\b|quarter[-\s]on[-\s]quarter|quarter[-\s]over[-\s]quarter|sequential(?:ly)?|तिमाही-दर-तिमाही|"
+    r"त्रैमासिक|காலாண்டு|త్రైమాసిక|ತ್ರೈಮಾಸಿಕ|ত্রৈমাসিক|ત્રિમાસિક|ത്രൈമാസ|ਤਿਮਾਹੀ|ତ୍ରୈମାସିକ",
+    re.IGNORECASE,
+)
+_PERIOD_NOTE: dict[str, str] = {
+    "en-IN": "Note: period mismatch — this comparison mixes year-on-year (YoY) and quarter-on-quarter (QoQ) figures; compare only like-for-like periods.",
+    "hi-IN": "नोट: अवधि बेमेल — इस तुलना में साल-दर-साल (YoY) और तिमाही-दर-तिमाही (QoQ) आंकड़े मिले हुए हैं; केवल समान अवधि की तुलना करें।",
+    "mr-IN": "टीप: कालावधी विसंगती — या तुलनेत वर्षभरातील (YoY) आणि तिमाही-दर-तिमाही (QoQ) आकडे मिसळले आहेत; फक्त समान कालावधीची तुलना करा.",
+    "ta-IN": "குறிப்பு: காலப் பொருத்தமின்மை — இந்த ஒப்பீட்டில் ஆண்டுக்கு ஆண்டு (YoY) மற்றும் காலாண்டுக்கு காலாண்டு (QoQ) புள்ளிவிவரங்கள் கலந்துள்ளன.",
+    "te-IN": "గమనిక: కాల వ్యత్యాసం — ఈ పోలికలో సంవత్సరానికి (YoY) మరియు త్రైమాసికానికి (QoQ) గణాంకాలు కలిసి ఉన్నాయి.",
+    "kn-IN": "ಸೂಚನೆ: ಅವಧಿ ಹೊಂದಾಣಿಕೆಯಿಲ್ಲ — ಈ ಹೋಲಿಕೆಯಲ್ಲಿ ವಾರ್ಷಿಕ (YoY) ಮತ್ತು ತ್ರೈಮಾಸಿಕ (QoQ) ಅಂಕಿಅಂಶಗಳು ಬೆರೆತಿವೆ.",
+    "bn-IN": "নোট: সময়কালের অমিল — এই তুলনায় বছর-প্রতি (YoY) এবং ত্রৈমাসিক (QoQ) তথ্য মিশে আছে।",
+    "gu-IN": "નોંધ: સમયગાળાની અસંગતતા — આ સરખામણીમાં વાર્ષિક (YoY) અને ત્રિમાસિક (QoQ) આંકડા ભળેલા છે.",
+    "ml-IN": "കുറിപ്പ്: കാലയളവ് പൊരുത്തക്കേട് — ഈ താരതമ്യത്തിൽ വാർഷിക (YoY), ത്രൈമാസ (QoQ) കണക്കുകൾ കൂടിക്കലർന്നിരിക്കുന്നു.",
+    "pa-IN": "ਨੋਟ: ਮਿਆਦ ਬੇਮੇਲ — ਇਸ ਤੁਲਨਾ ਵਿੱਚ ਸਾਲਾਨਾ (YoY) ਅਤੇ ਤਿਮਾਹੀ (QoQ) ਅੰਕੜੇ ਰਲੇ ਹੋਏ ਹਨ।",
+    "od-IN": "ଟିପ୍ପଣୀ: ଅବଧି ଅମେଳ — ଏହି ତୁଳନାରେ ବାର୍ଷିକ (YoY) ଏବଂ ତ୍ରୈମାସିକ (QoQ) ତଥ୍ୟ ମିଶି ରହିଛି।",
+}
+
+
+def _period_kind(text: str) -> set[str]:
+    kinds = set()
+    if _YOY_LABEL_RE.search(text or ""):
+        kinds.add("yoy")
+    if _QOQ_LABEL_RE.search(text or ""):
+        kinds.add("qoq")
+    return kinds
+
+
+def detect_compare_period_mismatch(answer: str, companies: list[str] | None = None) -> list[dict[str, Any]]:
+    """Detect Compare rows/sentences that put a YoY figure next to a QoQ figure.
+
+    Table rule: a row whose label is YoY (or QoQ) but whose company cells carry the other
+    basis, or whose company cells carry different bases. Prose rule: one sentence naming two
+    or more companies and containing both YoY and QoQ labels.
+    """
+    issues: list[dict[str, Any]] = []
+    if not answer:
+        return issues
+    prose_lines = []
+    for line in answer.split("\n"):
+        if line.strip().startswith("|"):
+            cells = _split_md_row(line)
+            if not cells or all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+                continue
+            label_kinds = _period_kind(cells[0])
+            cell_kinds = [_period_kind(c) for c in cells[1:]]
+            present = set().union(*cell_kinds) if cell_kinds else set()
+            # A cell that states both bases ("+4.7% YoY, +1.0% QoQ") is not on the other basis.
+            if len(label_kinds) == 1 and any(k and k.isdisjoint(label_kinds) for k in cell_kinds):
+                issues.append({"where": "table", "row": line.strip(), "reason": "cell basis differs from row label"})
+            elif len(label_kinds) != 1:
+                # No single basis in the label: a mismatch only if one company cell is YoY-only
+                # while another company cell is QoQ-only.
+                singles = {next(iter(k)) for k in cell_kinds if len(k) == 1}
+                if len(singles) == 2:
+                    issues.append({"where": "table", "row": line.strip(), "reason": "company cells mix YoY and QoQ"})
+        else:
+            prose_lines.append(line)
+    names = [c for c in (companies or []) if c]
+    for sent in _SENTENCE_SPLIT_RE.split("\n".join(prose_lines)):
+        if {"yoy", "qoq"} <= _period_kind(sent) and _prose_cross_company_period_mix(sent, names):
+            issues.append({"where": "prose", "row": sent.strip(), "reason": "sentence compares YoY with QoQ across companies"})
+    return issues
+
+
+def _prose_cross_company_period_mix(sent: str, names: list[str]) -> bool:
+    """True only when one company's segment is YoY-only and another company's is QoQ-only.
+
+    "HDFC Bank PAT grew 4.7% YoY and 1.0% QoQ" (one company, both bases) and
+    "HDFC Bank ... 4.7% YoY and 1.0% QoQ, while ICICI Bank ... 20.1% YoY and 2.2% QoQ"
+    (each company gives both bases) are legitimate.
+    """
+    low = sent.lower()
+    spans: list[tuple[int, int]] = []
+    for n in names:
+        nl = n.lower()
+        start = 0
+        while nl:
+            i = low.find(nl, start)
+            if i < 0:
+                break
+            spans.append((i, i + len(nl)))
+            start = i + len(nl)
+    spans.sort()
+    # Drop mentions nested inside a longer company name.
+    kept: list[tuple[int, int]] = []
+    for a, b in spans:
+        if kept and a < kept[-1][1]:
+            continue
+        kept.append((a, b))
+    if len(kept) < 2:
+        return False
+    seg_kinds = []
+    for idx, (a, _b) in enumerate(kept):
+        end = kept[idx + 1][0] if idx + 1 < len(kept) else len(sent)
+        seg_kinds.append(_period_kind(sent[a:end]))
+    # Text before the first company mention belongs to that first company.
+    if kept[0][0] > 0:
+        seg_kinds[0] = seg_kinds[0] | _period_kind(sent[: kept[0][0]])
+    singles = {next(iter(k)) for k in seg_kinds if len(k) == 1}
+    return len(singles) == 2
+
+
+def apply_compare_period_guard(payload: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    lang = str(payload.get("language_code") or "en-IN")
+    companies = _compare_company_labels(list(payload.get("filing_ids") or []))
+    issues = detect_compare_period_mismatch(str(payload.get("answer") or ""), companies)
+    if not issues:
+        return payload
+    out = dict(payload)
+    grounding = dict(out.get("grounding") or {})
+    grounding["period_mismatch"] = True
+    grounding["period_mismatch_details"] = issues
+    out["grounding"] = grounding
+    note = _PERIOD_NOTE.get(lang, _PERIOD_NOTE["en-IN"])
+    answer = str(out.get("answer") or "")
+    if note not in answer:
+        out["answer"] = answer.rstrip() + "\n\n" + note
     return out

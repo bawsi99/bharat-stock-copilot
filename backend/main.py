@@ -43,6 +43,7 @@ from backend.rag import (
     compare_filings,
     display_company_name,
     ensure_pipeline_trace,
+    filing_source_text,
     generate_cowork_research_memo,
     generate_money_check_scorecard,
     is_money_check_localized,
@@ -277,6 +278,25 @@ async def prism_triage_endpoint(request: Request, req: PrismTriageRequest) -> di
         raise HTTPException(status_code=503, detail="Live Prism triage is temporarily unavailable.") from exc
 
 
+async def _scorecard_source_text(filing_id: str) -> str:
+    """v12.4: full filing text for source-backed scorecard direction checks ("" if unavailable)."""
+    try:
+        return filing_source_text(await _get_index(filing_id))
+    except Exception:
+        return ""
+
+
+async def _compare_source_text(filing_ids: list[str]) -> str:
+    """v12.4: combined filing text for Compare derived-total grounding ("" if unavailable)."""
+    parts: list[str] = []
+    for fid in filing_ids:
+        try:
+            parts.append(filing_source_text(await _get_index(fid)))
+        except Exception:
+            continue
+    return "\n".join(parts)
+
+
 class MoneyCheckRequest(BaseModel):
     filing_id: str = Field(..., min_length=1, max_length=120)
     language_code: str = Field(default="en-IN", max_length=16)
@@ -294,7 +314,9 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
     lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
     hit = demo_cache.get("money-check", req.filing_id, "", lang)
     if hit is not None and is_money_check_localized(hit, lang):
-        hit = verify_scorecard_direction(repair_money_check_pages(hit))
+        hit = verify_scorecard_direction(
+            repair_money_check_pages(hit), await _scorecard_source_text(req.filing_id)
+        )
         return ensure_pipeline_trace(hit, "money-check", cached=True)
     preset = get_preset_money_check(req.filing_id, lang)
     if preset is not None:
@@ -313,7 +335,7 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
         payload = await generate_money_check_scorecard(
             idx, language_code=lang, client=SarvamClient(api_key="")
         )
-    payload = verify_scorecard_direction(payload)
+    payload = verify_scorecard_direction(payload, await _scorecard_source_text(req.filing_id))
     payload = ensure_pipeline_trace(payload, "money-check", cached=False)
     if _is_live_response(payload) and is_money_check_localized(payload, lang):
         demo_cache.put("money-check", req.filing_id, "", lang, payload)
@@ -1797,7 +1819,9 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Please select at least 2 distinct filings to compare.")
     hit = demo_cache.get("compare", unique_ids, req.question, req.language_code)
     if hit is not None:
-        refined = refine_compare_payload(ensure_pipeline_trace(hit, "compare", cached=True))
+        refined = refine_compare_payload(
+            ensure_pipeline_trace(hit, "compare", cached=True), await _compare_source_text(unique_ids)
+        )
         # v12.3: never serve Compare answers that failed grounding / unit-scale checks.
         if (refined.get("grounding") or {}).get("hallucination_free") is not False:
             return refined
@@ -1815,7 +1839,9 @@ async def compare(req: CompareRequest, request: Request) -> dict[str, Any]:
         res = await compare_filings(
             indices, unique_ids, req.question, language_code=req.language_code, client=SarvamClient(api_key="")
         )
-    payload = refine_compare_payload(ensure_pipeline_trace(asdict(res), "compare", cached=False))
+    payload = refine_compare_payload(
+        ensure_pipeline_trace(asdict(res), "compare", cached=False), await _compare_source_text(unique_ids)
+    )
     # is_valid_cacheable_response also rejects hallucination_free=false Compare payloads.
     if _is_live_response(payload) and (payload.get("grounding") or {}).get("hallucination_free") is not False:
         demo_cache.put("compare", unique_ids, req.question, req.language_code, payload)
