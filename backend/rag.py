@@ -3504,7 +3504,7 @@ async def _generate_money_check_scorecard_direct(
 
 
 SCORECARD_CANONICAL_VERSION = "v12.5"
-SCORECARD_CACHE_SCHEMA_VERSION = "v12.6"
+SCORECARD_CACHE_SCHEMA_VERSION = "v12.7"
 _BUNDLED_PAGE_COUNTS = {
     "hdfc_bank_q2_fy27": 45, "icici_bank_q2_fy27": 7, "bharti_airtel_q2_fy27": 3,
     "reliance_q2_fy27": 42, "wipro_q2_fy27": 11,
@@ -3606,10 +3606,24 @@ def restore_missing_numbers(source: str, translated: str) -> str:
     return out
 
 
-def translation_preserves_numbers(source: str, translated: str) -> bool:
+# P0.2: the "2" inside a letter-digit-letter label such as "O2C" (or Tamil "ஓ2சி") is part of a
+# name, not a financial figure. Mayura may render O2C in words, which dropped the "2" and made
+# the strict guard reject a correct translation (live Tamil Reliance watch-out fell back to
+# 100% English). Only digits with a letter on BOTH sides are ignored.
+_IDENTIFIER_DIGIT_RE = re.compile(r"(?<=[^\W\d_])\d+(?=[^\W\d_])")
+
+
+def strip_identifier_digits(text: str) -> str:
+    """Remove digits that sit inside an alphanumeric label (O2C, ஓ2சி, B2B)."""
+    return _IDENTIFIER_DIGIT_RE.sub("", text or "")
+
+
+def translation_preserves_numbers(source: str, translated: str, *, ignore_identifier_digits: bool = False) -> bool:
     """Every number in the verified English text must survive translation (commas ignored)."""
     def nums(t: str) -> list[str]:
         t = ascii_digits(t or "")
+        if ignore_identifier_digits:
+            t = strip_identifier_digits(t)
         return sorted(n.replace(",", "").rstrip(".") for n in _NUM_TOKEN_RE.findall(_BRACKET_PAGE_BLOCK_RE.sub(" ", t)))
     want = nums(source)
     got = nums(translated)
@@ -3617,7 +3631,7 @@ def translation_preserves_numbers(source: str, translated: str) -> bool:
 
 
 
-def translation_invents_numbers(source: str, translated: str) -> bool:
+def translation_invents_numbers(source: str, translated: str, *, ignore_identifier_digits: bool = False) -> bool:
     """True when the translated field contains a number that is not in the verified English
     field (after Indic-digit normalization, comma removal, and a valid bn -> crore x100
     conversion of a bn/billion figure printed in the English field).
@@ -3639,6 +3653,9 @@ def translation_invents_numbers(source: str, translated: str) -> bool:
 
     src = ascii_digits(_BRACKET_PAGE_BLOCK_RE.sub(" ", source or ""))
     tr = ascii_digits(_BRACKET_PAGE_BLOCK_RE.sub(" ", translated or ""))
+    if ignore_identifier_digits:
+        src = strip_identifier_digits(src)
+        tr = strip_identifier_digits(tr)
     src_nums = [norm(n) for n in _NUM_TOKEN_RE.findall(src)]
     allowed = set(src_nums)
     # bn / billion figures may legitimately appear as crore (x100) in Indic text.
@@ -3757,12 +3774,260 @@ _SCORECARD_METRIC_GLOSSARY: dict[str, dict[str, str]] = {
 }
 
 
+# P0.2: the canonical metric is now written in plain English; keep the native labels for it.
+_SCORECARD_METRIC_GLOSSARY["Gross NPA 1.11% · excluding agriculture loans 0.87%"] = _SCORECARD_METRIC_GLOSSARY[
+    "Gross NPA 1.11% · Ex-Agri 0.87%"
+]
+
+
 def localize_known_scorecard_metric(text: str, language_code: str) -> str:
     """Return a native-script rendering of a known English scorecard metric, else text."""
     table = _SCORECARD_METRIC_GLOSSARY.get((text or "").strip())
     if not table:
         return text
     return table.get(language_code, text)
+
+
+# ---------------------------------------------------------------------------
+# P0.2: financial idiom simplification BEFORE Mayura + Indic semantic repair AFTER it.
+# ---------------------------------------------------------------------------
+# Live Indic scorecards mistranslated terse financial idioms:
+#   "excl. treasury trading gains" -> Hindi "+12.6% YoY बिना शर्त बढ़ गया। कोष व्यापार लाभ।"
+#   "Ex-Agri"                      -> Tamil "முன்னாள் வேளாண்" ("former agriculture")
+#   "Standalone Net Interest"      -> Tamil "இணையவழி வட்டி" / "இணைய வட்டி" ("internet interest")
+#   "headline PAT"                 -> Tamil "தலைப்பற்ற" ("headless"), Odia "ମୁଣ୍ଡ ପିଛା" ("per head")
+#   "low 1.11% GNPA"               -> Gujarati "1.11% જી.એન.પી.એ. ની ઓછી વૃદ્ધિ" ("low growth")
+# The English sent to Mayura is rewritten into plain, unambiguous English first; any
+# mistranslation that still comes back (live or uncached) is repaired afterwards.
+
+def _match_case(src: str, repl: str) -> str:
+    if src[:1].isupper() and not src.isupper():
+        return repl[:1].upper() + repl[1:]
+    if src.isupper() and len(src) > 1:
+        return repl.upper()
+    return repl
+
+
+_PRE_TRANSLATION_SIMPLIFICATIONS: list[tuple[re.Pattern[str], str]] = [
+    # "excluding treasury trading gains" / "excluding treasury gains" -> add "one-time".
+    (re.compile(r"\bexcluding\s+(?:one-time\s+)?treasury\s+(trading\s+)?gains?\b", re.IGNORECASE),
+     "excluding one-time treasury {0}gains"),
+    # "ex-treasury gains" / "ex treasury trading gains"
+    (re.compile(r"\bex[-\s]treasury\s+(trading\s+)?gains?\b", re.IGNORECASE),
+     "excluding one-time treasury {0}gains"),
+    # "Ex-Agri" / "ex-agri" / "ex agri"
+    (re.compile(r"\bex[-\s]agri(?:culture)?\b", re.IGNORECASE), "excluding agriculture loans"),
+    # "Standalone Net Interest Income" -> keep "net" from being read as "internet".
+    (re.compile(r"\bstandalone\s+net\s+interest\s+income\b", re.IGNORECASE), "standalone core net interest income"),
+    (re.compile(r"\bstandalone\s+net\s+interest\b", re.IGNORECASE), "standalone core net interest"),
+    # "headline PAT", "headline growth" -> "reported ..."
+    (re.compile(r"\bheadline\s+(?=(?:PAT|profit|growth|revenue|numbers?|figures?|results?|earnings|pace|consolidated)\b)",
+                re.IGNORECASE), "reported "),
+    # "low 1.11% GNPA" -> "bad loans (Gross NPA) stayed low at 1.11%"
+    (re.compile(r"\blow\s+(\d+(?:\.\d+)?%)\s+(?:gross\s+)?(?:GNPA|gross\s+NPA)\b", re.IGNORECASE),
+     "bad loans (Gross NPA) stayed low at \\1"),
+    # Other terse labels that Mayura transliterates or mistranslates.
+    (re.compile(r"\b1H\s+(FY\s?\d{2})\b"), "first half of \\1"),
+    (re.compile(r"(-?\d+(?:\.\d+)?)\s*bps\b", re.IGNORECASE), "\\1 basis points"),
+    (re.compile(r"\bYoY\s+CC\b"), "YoY in constant currency"),
+]
+
+
+def simplify_financial_english_for_translation(text: str) -> str:
+    """P0.2: rewrite idiomatic financial English into plain English before Mayura.
+
+    Applied to the canonical English scorecard fields (and idempotent, so already-plain
+    text is unchanged). Numbers are never altered.
+    """
+    if not text:
+        return text
+    out = expand_translation_abbreviations(text)
+    for pat, repl in _PRE_TRANSLATION_SIMPLIFICATIONS:
+        if "{0}" in repl:
+            def _sub(m: re.Match[str], repl: str = repl) -> str:
+                trading = m.group(1) or ""
+                return _match_case(m.group(0), repl.replace("{0}", trading.lower()))
+            out = pat.sub(_sub, out)
+        else:
+            def _sub2(m: re.Match[str], repl: str = repl) -> str:
+                expanded = m.expand(repl)
+                at_start = not m.string[:m.start()].strip(" (\"'")
+                if not at_start:
+                    # Mid-sentence replacements stay lowercase ("· Ex-Agri" -> "· excluding ...").
+                    return expanded[:1].lower() + expanded[1:]
+                if "\\" in repl:
+                    # Sentence-initial "Low 1.11% GNPA" keeps its capital letter.
+                    return expanded[:1].upper() + expanded[1:] if m.group(0)[:1].isupper() else expanded
+                return _match_case(m.group(0), expanded)
+            out = pat.sub(_sub2, out)
+    return out
+
+
+_TREASURY_SOURCE_RE = re.compile(r"\b(?:excl\.?|excluding|ex[-\s]treasury)\b", re.IGNORECASE)
+_HEADLINE_SOURCE_RE = re.compile(r"\bheadline\b|\breported\s+(?:PAT|profit|growth|pace)", re.IGNORECASE)
+_PER_CAPITA_SOURCE_RE = re.compile(r"per\s+capita|per\s+head|per\s+person", re.IGNORECASE)
+_NET_INTEREST_SOURCE_RE = re.compile(r"net\s+interest|\bNII\b", re.IGNORECASE)
+_AGRI_SOURCE_RE = re.compile(r"agri", re.IGNORECASE)
+_LOW_GNPA_SOURCE_RE = re.compile(r"\blow\b[^;]{0,20}\b(?:GNPA|gross\s+NPA)\b|\b(?:GNPA|gross\s+NPA)\b[^;]{0,20}\blow\b", re.IGNORECASE)
+
+# (language, bad pattern, replacement, source condition or None)
+_INDIC_SEMANTIC_REPAIRS: list[tuple[str, re.Pattern[str], str, re.Pattern[str] | None]] = [
+    # Hindi: "excluding" rendered as "बिना शर्त" (unconditionally).
+    ("hi-IN", re.compile(r"\s*बिना\s+शर्त\s+(?:बढ़|बढ)\s*(?:गया|गई|गये|गए)\s*[।.]\s*(?:कोष|खजाना|ट्रेजरी|ट्रेज़री|राजकोष)\s*(?:व्यापार|ट्रेडिंग)?\s*लाभ\s*[।.]?"),
+     " एकमुश्त ट्रेजरी ट्रेडिंग लाभ को छोड़कर।", _TREASURY_SOURCE_RE),
+    ("hi-IN", re.compile(r"बिना\s+शर्त"), "को छोड़कर", _TREASURY_SOURCE_RE),
+    # Tamil: "net interest" -> "internet interest".
+    ("ta-IN", re.compile(r"இணையவழி\s+வட்டி"), "நிகர வட்டி", _NET_INTEREST_SOURCE_RE),
+    ("ta-IN", re.compile(r"இணைய\s+வட்டி"), "நிகர வட்டி", _NET_INTEREST_SOURCE_RE),
+    # Tamil: "Ex-Agri" -> "former agriculture".
+    ("ta-IN", re.compile(r"முன்னாள்\s+வேளாண்(?:மை)?"), "விவசாயக் கடன்கள் தவிர", _AGRI_SOURCE_RE),
+    # Tamil: "headline" -> "headless".
+    ("ta-IN", re.compile(r"தலைப்பற்ற"), "அறிக்கை செய்யப்பட்ட", _HEADLINE_SOURCE_RE),
+    # Gujarati: "low GNPA" -> "low growth of GNPA".
+    ("gu-IN", re.compile(r"(?:જી\.\s?એન\.\s?પી\.\s?એ\.?|જીએનપીએ|GNPA)\s*ની\s+ઓછી\s+વૃદ્ધિ"),
+     "ઓછું Gross NPA (ખરાબ લોન)", _LOW_GNPA_SOURCE_RE),
+    # Odia: "headline" -> "per head".
+    ("od-IN", re.compile(r"ମୁଣ୍ଡ\s*ପିଛା\s*"), "ରିପୋର୍ଟ ହୋଇଥିବା ", _HEADLINE_SOURCE_RE),
+]
+
+
+def repair_indic_financial_semantics(text: str, language_code: str, source: str = "") -> str:
+    """P0.2: fix known Mayura financial mistranslations in a translated scorecard field.
+
+    ``source`` is the canonical English field. A repair that depends on the English meaning
+    (e.g. Odia "ମୁଣ୍ଡ ପିଛା" is correct for "per capita") only runs when the source supports it.
+    """
+    if not text or language_code == "en-IN":
+        return text
+    src = source or ""
+    out = text
+    for lang, pat, repl, cond in _INDIC_SEMANTIC_REPAIRS:
+        if lang != language_code or not pat.search(out):
+            continue
+        if cond is not None:
+            if not src or not cond.search(src):
+                continue
+            if lang == "od-IN" and _PER_CAPITA_SOURCE_RE.search(src):
+                continue
+        out = pat.sub(repl, out)
+    if out != text:
+        out = re.sub(r"[ \t]{2,}", " ", out)
+        out = re.sub(r"\s+([।.])", r"\1", out)
+        out = re.sub(r"(ରିପୋର୍ଟ ହୋଇଥିବା)\s+(?=(?:[^\s]+\s+){0,2}?ରିପୋର୍ଟ)", "", out)
+    return out.strip()
+
+
+def _is_english_only_paragraph(text: str, language_code: str) -> bool:
+    if language_code == "en-IN" or language_code not in _NATIVE_SCRIPT_RANGES:
+        return False
+    cleaned = _BRACKET_PAGE_BLOCK_RE.sub(" ", str(text or ""))
+    words = re.findall(r"[A-Za-z]{2,}", cleaned)
+    if len(words) < 5:
+        return False
+    lo, hi = _NATIVE_SCRIPT_RANGES[language_code]
+    native = sum(1 for ch in cleaned if lo <= ord(ch) <= hi)
+    latin = sum(1 for ch in cleaned if ("A" <= ch <= "Z") or ("a" <= ch <= "z"))
+    return native == 0 or native / max(1, native + latin) < 0.25
+
+
+def check_scorecard_no_english_paragraphs(payload: dict[str, Any] | None, language_code: str | None = None) -> list[str]:
+    """P0.2: names of scorecard fields that are English-only paragraphs in a non-English mode.
+
+    Returns [] when every prose field is localized (or the scorecard is English).
+    """
+    if not isinstance(payload, dict):
+        return []
+    lang = language_code or str(payload.get("language_code") or "en-IN")
+    if lang == "en-IN":
+        return []
+    bad: list[str] = []
+    if _is_english_only_paragraph(str(payload.get("overall_verdict") or ""), lang):
+        bad.append("overall_verdict")
+    for i, it in enumerate(payload.get("items") or []):
+        if not isinstance(it, dict):
+            continue
+        for key in ("metric", "detail", "watch_out"):
+            if isinstance(it.get(key), str) and _is_english_only_paragraph(it[key], lang):
+                bad.append(f"items[{i}].{key}")
+    return bad
+
+
+_SCORECARD_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.;!?।])\s+(?=\S)")
+
+
+def split_scorecard_sentences(text: str) -> list[str]:
+    """Split prose into sentences on '.', ';', '!', '?' followed by whitespace (decimals safe)."""
+    return [p.strip() for p in _SCORECARD_SENTENCE_SPLIT_RE.split(str(text or "").strip()) if p.strip()]
+
+
+def _scorecard_translation_acceptable(src: str, tr: str, lang: str) -> bool:
+    if not tr or tr.strip() == src.strip():
+        return False
+    if not _has_native_chars(tr, lang) or needs_native_script_localization(tr, lang):
+        return False
+    if not translation_preserves_numbers(src, tr, ignore_identifier_digits=True):
+        return False
+    if translation_invents_numbers(src, tr, ignore_identifier_digits=True):
+        return False
+    if has_placeholder_leak(tr):
+        return False
+    return True
+
+
+async def translate_scorecard_field(
+    sarvam: SarvamClient,
+    source_english: str,
+    lang: str,
+) -> tuple[str, bool]:
+    """Translate one canonical English scorecard field.
+
+    Returns (text, lost) where lost is True when a number guard rejected a translation.
+    P0.2: simplifies idioms first; if the whole-field translation is not acceptable
+    (English echo, dropped/invented figure), retries sentence by sentence and keeps each
+    sentence's verified English only when that sentence itself cannot be translated.
+    """
+    src = str(source_english or "")
+    plain = simplify_financial_english_for_translation(src)
+    tr = await _translate_preserving_pages(sarvam, plain, lang)
+    if tr and tr != plain:
+        tr = normalize_decimal_commas(plain, tr)
+        tr = restore_bare_period_markers(plain, tr)
+    if _scorecard_translation_acceptable(plain, tr, lang):
+        return tr, False
+    whole_lost = bool(tr) and tr != plain and _has_native_chars(tr, lang) and (
+        not translation_preserves_numbers(plain, tr, ignore_identifier_digits=True)
+        or translation_invents_numbers(plain, tr, ignore_identifier_digits=True)
+    )
+    sentences = split_scorecard_sentences(plain)
+    if len(sentences) < 2:
+        if sentences and getattr(sarvam, "is_configured", False):
+            retry = await _translate_preserving_pages(sarvam, plain, lang)
+            if retry and retry != plain:
+                retry = restore_bare_period_markers(plain, normalize_decimal_commas(plain, retry))
+            if _scorecard_translation_acceptable(plain, retry, lang):
+                return retry, False
+        return src, whole_lost
+    pieces: list[str] = []
+    any_localized = False
+    lost = False
+    for sent in sentences:
+        st = await _translate_preserving_pages(sarvam, sent, lang)
+        if st and st != sent:
+            st = restore_bare_period_markers(sent, normalize_decimal_commas(sent, st))
+        if _scorecard_translation_acceptable(sent, st, lang):
+            pieces.append(st)
+            any_localized = True
+        else:
+            pieces.append(sent)
+            if st and st != sent and _has_native_chars(st, lang):
+                lost = True
+    if not any_localized:
+        return src, whole_lost or lost
+    joined = " ".join(pieces)
+    for tag in (m.group(0) for m in _BRACKET_PAGE_BLOCK_RE.finditer(src)):
+        if tag not in joined:
+            joined = f"{joined.rstrip()} {tag}"
+    return joined, lost
 
 
 async def translate_scorecard_from_canonical(
@@ -3790,32 +4055,19 @@ async def translate_scorecard_from_canonical(
             if isinstance(it.get("watch_out"), str):
                 fields.append(("watch_out", i, str(it.get("watch_out") or "")))
     # v12.6: expand "excl."/"incl." before Mayura so the abbreviation period never splits a sentence.
-    results = await asyncio.gather(*(
-        _translate_preserving_pages(sarvam, expand_translation_abbreviations(text), lang) for _, _, text in fields
-    ))
+    # P0.2: also simplify financial idioms, retry sentence by sentence before any English
+    # fallback, and ignore label digits such as the "2" in "O2C".
+    results = await asyncio.gather(*(translate_scorecard_field(sarvam, text, lang) for _, _, text in fields))
     lost = 0
-    for (field, idx, src), tr in zip(fields, results):
-        src_cmp = expand_translation_abbreviations(src)
-        # v12.6: repair decimal commas and bare [[99NN]] markers before the number guards.
-        if tr and tr != src:
-            tr = normalize_decimal_commas(src_cmp, tr)
-            tr = restore_bare_period_markers(src_cmp, tr)
-        # Accept only a real localization: native script present and not mostly English.
-        localized = bool(tr) and _has_native_chars(tr, lang) and not needs_native_script_localization(tr, lang)
-        value = tr if localized else src
-        if value != src and not translation_preserves_numbers(src, value):
-            # A translation that drops a verified figure falls back to the verified English field
-            # instead of appending a loose "(9.7, 34,620, ...)" number dump.
+    for (field, idx, src), (tr, field_lost) in zip(fields, results):
+        value = tr if tr else src
+        if field_lost and value.strip() == src.strip():
             lost += 1
-            value = src
-        elif value != src and translation_invents_numbers(src, value):
-            # v12.5.1: a translation that ADDS a figure absent from the verified English field
-            # (live Tamil HDFC: invented "₹1,00,000 கோடி") falls back to the verified English field.
-            lost += 1
-            value = src
-        if value != src and has_placeholder_leak(value):
-            # v12.5.1: never serve a leaked/transliterated translation placeholder.
-            value = src
+        if value.strip() != src.strip():
+            # P0.2: repair known Mayura financial mistranslations (checked against the
+            # original English and its plain-English simplification).
+            plain = simplify_financial_english_for_translation(src)
+            value = repair_indic_financial_semantics(value, lang, f"{src} || {plain}")
         if field == "metric" and value.strip() == src.strip():
             # v12.6: a short metric left in English (live Odia HDFC margins / balance sheet)
             # gets its deterministic native-script label with the same verified numbers.
@@ -3877,14 +4129,14 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
         "filing_id": "hdfc_bank_q2_fy27",
         "company": "HDFC Bank",
         "language_code": "en-IN",
-        "overall_verdict": "Steady core deposit growth and low 1.11% GNPA, but watch NIM compression (3.16%) and modest 4.7% reported PAT growth before buying.",
+        "overall_verdict": "Steady core deposit growth and bad loans (Gross NPA) stayed low at 1.11%, but watch NIM compression (3.16%) and modest 4.7% reported PAT growth before buying.",
         "items": [
             {
                 "key": "growth",
                 "title": "Revenue / Growth Trend",
                 "badge": "green",
                 "metric": "NII ₹34,620 cr (+9.7% YoY) · PAT ₹19,510 cr (+4.7% YoY)",
-                "detail": "Standalone Net Interest Income rose 9.7% YoY to ₹34,620 crore (₹346.2 bn), while PAT grew 4.7% YoY to ₹19,510 crore (₹195.1 bn), or +12.6% YoY excluding treasury trading gains [Page 4].",
+                "detail": "Standalone core net interest income rose 9.7% YoY to ₹34,620 crore (₹346.2 bn), while PAT grew 4.7% YoY to ₹19,510 crore (₹195.1 bn), or +12.6% YoY excluding one-time treasury trading gains [Page 4].",
                 "page": 4,
             },
             {
@@ -3899,16 +4151,16 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "key": "balance_sheet",
                 "title": "Balance Sheet / Asset Quality",
                 "badge": "green",
-                "metric": "Gross NPA 1.11% · Ex-Agri 0.87%",
-                "detail": "Asset quality remains resilient with Gross NPA at 1.11% (0.87% ex-agri) and average deposits growing 16.8% YoY to ₹31,664 bn [Page 3].",
+                "metric": "Gross NPA 1.11% · excluding agriculture loans 0.87%",
+                "detail": "Asset quality remains resilient with Gross NPA at 1.11% (0.87% excluding agriculture loans) and average deposits growing 16.8% YoY to ₹31,664 bn [Page 3].",
                 "page": 3,
             },
             {
                 "key": "watch_out",
                 "title": "Biggest Red Flag / Watch-Out",
                 "badge": "amber",
-                "metric": "NIM drift & 4.7% headline PAT pace",
-                "detail": "Reported PAT grew only 4.7% YoY vs 12.6% ex-treasury gains, and NIM has drifted down to 3.16% — check whether margin stabilizes next quarter [Page 4].",
+                "metric": "NIM drift & 4.7% reported PAT pace",
+                "detail": "Reported PAT grew only 4.7% YoY vs 12.6% excluding one-time treasury gains, and NIM has drifted down to 3.16% — check whether margin stabilizes next quarter [Page 4].",
                 "page": 4,
             },
         ],
@@ -3934,7 +4186,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "title": "Revenue / Growth Trend",
                 "badge": "green",
                 "metric": "NII ₹25,339 cr (+17.7% YoY) · PAT ₹14,843 cr (+20.1% YoY)",
-                "detail": "Standalone Net Interest Income increased 17.7% YoY to ₹25,339 crore and Profit After Tax rose 20.1% YoY to ₹14,843 crore [Page 2].",
+                "detail": "Standalone core net interest income increased 17.7% YoY to ₹25,339 crore and Profit After Tax rose 20.1% YoY to ₹14,843 crore [Page 2].",
                 "page": 2,
             },
             {
@@ -3957,7 +4209,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "key": "watch_out",
                 "title": "Biggest Red Flag / Watch-Out",
                 "badge": "amber",
-                "metric": "Gross NPA additions ₹4,833 cr · NIM -12 bps YoY",
+                "metric": "Gross NPA additions ₹4,833 cr · NIM -12 basis points YoY",
                 "detail": "Track quarterly gross NPA additions of ₹4,833 crore and BB-and-below corporate book of ₹3,547 crore alongside slight NIM compression [Page 3].",
                 "page": 3,
             },
@@ -4049,7 +4301,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "key": "balance_sheet",
                 "title": "Balance Sheet / Asset Quality",
                 "badge": "green",
-                "metric": "1H FY27 PAT crossed ₹50,000 cr",
+                "metric": "First half of FY27 PAT crossed ₹50,000 cr",
                 "detail": "Strong cash generation with first-half FY27 PAT crossing the ₹50,000 crore mark across diversified O2C, Retail, and Digital engines [Page 1].",
                 "page": 1,
             },
@@ -4076,13 +4328,13 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
         "filing_id": "wipro_q2_fy27",
         "company": "Wipro",
         "language_code": "en-IN",
-        "overall_verdict": "Strong 165.8% cash conversion and 16.5% margin (+50 bps QoQ), but flat sequential IT revenue (+0.6% YoY CC) is a clear growth watch-out.",
+        "overall_verdict": "Strong 165.8% cash conversion and 16.5% margin (+50 basis points QoQ), but flat sequential IT revenue (+0.6% YoY in constant currency) is a clear growth watch-out.",
         "items": [
             {
                 "key": "growth",
                 "title": "Revenue / Growth Trend",
                 "badge": "amber",
-                "metric": "IT Services +0.6% YoY CC (flat QoQ) · EPS +4.2% YoY",
+                "metric": "IT Services +0.6% YoY in constant currency (flat QoQ) · EPS +4.2% YoY",
                 "detail": "IT services segment revenue was flat sequentially and up 0.6% YoY in constant currency, while EPS rose 4.2% YoY [Page 1].",
                 "page": 1,
             },
@@ -4106,7 +4358,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "key": "watch_out",
                 "title": "Biggest Red Flag / Watch-Out",
                 "badge": "amber",
-                "metric": "Muted 0.6% YoY CC top-line growth",
+                "metric": "Muted 0.6% YoY constant-currency top-line growth",
                 "detail": "Flat sequential IT revenue signals slow discretionary enterprise IT recovery; verify deal conversion and Q3 guidance before buying [Page 1].",
                 "page": 1,
             },

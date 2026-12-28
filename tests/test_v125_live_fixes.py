@@ -172,7 +172,8 @@ class _InventingTranslator:
     is_configured = True
 
     async def translate_text(self, text, *, source_language_code="en-IN", target_language_code="ta-IN", model=None, mode="formal"):
-        if text.startswith("Standalone Net Interest Income"):
+        # P0.2 sends the plain-English "Standalone core net interest income ..." to Mayura.
+        if text.startswith(("Standalone Net Interest Income", "Standalone core net interest income")):
             return SimpleNamespace(translated_text=TA_INVENTED_DETAIL.replace(" [Page 4]", ""))
         return SimpleNamespace(translated_text="தமிழ்: " + text)
 
@@ -282,8 +283,8 @@ def test_claim_guard_ignores_subsidiary_claims() -> None:
 # --- cache version -----------------------------------------------------------------
 
 def test_scorecard_and_claim_cache_keys_bumped_to_v12_5_1() -> None:
-    assert dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "ta-IN").endswith("v12 6")
-    assert dc.make_key("claim-check", "hdfc_bank_q2_fy27", "pat", "hi-IN").endswith("v12 6")
+    assert dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "ta-IN").endswith("v12 7")
+    assert dc.make_key("claim-check", "hdfc_bank_q2_fy27", "pat", "hi-IN").endswith("v12 7")
     assert not dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "ta-IN").endswith("v12 5")
 
 

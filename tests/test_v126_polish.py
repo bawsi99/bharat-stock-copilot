@@ -115,7 +115,8 @@ def test_canonical_hdfc_preset_uses_excluding() -> None:
     from backend.rag import PRESET_MONEY_CHECKS
     detail = PRESET_MONEY_CHECKS["hdfc_bank_q2_fy27"]["items"][0]["detail"]
     assert "excl." not in detail
-    assert "excluding treasury trading gains" in detail
+    # P0.2: plain-English "excluding one-time treasury trading gains".
+    assert "excluding one-time treasury trading gains" in detail
 
 
 class _RecordingTranslator:
@@ -135,7 +136,8 @@ def test_scorecard_translation_never_sends_excl_abbreviation() -> None:
     asyncio.run(translate_scorecard_from_canonical(copy.deepcopy(HDFC_CANONICAL), "hi-IN", tr))
     assert tr.seen
     assert not any("excl." in t for t in tr.seen)
-    assert any("excluding treasury trading gains" in t for t in tr.seen)
+    # P0.2: plain-English "excluding one-time treasury trading gains".
+    assert any("excluding one-time treasury trading gains" in t for t in tr.seen)
 
 
 @pytest.mark.parametrize("src,want", [
@@ -487,8 +489,8 @@ def test_compare_trace_does_not_claim_embeddings() -> None:
 # --- 7. Version ------------------------------------------------------------------------
 
 def test_cache_and_benchmarks_version_v126() -> None:
-    assert dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "od-IN").endswith("v12 6")
-    assert dc.make_key("claim-check", "hdfc_bank_q2_fy27", "pat", "hi-IN").endswith("v12 6")
+    assert dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "od-IN").endswith("v12 7")
+    assert dc.make_key("claim-check", "hdfc_bank_q2_fy27", "pat", "hi-IN").endswith("v12 7")
     assert client.get("/api/benchmarks").json()["version"] == "v12.6"
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "New in v12.6" in readme
