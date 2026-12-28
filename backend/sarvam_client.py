@@ -63,14 +63,18 @@ _PERIOD_TERM_RE = re.compile(
 
 
 def _protect_fiscal_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
-    """Replace fiscal period tags (e.g. 'Q2 FY27') with digit-free placeholders before Mayura translation."""
+    """Replace fiscal period tags (e.g. 'Q2 FY27') and YoY/QoQ terms with numeric markers.
+
+    v12.5.1: the old letters-only "ZXFISCALAAXZ" placeholders were transliterated by Mayura into
+    Indic letter names or phonetic spellings that the restore step could not always map back.
+    Bracketed numeric markers such as [[9901]] carry no letters, so Mayura cannot transliterate
+    them, and they contain no fiscal-year digits.
+    """
     replacements: list[tuple[str, str]] = []
 
     def _sub(m: re.Match[str]) -> str:
         idx = len(replacements)
-        # Letters-only token so Mayura never misinterprets digits as ordinals ("27th quarter").
-        letters = "".join(chr(ord("A") + ((idx >> (4 * shift)) & 0xF)) for shift in (1, 0))
-        token = f"ZXFISCAL{letters}XZ"
+        token = f"[[{9901 + idx}]]"
         replacements.append((token, m.group(0)))
         return token
 
@@ -79,139 +83,94 @@ def _protect_fiscal_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
     return protected, replacements
 
 
-# Mayura sometimes spells an unrestored placeholder out letter by letter, e.g.
-# "ZXFISCALABXZ" -> a run of Indic letter names. Map every Latin letter to the
-# spellings Mayura uses across Indian scripts, tolerating dots/spaces between them.
-_INDIC_LETTER_NAMES: dict[str, tuple[str, ...]] = {
-    "A": ("ए", "એ", "এ", "ਏ", "ଏ", "ஏ", "ఏ", "ಏ", "ഏ"),
-    "B": ("बी", "બી", "বি", "ਬੀ", "ବି", "பி", "బి", "ಬಿ", "ബി"),
-    "C": ("सी", "સી", "সি", "ਸੀ", "ସି", "ஸி", "సి", "ಸಿ", "സി"),
-    "D": ("डी", "ડી", "ডি", "ਡੀ", "ଡି", "டி", "డి", "ಡಿ", "ഡി"),
-    "E": ("ई", "ઈ", "ই", "ਈ", "ଇ", "ஈ", "ఈ", "ಈ", "ഈ"),
-    "F": ("एफ", "એફ", "এফ", "ਐਫ", "ଏଫ", "ଏଫ୍", "எப்", "ఎఫ్", "ఎಫ್", "എഫ്"),
-    "G": ("जी", "જી", "জি", "ਜੀ", "ଜି", "ஜி", "జి", "ಜಿ", "ജി"),
-    "H": ("एच", "એચ", "এচ", "ਐਚ", "ଏଚ୍", "எச்", "ఎచ్", "ఎಚ್", "എച്"),
-    "I": ("आय", "आय्", "आई", "આઈ", "আই", "ਆਈ", "ଆଇ", "ஐ", "ఐ", "ಐ", "ഐ"),
-    "J": ("जे", "જે", "জে", "ਜੇ", "ଜେ", "ஜே", "జె", "ಜೆ", "ജെ"),
-    "K": ("के", "કે", "কে", "ਕੇ", "କେ", "கே", "కె", "ಕೆ", "കെ"),
-    "L": ("एल", "એલ", "এল", "ਐਲ", "ଏଲ୍", "எல்", "ఎల్", "ఎಲ್", "എൽ", "എല്"),
-    "M": ("एम", "એમ", "এম", "ਐਮ", "ଏମ୍", "எம்", "ఎమ్", "ఎಮ್", "എം"),
-    "N": ("एन", "એન", "এন", "ਐਨ", "ଏନ୍", "என்", "ఎన్", "ఎನ್", "എൻ"),
-    "O": ("ओ", "ઓ", "ও", "ਓ", "ଓ", "ஓ", "ఓ", "ಓ", "ഓ"),
-    "P": ("पी", "પી", "পি", "ਪੀ", "ପି", "பி", "పి", "ಪಿ", "പി"),
-    "S": ("ਐੱਸ", "ਐਸ੍", "एस", "એસ", "এস", "ਐਸ", "ଏସ୍", "எஸ்", "ఎస్", "ఎಸ್", "എസ്"),
-    "X": ("ক্ষ", "ক্স", "क्ष", "एक्स", "क्स", "એક્સ", "এক্স", "ਐਕਸ", "ଏକ୍ସ", "ଏକ୍ସ୍", "எக்ஸ்", "ఎక్స్", "ఎಕ್ಸ್", "എക്സ്"),
-    "Z": ("ज़ेड", "ಝಡ್", "ಝೆಡ್", "जेड", "झेड", "જેડ", "জেড", "ਜੈਡ", "ਜੈੱਡ", "ଜେଡ୍", "ଜେଡ", "ஸெட்", "இசெட்", "జెడ్", "ಜೆಡ್", "ಸ್ಯಾಡ್", "സെഡ്", "ജെഡ്"),
-}
-_SPELLED_SEP = r"[\s.\u00b7\u2022\-\u0a71]*"
-_NUKTA_RE = re.compile("[़়਼]")
-_PRECOMPOSED_NUKTA = {
-    "क़": "क", "ख़": "ख", "ग़": "ग", "ज़": "ज", "ड़": "ड",
-    "ढ़": "ढ", "फ़": "फ", "य़": "य",
-}
+# Legacy alphabetic placeholders (pre-v12.5.1) may still sit in cached text; never serve them.
+_LEGACY_ZX_TOKEN_RE = re.compile(r"ZXFISCAL[A-Z]{0,4}XZ", re.IGNORECASE)
 
-
-def _letter_pattern(ch: str) -> str:
-    names = _INDIC_LETTER_NAMES.get(ch.upper(), ())
-    return "(?:" + "|".join([re.escape(ch.upper()), re.escape(ch.lower())] + [re.escape(n) for n in names]) + ")"
-
-
-def _spelled_token_regex(token: str) -> re.Pattern[str]:
-    return re.compile(_SPELLED_SEP.join(_letter_pattern(ch) for ch in token))
-
-
-_Z_NAMES = (
-    "जेड", "झेड", "জেড", "ਜੈਡ", "ਜੈੱਡ", "જેડ",
-    "ଜେଡ", "ಝಡ", "ಜೆಡ", "జెడ", "ജെഡ", "സെഡ", "ஸெட",
+# Mayura spelled "ZXFISCAL..." out letter by letter or phonetically. Detect both, across
+# scripts, tolerating dots, spaces, viramas and ZWNJ/ZWJ between letters.
+_PH_SEP = r"[\s.\u00b7\u2022\-\u0a71\u200c\u200d\u093c\u09bc\u0a3c\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0b83]*"
+_NK = "\u093c?"
+_PH_Z = r"(?:ज" + _NK + r"ेड|झ" + _NK + r"ेड|ज़ेड|જેડ|জেড|ਜੈਡ|ଜେଡ|జెడ|ಜೆಡ|ಝಡ|ജെഡ|സെഡ|ஸெட|ஜெட|Z)"
+_PH_X = r"(?:एक्स|एक्स|क्स|એક્સ|এক্স|ਐਕਸ|ଏକ୍ସ|ఎక్స|ಎಕ್ಸ|എക്സ|எக்ஸ|அக்ஸ|X)"
+_PH_F = r"(?:एफ|એફ|এফ|ਐਫ|ଏଫ|ఎఫ|ಎಫ|എഫ|எஃப|எப|F)"
+_PH_I = r"(?:आई|आय|આઈ|আই|ଆଇ|ஐ|ఐ|I)"
+_PH_S = r"(?:एस|એસ|এস|ଏସ|எஸ|ఎస|S)"
+_PH_FISCAL_WORD = r"(?:फिस(?:क" + _NK + r")?ल|फस(?:क" + _NK + r")?ल|ஃபஸ்கால|பிஸ்கால|ఫిస్కాల|ఫిస్కల|ଫିସକାଲ|FISCAL)"
+# Continuation of a placeholder run: letters/marks/dots/latin, never whitespace, brackets,
+# commas or a hyphen that joins the next word ("...ஜெட்-இலிருந்து").
+_LEAK_TAIL = r"(?:[^\s,;:()\[\]।\-]|-(?=[^\s\-\u0900-\u0d7f]))*"
+_PLACEHOLDER_LEAK_RE = re.compile(
+    r"ZXFISCAL[A-Z]{0,4}(?:XZ)?"
+    # letter-by-letter: Z X F I S ...
+    + r"|" + _PH_SEP.join([_PH_Z, _PH_X, _PH_F, _PH_I, _PH_S]) + _LEAK_TAIL
+    # phonetic: Z(X) + "fiscal" + ...
+    + r"|" + _PH_Z + _PH_SEP + r"(?:" + _PH_X + r")?" + _PH_SEP + _PH_FISCAL_WORD + _LEAK_TAIL,
+    re.IGNORECASE,
 )
-_F_NAMES = ("एफ", "এফ", "ਐਫ", "એફ", "ଏଫ", "ಎಫ", "ఎఫ", "എഫ", "எப")
+
+_MARKER_DIGIT_MAP = {
+    ord(ch): str(d)
+    for base in (0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66)
+    for d, ch in enumerate(chr(base + d) for d in range(10))
+}
+_MARKER_DIGITS = r"0-9\u0966-\u096f\u09e6-\u09ef\u0a66-\u0a6f\u0ae6-\u0aef\u0b66-\u0b6f\u0be6-\u0bef\u0c66-\u0c6f\u0ce6-\u0cef\u0d66-\u0d6f"
+_MARKER_ANY_RE = re.compile(
+    # One or two brackets on either side, so asymmetric drops ("[[9901]", "[9901]]") leave no stray bracket.
+    r"(?:\[(?:\s*\[)*|\u27ea|\u3010)\s*([" + _MARKER_DIGITS + r"]{4})\s*(?:\](?:\s*\])*|\u27eb|\u3011)"
+)
 
 
-def _restore_leftover_spelled_placeholders(text: str, replacements: list[tuple[str, str]]) -> str:
-    """Map leftover spelled-out ZXFISCAL placeholders (possibly missing a letter) back to fiscal tags."""
-    if not text or not replacements:
-        return text
-    z_alt = "|".join(re.escape(z) for z in _Z_NAMES)
-    # Z-name, 6-44 chars of the same script / dots / spaces (no sentence punctuation), Z-name.
-    run_re = re.compile(
-        "(?:" + z_alt + ")[ऀ-ൿ.\s·]{6,44}? (?:" + z_alt + ")[्்్്்]?\.?",
-        re.IGNORECASE | re.VERBOSE,
-    )
-    missing = [orig for _, orig in replacements]
-    for orig in [o for _, o in replacements]:
-        if orig in text and orig in missing:
-            missing.remove(orig)
-    spans = []
-    for m in run_re.finditer(text):
-        seg = m.group(0)
-        if any(f in seg for f in _F_NAMES):
-            spans.append(m.span())
-    if not spans or not missing:
-        return text
-    out: list[str] = []
-    last = 0
-    for i, (a, b) in enumerate(spans):
-        start = a
-        # include a combining nukta directly before the Z-name (e.g. za-nukta)
-        while start > last and text[start - 1] in "़়਼":
-            start -= 1
-        out.append(text[last:start])
-        out.append(missing[i] if i < len(missing) else missing[-1])
-        last = b
-    out.append(text[last:])
-    return "".join(out)
+def _marker_num(m: re.Match[str]) -> str:
+    return (m.group(1) or "").translate(_MARKER_DIGIT_MAP)
+
+
+def has_placeholder_leak(text: str) -> bool:
+    """True when text still contains an internal translation placeholder (numeric marker,
+    legacy ZX token, or a transliterated/spelled-out placeholder)."""
+    if not text:
+        return False
+    if _PLACEHOLDER_LEAK_RE.search(text):
+        return True
+    return any(9901 <= int(_marker_num(m)) <= 9999 for m in _MARKER_ANY_RE.finditer(text))
 
 
 def _restore_fiscal_tokens(text: str, replacements: list[tuple[str, str]]) -> str:
-    restored = text
-    for token, original in replacements:
-        restored = re.sub(re.escape(token), original, restored, flags=re.IGNORECASE)
-    if not replacements:
-        return restored
-    try:
-        # Drop nuktas (Hindi za-nukta etc.) while remembering original offsets, so
-        # spelled letters line up regardless of nukta placement.
-        def _strip_nukta(value: str) -> tuple[str, list[int]]:
-            chars: list[str] = []
-            offsets: list[int] = []
-            for i, ch in enumerate(value):
-                if ch in "़়਼":
-                    continue
-                ch = _PRECOMPOSED_NUKTA.get(ch, ch)
-                chars.append(ch)
-                offsets.append(i)
-            offsets.append(len(value))
-            return "".join(chars), offsets
+    restored = text or ""
+    by_num = {tok.strip("[]"): orig for tok, orig in replacements}
 
-        for token, original in replacements:
-            stripped, offsets = _strip_nukta(restored)
-            pieces: list[str] = []
+    def _marker_sub(m: re.Match[str]) -> str:
+        return by_num.get(_marker_num(m), m.group(0))
+
+    restored = _MARKER_ANY_RE.sub(_marker_sub, restored)
+    if replacements:
+        # Legacy / transliterated placeholders: map leaked runs back to the originals that were
+        # not restored yet, in order of appearance.
+        present = [orig for _, orig in replacements]
+        missing = [o for o in present if o not in restored]
+        leaks = list(_PLACEHOLDER_LEAK_RE.finditer(restored))
+        if leaks:
+            out: list[str] = []
             last = 0
-            for m in _spelled_token_regex(token).finditer(stripped):
-                start = offsets[m.start()]
-                end = offsets[m.end()]
-                # swallow a trailing nukta/dot that belonged to the last spelled letter
-                while end < len(restored) and restored[end] in "़়਼":
-                    end += 1
-                pieces.append(restored[last:start])
-                pieces.append(original)
-                last = end
-            pieces.append(restored[last:])
-            restored = "".join(pieces)
-    except Exception:
-        pass
-    # Fallback: Mayura sometimes drops or alters a spelled letter (e.g. "...AL.B.ZED"
-    # instead of "...AL.A.B.X.ZED"). Any leftover spelled "Z ... FISCAL ... Z" run is
-    # still unmistakably a placeholder, so map leftovers to the tokens that were not
-    # restored yet, in order of appearance.
-    try:
-        restored = _restore_leftover_spelled_placeholders(restored, replacements)
-    except Exception:
-        pass
-    # Never leak an unrestored placeholder into user-facing text.
-    if re.search(r"ZXFISCAL[A-P]{2}XZ", restored, re.IGNORECASE):
-        fallback = replacements[0][1]
-        restored = re.sub(r"ZXFISCAL[A-P]{2}XZ", fallback, restored, flags=re.IGNORECASE)
+            for i, m in enumerate(leaks):
+                out.append(restored[last:m.start()])
+                pool = missing or present
+                out.append(pool[i] if i < len(pool) else pool[-1])
+                last = m.end()
+            out.append(restored[last:])
+            restored = "".join(out)
+
+    # Strict final check: never leak an unrestored marker or placeholder into user-facing text.
+    def _drop_marker(m: re.Match[str]) -> str:
+        num = _marker_num(m)
+        if num in by_num:
+            return by_num[num]
+        return "" if 9901 <= int(num) <= 9999 else m.group(0)
+
+    restored = _MARKER_ANY_RE.sub(_drop_marker, restored)
+    if _PLACEHOLDER_LEAK_RE.search(restored):
+        restored = _PLACEHOLDER_LEAK_RE.sub("", restored)
+    restored = re.sub(r"[ \t]{2,}", " ", restored)
+    restored = re.sub(r"\s+([,.;:।])", r"\1", restored)
     return restored
 
 

@@ -208,7 +208,7 @@ Evaluated across 108 pages of official Q2 FY27 Nifty 50 filings (**HDFC Bank**, 
 
 | Measure | Result |
 | --- | --- |
-| Automated offline pytest suite | 599 passing pytest tests, 0 failures (`pytest -q`) |
+| Automated offline pytest suite | 642 passing pytest tests, 0 failures (`pytest -q`) |
 | Unified NSE + BSE instrument master | 5,738 companies (3,266 NSE · 5,017 BSE · 2,472 BSE-only) |
 | Typeahead search latency | ~11–13 ms per query |
 | Grounding on the curated live benchmark set | 0 ungrounded figures across 41 measured cases |

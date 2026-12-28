@@ -12,7 +12,7 @@ from typing import Any
 from rank_bm25 import BM25Okapi
 
 from backend.ingest import DocumentChunk, ParsedFiling
-from backend.sarvam_client import SUPPORTED_LANGUAGES, SarvamClient
+from backend.sarvam_client import SUPPORTED_LANGUAGES, SarvamClient, has_placeholder_leak
 
 FINANCIAL_TERMS = {
     "revenue", "ebitda", "pat", "profit", "margin", "eps", "income", "nii",
@@ -3435,7 +3435,7 @@ async def _generate_money_check_scorecard_direct(
 
 
 SCORECARD_CANONICAL_VERSION = "v12.5"
-SCORECARD_CACHE_SCHEMA_VERSION = "v12.5"
+SCORECARD_CACHE_SCHEMA_VERSION = "v12.5.1"
 _BUNDLED_PAGE_COUNTS = {
     "hdfc_bank_q2_fy27": 45, "icici_bank_q2_fy27": 7, "bharti_airtel_q2_fy27": 3,
     "reliance_q2_fy27": 42, "wipro_q2_fy27": 11,
@@ -3547,6 +3547,42 @@ def translation_preserves_numbers(source: str, translated: str) -> bool:
     return all(got.count(n) >= want.count(n) for n in set(want))
 
 
+
+def translation_invents_numbers(source: str, translated: str) -> bool:
+    """True when the translated field contains a number that is not in the verified English
+    field (after Indic-digit normalization, comma removal, and a valid bn -> crore x100
+    conversion of a bn/billion figure printed in the English field).
+
+    Live Tamil HDFC growth detail turned "... or +12.6% YoY excl. treasury trading gains" into
+    "... +12.6% உயர்ந்து ₹1,00,000 கோடியாகவும்", inventing ₹1,00,000 crore.
+    """
+    def norm(n: str) -> str:
+        n = n.replace(",", "").rstrip(".")
+        if "." in n:
+            n = n.rstrip("0").rstrip(".")
+        return n or "0"
+
+    def to_f(n: str) -> float | None:
+        try:
+            return float(n.replace(",", "").rstrip("."))
+        except ValueError:
+            return None
+
+    src = ascii_digits(_BRACKET_PAGE_BLOCK_RE.sub(" ", source or ""))
+    tr = ascii_digits(_BRACKET_PAGE_BLOCK_RE.sub(" ", translated or ""))
+    src_nums = [norm(n) for n in _NUM_TOKEN_RE.findall(src)]
+    allowed = set(src_nums)
+    # bn / billion figures may legitimately appear as crore (x100) in Indic text.
+    for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)\s*(?:bn\b|billion|बिलियन|பில்லியன்)", src, re.IGNORECASE):
+        v = to_f(m.group(1))
+        if v is not None:
+            allowed.add(norm(f"{v * 100:.4f}"))
+    for n in _NUM_TOKEN_RE.findall(tr):
+        if norm(n) not in allowed:
+            return True
+    return False
+
+
 async def translate_scorecard_from_canonical(
     canonical: dict[str, Any],
     language_code: str,
@@ -3581,6 +3617,14 @@ async def translate_scorecard_from_canonical(
             # A translation that drops a verified figure falls back to the verified English field
             # instead of appending a loose "(9.7, 34,620, ...)" number dump.
             lost += 1
+            value = src
+        elif value != src and translation_invents_numbers(src, value):
+            # v12.5.1: a translation that ADDS a figure absent from the verified English field
+            # (live Tamil HDFC: invented "₹1,00,000 கோடி") falls back to the verified English field.
+            lost += 1
+            value = src
+        if value != src and has_placeholder_leak(value):
+            # v12.5.1: never serve a leaked/transliterated translation placeholder.
             value = src
         value = sanitize_hindi_wording(value, lang)
         value = _tidy_page_tag_spacing(value)
@@ -4226,6 +4270,138 @@ def ground_claim_parent_growth(
     return out
 
 
+def standalone_pat_yoy_page(index: Any) -> tuple[float, int] | None:
+    """Verified standalone PAT YoY and the page of the standalone P&L table that prints it."""
+    try:
+        chunks = list(index.chunks)
+    except Exception:
+        return None
+    for ch in chunks:
+        text = (ch.text or "") + "\n" + "\n".join(ch.tables_md or [])
+        got = standalone_pat_yoy(text)
+        if got is not None:
+            return got[0], int(ch.page)
+    got = standalone_pat_yoy(filing_source_text(index))
+    return (got[0], 0) if got is not None else None
+
+
+_YOY_NOT_STATED_RE = re.compile(
+    r"(?:not\s+(?:explicitly\s+|clearly\s+)?(?:stated|specified|mentioned|disclosed|provided|given|available)"
+    r"|no\s+(?:explicit\s+|clear\s+)?(?:yoy\s+)?(?:growth\s+)?(?:rate|percentage)\s+(?:is\s+)?(?:stated|given|mentioned|provided)"
+    r"|नहीं\s+(?:दिया|दी|बताया|बताई|उल्लेखित|उल्लेख)|उल्लेख\s+नहीं|स्पष्ट\s+नहीं"
+    r"|குறிப்பிடப்படவில்லை|கூறப்படவில்லை|தெரிவிக்கப்படவில்லை"
+    r"|పేర్కొనబడలేదు|ఇవ్వబడలేదు|ఉల్లేఖించబడలేదు"
+    r"|नमूद\s+केलेले\s+नाही|दिलेले\s+नाही|ઉલ્લેખ\s+નથી|উল্লেখ\s+নেই|উল্লেখ\s+করা\s+হয়নি"
+    r"|പരാമർശിച്ചിട്ടില്ല|ਜ਼ਿਕਰ\s+ਨਹੀਂ|ଉଲ୍ଲେଖ\s+ନାହିଁ|ଦିଆଯାଇ\s+ନାହିଁ)",
+    re.IGNORECASE,
+)
+_YOY_WORD_ANY_RE = re.compile(
+    r"\byoy\b|\by-o-y\b|year[-\s]on[-\s]year|YoY|साल[-\s]*दर[-\s]*साल|वार्षिक|वर्ष[-\s]*दर[-\s]*वर्ष|"
+    r"ஆண்டு[-\s]*க்கு|ஆண்டுவாரி|సంవత్సర|વાર્ષિક|বার্ষিক",
+    re.IGNORECASE,
+)
+_GROWTH_WORD_ANY_RE = re.compile(
+    r"growth|grew|increase|\bgrown\b|वृद्धि|बढ़|वाढ|வளர்ச்சி|அதிகரி|పెరుగు|వృద్ధి|वाढ",
+    re.IGNORECASE,
+)
+
+_PAT_YOY_FACT_TEMPLATES: dict[str, str] = {
+    "en-IN": "Standalone {company} PAT grew {pct}% YoY [Page {page}].",
+    "hi-IN": "स्टैंडअलोन {company} का PAT {pct}% YoY बढ़ा [Page {page}].",
+    "mr-IN": "स्टँडअलोन {company} चा PAT {pct}% YoY वाढला [Page {page}].",
+    "ta-IN": "தனித்தியங்கும் {company} PAT {pct}% YoY வளர்ந்தது [Page {page}].",
+    "te-IN": "స్టాండలోన్ {company} PAT {pct}% YoY పెరిగింది [Page {page}].",
+    "kn-IN": "ಸ್ಟ್ಯಾಂಡ್‌ಅಲೋನ್ {company} PAT {pct}% YoY ಬೆಳೆದಿದೆ [Page {page}].",
+    "bn-IN": "স্ট্যান্ডঅ্যালোন {company} PAT {pct}% YoY বেড়েছে [Page {page}].",
+    "gu-IN": "સ્ટેન્ડઅલોન {company} PAT {pct}% YoY વધ્યો [Page {page}].",
+    "ml-IN": "സ്റ്റാൻഡ്അലോൺ {company} PAT {pct}% YoY വളർന്നു [Page {page}].",
+    "pa-IN": "ਸਟੈਂਡਅਲੋਨ {company} PAT {pct}% YoY ਵਧਿਆ [Page {page}].",
+    "od-IN": "ଷ୍ଟାଣ୍ଡଆଲୋନ୍ {company} PAT {pct}% YoY ବୃଦ୍ଧି ପାଇଛି [Page {page}].",
+}
+
+
+_CLAIM_NON_PAT_METRIC_RE = re.compile(
+    r"\bpbt\b|profit\s+before\s+tax|before\s+tax|operating\s+profit|\bebitda\b|margin|कर\s*पूर्व\s*लाभ|मार्जिन|மார்ஜின்|మార్జిన్",
+    re.IGNORECASE,
+)
+_CLAIM_MARGIN_RE = re.compile(r"\bmargins?\b|मार्जिन|மார்ஜின்|మార్జిన్", re.IGNORECASE)
+_CLAIM_PAT_EXPLICIT_RE = re.compile(r"\bpat\b|profit\s+after\s+tax|net\s+profit", re.IGNORECASE)
+
+
+def state_standalone_pat_yoy_in_claim(
+    fields: dict[str, Any],
+    claim: str,
+    pat_page: tuple[float, int] | None,
+    language_code: str = "en-IN",
+    company: str = "",
+) -> dict[str, Any]:
+    """v12.5.1: an Indic Check-a-Tip on a parent PAT YoY claim must state the verified standalone
+    PAT YoY (HDFC Bank 4.7% YoY, Page 4) instead of saying the YoY growth is "not stated".
+
+    Live Hindi/Tamil answers cited only the summary page (PAT ₹19,510 crore, no YoY column) and
+    wrote that the standalone YoY growth rate was not given. When the claim is about the parent's
+    profit growth and the filing has one verified standalone PAT YoY, any sentence that says the
+    YoY growth is not stated is replaced by the verified figure with its page, and that page is
+    added to cited_pages.
+    """
+    out = dict(fields)
+    out["_stated"] = False
+    if pat_page is None or not _PROFIT_TERM_RE.search(claim or "") or _SUBSIDIARY_NAME_RE.search(claim or ""):
+        return out
+    # v12.5.1 review: a claim specifically about PBT / profit before tax / operating profit /
+    # EBITDA / margin is not a PAT claim, so never inject the standalone PAT YoY into it.
+    if _CLAIM_MARGIN_RE.search(claim or "") or (
+        _CLAIM_NON_PAT_METRIC_RE.search(claim or "") and not _CLAIM_PAT_EXPLICIT_RE.search(claim or "")
+    ):
+        return out
+    pct, page = pat_page
+    pct_s = f"{pct:g}"
+    page_s = str(page) if page else ""
+    template = _PAT_YOY_FACT_TEMPLATES.get(language_code, _PAT_YOY_FACT_TEMPLATES["en-IN"])
+    fact = template.format(company=company or "", pct=pct_s, page=page_s) if page else \
+        template.format(company=company or "", pct=pct_s, page="").replace(" [Page ]", "")
+    fact = re.sub(r"\s{2,}", " ", fact)
+    stated = False
+    for key in ("explanation", "actual_filing_fact"):
+        text = str(out.get(key) or "")
+        if not text:
+            continue
+        parts = re.split(r"((?<=[.!?।])\s+|\n+)", text)
+        for i in range(0, len(parts), 2):
+            sent = parts[i]
+            if not sent.strip():
+                continue
+            if not _YOY_NOT_STATED_RE.search(sent):
+                continue
+            if not (_YOY_WORD_ANY_RE.search(sent) or _GROWTH_WORD_ANY_RE.search(sent)):
+                continue
+            if not (_PROFIT_TERM_RE.search(sent) or _YOY_WORD_ANY_RE.search(sent)):
+                continue
+            if _SUBSIDIARY_NAME_RE.search(sent):
+                continue
+            parts[i] = fact
+            stated = True
+        out[key] = "".join(p or "" for p in parts)
+    joined = " ".join(str(out.get(k) or "") for k in ("headline", "explanation", "actual_filing_fact"))
+    if (
+        not stated
+        and pct_s + "%" not in ascii_digits(joined)
+        and _YOY_NOT_STATED_RE.search(joined)
+        and not _SUBSIDIARY_NAME_RE.search(joined)
+    ):
+        # The "not stated" wording is spread across clauses we did not match: append the fact.
+        key = "actual_filing_fact" if out.get("actual_filing_fact") else "explanation"
+        out[key] = (str(out.get(key) or "").rstrip() + " " + fact).strip()
+        stated = True
+    if stated and page:
+        pages = [int(p) for p in (out.get("cited_pages") or []) if str(p).isdigit()]
+        if page not in pages:
+            pages.append(page)
+        out["cited_pages"] = sorted(set(pages))
+    out["_stated"] = stated
+    return out
+
+
 async def verify_claim_against_filing(
     index: FilingIndex,
     claim: str,
@@ -4261,6 +4437,16 @@ async def verify_claim_against_filing(
         for kpi in find_kpi_summary_chunks(index, f"{claim} profit after tax PAT"):
             if all(c.chunk_id != kpi.chunk_id for c, _ in retrieved):
                 retrieved = list(retrieved) + [(kpi, 1.0)]
+    # v12.5.1: the KPI pin picked the summary infographic (HDFC page 3: PAT amount, no YoY),
+    # so Indic claim checks said the standalone PAT YoY was "not stated". Pin the standalone
+    # P&L page that prints the verified PAT YoY column (HDFC page 4: +4.7% YoY).
+    _pat_page = None
+    if _PROFIT_TERM_RE.search(claim or "") and not _SUBSIDIARY_NAME_RE.search(claim or ""):
+        _pat_page = standalone_pat_yoy_page(index)
+        if _pat_page is not None and _pat_page[1]:
+            _pc = next((c for c in index.chunks if c.page == _pat_page[1]), None)
+            if _pc is not None and all(c.chunk_id != _pc.chunk_id for c, _ in retrieved):
+                retrieved = list(retrieved) + [(_pc, 1.0)]
     context_blocks: list[str] = []
     valid_pages: set[int] = set()
     for ch, _ in retrieved:
@@ -4297,11 +4483,18 @@ async def verify_claim_against_filing(
             f"4. Write headline, explanation, and actual_filing_fact strictly in {lang_label}, keeping digits and [Page N] tags exact. In Hindi (hi-IN), NEVER write 'मार्जिनल' when you mean 'मार्जिन'.\n"
             "5. Return ONLY valid JSON with keys: verdict, headline, explanation, actual_filing_fact, cited_pages (list of ints)."
         )
+        _claim_user_content = f"Claim to verify: {claim}\n\nFiling Excerpts:\n{context_text}"
+        if _pat_page is not None and _pat_page[1]:
+            _claim_user_content += (
+                f"\n\nVERIFIED FACT: the standalone income statement prints Profit after tax YoY of "
+                f"{_pat_page[0]:g}% [Page {_pat_page[1]}]. If the claim is about the parent/standalone PAT YoY growth, "
+                f"state this figure and cite [Page {_pat_page[1]}]; never say the standalone YoY growth is not stated."
+            )
         try:
             chat_res = await sarvam.chat_completion(
                 [
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": f"Claim to verify: {claim}\n\nFiling Excerpts:\n{context_text}"},
+                    {"role": "user", "content": _claim_user_content},
                 ],
                 temperature=0.0,
                 max_tokens=550,
@@ -4352,6 +4545,15 @@ async def verify_claim_against_filing(
     )
     claim_growth_fixes = _fixed.pop("_fixes", [])
     res_data.update(_fixed)
+    _stated = state_standalone_pat_yoy_in_claim(
+        {k: res_data[k] for k in ("headline", "explanation", "actual_filing_fact", "cited_pages")},
+        claim,
+        _pat_page,
+        lang,
+        company,
+    )
+    pat_yoy_stated = bool(_stated.pop("_stated", False))
+    res_data.update(_stated)
     for _k in ("headline", "explanation", "actual_filing_fact"):
         res_data[_k] = cleanup_money_unit_echoes(
             localize_indic_money_text(
@@ -4385,6 +4587,9 @@ async def verify_claim_against_filing(
     if claim_growth_fixes:
         grounding = dict(grounding)
         grounding["subsidiary_growth_reattributed"] = claim_growth_fixes
+    if pat_yoy_stated:
+        grounding = dict(grounding)
+        grounding["standalone_pat_yoy_stated"] = True
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     trace = build_pipeline_trace([
@@ -5810,6 +6015,53 @@ def extract_source_qualitative_directions(source_text: str) -> list[dict[str, An
     return facts
 
 
+# v12.5.1: sequential (QoQ) direction statements, e.g. "up by 0.5% QoQ", "an expansion of 0.5%
+# sequentially", "Operating Margin at 16.5% expanded 0.5% QoQ". Used to keep a YoY direction from
+# overriding a sequential change of the same metric level.
+_SEQ_BASIS = r"(?:qoq|q-o-q|q/q|sequential(?:ly)?|quarter[-\s]on[-\s]quarter)"
+_SEQ_UP_WORDS = r"(?:up|expanded|expansion|increased|increase|rose|grew|growth|improved|improvement|higher)"
+_SEQ_DOWN_WORDS = r"(?:down|contracted|contraction|decreased|decrease|declined|decline|fell|drop(?:ped)?|lower|reduced|reduction)"
+_SEQ_SRC_RE = re.compile(
+    r"\b(?P<word>" + _SEQ_UP_WORDS + r"|" + _SEQ_DOWN_WORDS + r")\s+(?:of\s+|by\s+)?(?:about\s+)?"
+    r"(?P<delta>\d+(?:\.\d+)?)\s*%\s*" + _SEQ_BASIS,
+    re.IGNORECASE,
+)
+_SEQ_DOWN_SET = {"down", "contracted", "contraction", "decreased", "decrease", "declined", "decline", "fell",
+                 "drop", "dropped", "lower", "reduced", "reduction"}
+
+
+def extract_source_sequential_directions(source_text: str) -> list[dict[str, Any]]:
+    """Sequential direction facts: {"value": level|None, "delta": float, "sign": +1/-1, "phrase": str}."""
+    facts: list[dict[str, Any]] = []
+    for line in (source_text or "").splitlines():
+        for m in _SEQ_SRC_RE.finditer(line):
+            sign = -1 if m.group("word").lower() in _SEQ_DOWN_SET else 1
+            before = line[: m.start()]
+            nums = [n for n in _QUAL_NUM_RE.finditer(before) if not _qual_skip_number(before, n)]
+            value = None
+            if nums:
+                try:
+                    value = float(nums[-1].group(0).replace(",", ""))
+                except ValueError:
+                    value = None
+            try:
+                delta = float(m.group("delta"))
+            except ValueError:
+                continue
+            facts.append({"value": value, "delta": delta, "sign": sign, "phrase": m.group(0).strip()})
+    return facts
+
+
+def _clause_numbers(text: str) -> list[float]:
+    out: list[float] = []
+    for m in _QUAL_NUM_RE.finditer(ascii_digits(text or "")):
+        try:
+            out.append(float(m.group(0).replace(",", "")))
+        except ValueError:
+            continue
+    return out
+
+
 def _metric_keywords(metric: str) -> list[str]:
     words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9]+", metric or "") if len(w) > 2]
     stop = {"the", "and", "for", "with", "gross", "net", "total", "assets", "ratio", "bank"}
@@ -5861,7 +6113,22 @@ _CHANGE_WORD_RE = re.compile(
     re.IGNORECASE,
 )
 _SEQUENTIAL_RE = re.compile(r"\bqoq\b|\bq-o-q\b|\bq/q\b|sequential(?:ly)?|quarter[-\s]on[-\s]quarter|पिछली\s+तिमाही|गत\s+तिमाही", re.IGNORECASE)
-_YOY_WORD_RE = re.compile(r"\byoy\b|\by-o-y\b|year[-\s]on[-\s]year|prior\s+year|previous\s+year|last\s+year|पिछले\s+वर्ष|गत\s*वर्ष", re.IGNORECASE)
+_SEQUENTIAL_CLAUSE_RE = re.compile(
+    r"\bqoq\b|\bq-o-q\b|\bq/q\b|sequential(?:ly)?|quarter[-\s]on[-\s]quarter|"
+    # Generic quarter words (तिमाही / காலாண்டு / త్రైమాసిక ...) only count as sequential when tied
+    # to a previous-quarter comparison ("पिछली तिमाही", "முந்தைய காலாண்டு").
+    r"(?:पिछली|पिछले|गत|मागील|முந்தைய|கடந்த|మునుపటి|గత|ಹಿಂದಿನ|আগের|গত|પાછલી|મુન|ਪਿਛਲੀ|ପୂର୍ବ)\s*"
+    r"(?:तिमाही|त्रैमासिक|காலாண்ட்?ு|త్రైమాసికం?|ತ್ರೈಮಾಸಿಕ|ত্রৈমাসিক|ત્રિમાસિક|ത്രൈമാസ|ਤਿਮਾਹੀ|ତ୍ରୟମାସ)",
+    re.IGNORECASE,
+)
+_YOY_WORD_RE = re.compile(
+    r"\byoy\b|\by-o-y\b|year[-\s]on[-\s]year|year[-\s]over[-\s]year|prior\s+year|previous\s+year|last\s+year|"
+    r"पिछले\s+(?:वर्ष|साल)|पिछली\s+साल|गत\s*(?:वर्ष|साल)|मागील\s+(?:वर्ष|वर्षी|साल)|"
+    r"முந்தைய\s+ஆண்ட்?ு|கடந்த\s+ஆண்ட்?ு|గత\s+(?:సంవత్సరం|ఏడాది)|మునుపటి\s+సంవత్సరం|"
+    r"ಹಿಂದಿನ\s+ವರ್ಷ|গত\s+বছর|আগের\s+বছর|ગયા\s+વર્ષ|અગાઉના\s+વર્ષ|മുൻ\s+വർഷം|കഴിഞ്ഞ\s+വർഷം|"
+    r"ਪਿਛਲੇ\s+ਸਾਲ|ପୂର୍ବ\s+ବର୍ଷ|ଗତ\s+ବର୍ଷ",
+    re.IGNORECASE,
+)
 _NEG_BEFORE_RE = re.compile(r"(?:\bnot|\bnever|n't|नहीं|नही|नाही|இல்லை|కాదు|ಇಲ್ಲ|নয়|নয়|નથી|അല്ല|ਨਹੀਂ|ନୁହେଁ)\s+$", re.IGNORECASE)
 _NEG_AFTER_RE = re.compile(r"^\s*(?:नहीं|नही|नाही|இல்லை|కాదు|ಇಲ್ಲ|নয়|નથી|അല്ല|ਨਹੀਂ|ନୁହେଁ)", re.IGNORECASE)
 
@@ -6061,6 +6328,7 @@ def verify_qualitative_source_direction(
     facts = extract_source_qualitative_directions(source_text)
     if not facts:
         return result
+    seq_facts = extract_source_sequential_directions(source_text)
     # Drop values that carry conflicting directions in the source.
     by_value: dict[float, set[int]] = {}
     for f in facts:
@@ -6107,6 +6375,23 @@ def verify_qualitative_source_direction(
             # A sequential / QoQ claim is not checked against a year-on-year source direction.
             if _SEQUENTIAL_RE.search(clause) and not _YOY_WORD_RE.search(clause):
                 continue
+            # v12.5.1: the same metric level can move differently QoQ and YoY (Wipro operating
+            # margin 16.5%: "up by 0.5% QoQ and down by 0.2% YoY"). A clause that does not say
+            # year-on-year, but describes the sequential change (names QoQ/sequentially/timahi, or
+            # quotes the sequential delta such as 0.5%), must not be flipped to the YoY direction.
+            if linked and not _YOY_WORD_RE.search(clause):
+                clause_nums = _clause_numbers(clause)
+                opposing = [
+                    sf for sf in seq_facts
+                    if sf["value"] is not None
+                    and any(f["value"] is not None and abs(f["value"] - sf["value"]) < 1e-9 for f in linked)
+                    and any(f["sign"] != sf["sign"] for f in linked)
+                ]
+                if opposing and (
+                    _SEQUENTIAL_CLAUSE_RE.search(clause)
+                    or any(abs(n - sf["delta"]) < 1e-9 for sf in opposing for n in clause_nums)
+                ):
+                    continue
             signs = {f["sign"] for f in linked}
             if len(signs) != 1:
                 continue

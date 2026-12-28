@@ -177,9 +177,9 @@ def test_indic_scorecards_share_canonical_metrics_pages_badges_and_numbers() -> 
 
 
 def test_money_check_cache_key_is_versioned() -> None:
-    assert dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "hi-IN").endswith("v12 5")
-    assert dc.make_key("claim-check", "hdfc_bank_q2_fy27", "x", "hi-IN").endswith("v12 5")
-    assert not dc.make_key("ask", "hdfc_bank_q2_fy27", "x", "hi-IN").endswith("v12 5")
+    assert dc.make_key("money-check", "hdfc_bank_q2_fy27", "", "hi-IN").endswith("v12 5 1")
+    assert dc.make_key("claim-check", "hdfc_bank_q2_fy27", "x", "hi-IN").endswith("v12 5 1")
+    assert not dc.make_key("ask", "hdfc_bank_q2_fy27", "x", "hi-IN").endswith("v12 5 1")
 
 
 # --- 3. Indic Check a Tip grounding ----------------------------------------------
