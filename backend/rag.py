@@ -2229,6 +2229,9 @@ async def compare_filings(
         },
     ])
 
+    answer_text = localize_gujarati_financial_terms(answer_text, language_code)
+    spoken_summary = localize_gujarati_financial_terms(spoken_summary, language_code)
+
     return CompareResponse(
         filing_ids=filing_ids,
         question=question,
@@ -2382,6 +2385,21 @@ _DIR_LATIN_VERSUS_RE = re.compile(
     r"(?P<mid2>" + _DIR_GAP + r")(?:\bversus\b|\bvs\.?\b|\bagainst\b)\s+(?P<b>" + _DIR_NUM + r")",
     re.IGNORECASE,
 )
+# "57.9%, down 0.5% QoQ from 57.4%" / "57.9% (down from 57.4%)"
+_DIR_LEVEL_NUM = (
+    r"(?:(?:₹|rs\.?|inr|\$|us\$)\s*\d[\d,]*(?:\.\d+)?"
+    r"(?:\s*(?:crores?|cr\b|bn\b|billion|mn\b|million|lakhs?|tn\b|trillion|करोड़|लाख|கோடி|కోట్లు|ಕೋಟಿ|কোটি|કરોડ|കോടി|ਕਰੋੜ|କୋଟି))?"
+    r"|\d[\d,]*(?:\.\d+)?\s*(?:%|crores?|cr\b|bn\b|billion|mn\b|million|lakhs?|tn\b|trillion|bps|करोड़|लाख|கோடி|కోట్లు|ಕೋಟಿ|কোটি|કરોડ|കോടി|ਕਰੋੜ|କୋଟି)"
+    r"|\d+\.\d+)"
+)
+_DIR_LATIN_LEVEL_VERB_FROM_RE = re.compile(
+    r"(?P<a>" + _DIR_LEVEL_NUM + r")"
+    r"\s*(?:,|—|–|\()\s*"
+    r"\b(?P<verb>" + "|".join(_DIR_UP_WORDS + _DIR_DOWN_WORDS) + r")\b"
+    r"(?P<mid0>(?:\s+by)?\s*" + _DIR_NUM + r")?"
+    r"(?P<mid1>" + _DIR_GAP + r")\bfrom\s+(?P<b>" + _DIR_NUM + r")",
+    re.IGNORECASE,
+)
 _DIR_COMP_UP = ("higher", "greater", "more", "larger", "above")
 _DIR_COMP_DOWN = ("lower", "less", "smaller", "below")
 _DIR_COMP_SWAP = {
@@ -2436,6 +2454,12 @@ _DIR_NEG_TONE = [
     (re.compile(r"\bdecline\b", re.I), "Increase"),
     (re.compile(r"\bcontraction\b", re.I), "Expansion"),
     (re.compile(r"\bweakness\b", re.I), "Strength"),
+    (re.compile(r"\bcontracted\b", re.I), "expanded"),
+    (re.compile(r"\bdeclined\b", re.I), "increased"),
+    (re.compile(r"\bdipped\b", re.I), "rose"),
+    (re.compile(r"\bslipped\b", re.I), "rose"),
+    (re.compile(r"\bfell\b", re.I), "rose"),
+    (re.compile(r"\bdropped\b", re.I), "rose"),
     (re.compile(r"गिरावट"), "वृद्धि"),
     (re.compile(r"मंदी"), "तेजी"),
     (re.compile(r"कमी"), "वृद्धि"),
@@ -2448,6 +2472,9 @@ _DIR_POS_TONE = [
     (re.compile(r"\bpickup\b", re.I), "Slowdown"),
     (re.compile(r"\bincrease\b", re.I), "Decline"),
     (re.compile(r"\bexpansion\b", re.I), "Contraction"),
+    (re.compile(r"\bexpanded\b", re.I), "contracted"),
+    (re.compile(r"\bincreased\b", re.I), "declined"),
+    (re.compile(r"\brose\b", re.I), "fell"),
     (re.compile(r"वृद्धि"), "गिरावट"),
     (re.compile(r"तेजी"), "मंदी"),
 ]
@@ -2455,7 +2482,7 @@ _DIR_POS_TONE = [
 # Tone NOUNS only (safe to rewrite across a whole answer/summary). "decline"/"increase" are
 # also comparative verbs that may correctly describe a different metric, so they are only
 # rewritten inside short title-like fields.
-_DIR_TONE_VERBS = {"decline", "increase"}
+_DIR_TONE_VERBS = {"decline", "increase", "expanded", "contracted", "increased", "declined", "rose", "fell", "dipped", "slipped", "dropped"}
 
 
 def _dir_value(token: str) -> float | None:
@@ -2709,6 +2736,7 @@ def check_numerical_direction(text: str) -> dict[str, Any]:
         _DIR_LATIN_BY_TO_FROM_RE,
         _DIR_LATIN_TO_FROM_RE,
         _DIR_LATIN_FROM_TO_RE,
+        _DIR_LATIN_LEVEL_VERB_FROM_RE,
         _DIR_LATIN_VERSUS_RE,
         _DIR_NATIVE_SE_RE,
         _DIR_HI_GHATKAR_JABKI_RE,
@@ -3681,10 +3709,12 @@ async def _translate_preserving_pages(
     sarvam: SarvamClient,
     text: str,
     target_lang: str,
+    *,
+    mode: str = "formal",
 ) -> str:
     """Translate an English scorecard string into target_lang while preserving [Page N] citations."""
     raw = str(text or "").strip()
-    if not raw or target_lang == "en-IN" or not sarvam.is_configured:
+    if not raw or target_lang == "en-IN" or not getattr(sarvam, "is_configured", False):
         return raw
     page_tags = [m.group(0) for m in _BRACKET_PAGE_BLOCK_RE.finditer(raw)]
     stripped = _tidy_page_tag_spacing(_BRACKET_PAGE_BLOCK_RE.sub("", raw))
@@ -3696,9 +3726,11 @@ async def _translate_preserving_pages(
             stripped,
             source_language_code="en-IN",
             target_language_code=target_lang,
-            mode="formal",
+            mode=mode or "formal",
         )
-        translated = (res.translated_text or "").strip()
+        # Native Indic digits (Odia ୦-୯ and the other eight scripts) must be ASCII
+        # before the page-tag check, or "[Page ୩]" looks missing and is duplicated.
+        translated = ascii_digits((res.translated_text or "").strip())
         if not translated:
             return raw
         if page_tags:
@@ -4568,6 +4600,139 @@ def _scorecard_translation_acceptable(src: str, tr: str, lang: str) -> bool:
     return True
 
 
+def _prepare_scorecard_translation(source: str, translated: str) -> str:
+    """ASCII-normalize Indic digits, then apply the existing number/marker repairs."""
+    if not translated:
+        return translated or ""
+    out = ascii_digits(translated)
+    out = normalize_decimal_commas(source, out)
+    out = restore_bare_period_markers(source, out)
+    return out
+
+
+def _attach_scorecard_page_tags(source: str, translated: str) -> str:
+    out = translated or ""
+    for tag in (m.group(0) for m in _BRACKET_PAGE_BLOCK_RE.finditer(source or "")):
+        if tag not in out:
+            out = f"{out.rstrip()} {tag}"
+    return _tidy_page_tag_spacing(out)
+
+
+def _strip_translation_wrapper(text: str) -> str:
+    """Drop a markdown fence or one layer of surrounding quotes from an LLM translation."""
+    t = str(text or "").strip()
+    if t.startswith("```"):
+        t = re.sub(r"^```[^\n]*\n?", "", t)
+        t = re.sub(r"\n?```$", "", t).strip()
+    if len(t) >= 2 and (
+        (t[0] == t[-1] and t[0] in "\"'`")
+        or (t[0] == "“" and t[-1] == "”")
+        or (t[0] == "‘" and t[-1] == "’")
+    ):
+        t = t[1:-1].strip()
+    return t
+
+
+# Single-sentence scorecard tiles often use an em dash or ", and " instead of a period.
+_SCORECARD_CLAUSE_SPLIT_RE = re.compile(r"(\s+—\s+|\s+–\s+|,\s+and\s+)", re.IGNORECASE)
+
+
+async def _translate_scorecard_by_clauses(
+    sarvam: SarvamClient,
+    plain: str,
+    lang: str,
+) -> str | None:
+    """Translate ' — ' / ', and ' clauses separately and rejoin, keeping [Page N] tags."""
+    if not _SCORECARD_CLAUSE_SPLIT_RE.search(plain or ""):
+        return None
+    parts = _SCORECARD_CLAUSE_SPLIT_RE.split(plain)
+    if len(parts) < 3:
+        return None
+    rendered: list[str] = []
+    any_ok = False
+    for i, part in enumerate(parts):
+        if i % 2 == 1:
+            rendered.append(part)
+            continue
+        piece = part.strip()
+        if not piece:
+            rendered.append(part)
+            continue
+        st = await _translate_preserving_pages(sarvam, piece, lang)
+        prepared = _prepare_scorecard_translation(piece, st)
+        if _scorecard_translation_acceptable(piece, prepared, lang):
+            rendered.append(prepared)
+            any_ok = True
+        else:
+            rendered.append(piece)
+    if not any_ok:
+        return None
+    joined = _attach_scorecard_page_tags(plain, "".join(rendered))
+    joined = _prepare_scorecard_translation(plain, joined)
+    if _scorecard_translation_acceptable(plain, joined, lang):
+        return joined
+    return None
+
+
+async def _translate_scorecard_with_llm(
+    sarvam: SarvamClient,
+    plain: str,
+    lang: str,
+) -> str | None:
+    """Sarvam 105B strict translation when Mayura cannot keep numbers and script."""
+    chat = getattr(sarvam, "chat_completion", None)
+    if not getattr(sarvam, "is_configured", False) or not callable(chat):
+        return None
+    label = SUPPORTED_LANGUAGES.get(lang, {}).get("label", lang)
+    user = (
+        f"Translate into {label} ({lang}). "
+        "Preserve every number, %, ₹ amount, and [Page N] tag verbatim using ASCII digits 0-9. "
+        "Do not add, drop, or change any figure. Return only the translation, without quotes or markdown.\n\n"
+        + plain
+    )
+    try:
+        res = await chat(
+            [
+                {
+                    "role": "system",
+                    "content": "You are a precise financial translator. Copy numbers and [Page N] tags exactly.",
+                },
+                {"role": "user", "content": user},
+            ],
+            temperature=0.0,
+            max_tokens=500,
+        )
+    except Exception:
+        return None
+    content = getattr(res, "content", None)
+    if content is None and isinstance(res, dict):
+        content = res.get("content")
+    text = _strip_translation_wrapper(str(content or ""))
+    if not text:
+        return None
+    prepared = _attach_scorecard_page_tags(plain, _prepare_scorecard_translation(plain, text))
+    prepared = _prepare_scorecard_translation(plain, prepared)
+    if _scorecard_translation_acceptable(plain, prepared, lang):
+        return prepared
+    return None
+
+
+async def _recover_single_sentence_scorecard(
+    sarvam: SarvamClient,
+    plain: str,
+    lang: str,
+) -> str | None:
+    """When a one-sentence Mayura pass fails, try colloquial mode, clause splits, then 105B."""
+    colloquial = await _translate_preserving_pages(sarvam, plain, lang, mode="modern-colloquial")
+    prepared = _prepare_scorecard_translation(plain, colloquial)
+    if _scorecard_translation_acceptable(plain, prepared, lang):
+        return prepared
+    clauses = await _translate_scorecard_by_clauses(sarvam, plain, lang)
+    if clauses:
+        return clauses
+    return await _translate_scorecard_with_llm(sarvam, plain, lang)
+
+
 async def translate_scorecard_field(
     sarvam: SarvamClient,
     source_english: str,
@@ -4579,48 +4744,43 @@ async def translate_scorecard_field(
     P0.2: simplifies idioms first; if the whole-field translation is not acceptable
     (English echo, dropped/invented figure), retries sentence by sentence and keeps each
     sentence's verified English only when that sentence itself cannot be translated.
+    A single sentence that Mayura still rejects is retried in modern-colloquial mode,
+    by clause (" — " / ", and "), then with Sarvam 105B. Indic digits are normalized
+    to ASCII before the acceptability check so numbers and [Page N] tags stay intact.
     """
     src = str(source_english or "")
     plain = simplify_financial_english_for_translation(src)
-    tr = await _translate_preserving_pages(sarvam, plain, lang)
-    if tr and tr != plain:
-        tr = normalize_decimal_commas(plain, tr)
-        tr = restore_bare_period_markers(plain, tr)
+    tr_raw = await _translate_preserving_pages(sarvam, plain, lang)
+    tr = _prepare_scorecard_translation(plain, tr_raw) if tr_raw else ""
     if _scorecard_translation_acceptable(plain, tr, lang):
         return tr, False
-    whole_lost = bool(tr) and tr != plain and _has_native_chars(tr, lang) and (
+    whole_lost = bool(tr) and tr.strip() != plain.strip() and _has_native_chars(tr, lang) and (
         not translation_preserves_numbers(plain, tr, ignore_identifier_digits=True)
         or translation_invents_numbers(plain, tr, ignore_identifier_digits=True)
     )
     sentences = split_scorecard_sentences(plain)
     if len(sentences) < 2:
-        if sentences and getattr(sarvam, "is_configured", False):
-            retry = await _translate_preserving_pages(sarvam, plain, lang)
-            if retry and retry != plain:
-                retry = restore_bare_period_markers(plain, normalize_decimal_commas(plain, retry))
-            if _scorecard_translation_acceptable(plain, retry, lang):
-                return retry, False
+        recovered = await _recover_single_sentence_scorecard(sarvam, plain, lang)
+        if recovered:
+            return recovered, False
         return src, whole_lost
     pieces: list[str] = []
     any_localized = False
     lost = False
     for sent in sentences:
-        st = await _translate_preserving_pages(sarvam, sent, lang)
-        if st and st != sent:
-            st = restore_bare_period_markers(sent, normalize_decimal_commas(sent, st))
+        st_raw = await _translate_preserving_pages(sarvam, sent, lang)
+        st = _prepare_scorecard_translation(sent, st_raw) if st_raw else ""
         if _scorecard_translation_acceptable(sent, st, lang):
             pieces.append(st)
             any_localized = True
         else:
             pieces.append(sent)
-            if st and st != sent and _has_native_chars(st, lang):
+            if st and st.strip() != sent.strip() and _has_native_chars(st, lang):
                 lost = True
     if not any_localized:
         return src, whole_lost or lost
-    joined = " ".join(pieces)
-    for tag in (m.group(0) for m in _BRACKET_PAGE_BLOCK_RE.finditer(src)):
-        if tag not in joined:
-            joined = f"{joined.rstrip()} {tag}"
+    joined = _attach_scorecard_page_tags(src, " ".join(pieces))
+    joined = _prepare_scorecard_translation(plain, joined)
     return joined, lost
 
 
@@ -5333,6 +5493,59 @@ def ensure_claim_headline_states_verdict(
     return (prefix + text).strip()
 
 
+# "Standalone" before a company name in Gujarati prose. Short metric acronyms are not companies.
+_GU_NOT_COMPANY = {
+    "PAT", "NII", "NIM", "GNPA", "NNPA", "NPA", "EBITDA", "ROA", "ROE", "CET", "CAR", "EPS",
+    "QOQ", "YOY", "FY", "NET", "PROFIT", "REVENUE", "GROSS", "OPERATING", "TOTAL",
+    "CONSOLIDATED", "THE", "AND", "FOR",
+}
+_GU_STANDALONE_RE = re.compile(
+    r"\bStandalone\b(?=\s+([A-Z][\w&.-]*|[\u0A80-\u0AFF]+))"
+)
+_GU_GROWTH_RE = re.compile(r"(?<![A-Za-z])growth(?![A-Za-z])", re.IGNORECASE)
+
+
+def localize_gujarati_financial_terms(text: str, language_code: str = "en-IN") -> str:
+    """Replace stray English financial terms embedded in Gujarati (gu-IN) prose.
+
+    Numbers and [Page N] citations are left untouched. Other languages are unchanged.
+    """
+    if not text or str(language_code or "") != "gu-IN":
+        return text
+    if not re.search(r"[\u0A80-\u0AFF]", text):
+        return text
+    held: list[str] = []
+
+    def _hold(m: re.Match[str]) -> str:
+        held.append(m.group(0))
+        return f"\uE000{len(held) - 1}\uE001"
+
+    out = _BRACKET_PAGE_BLOCK_RE.sub(_hold, text)
+    out = re.sub(r"Filing Excerpts", "ફાઇલિંગ અંશો", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bNet profit\b", "ચોખ્ખો નફો", out, flags=re.IGNORECASE)
+
+    def _standalone(m: re.Match[str]) -> str:
+        nxt = m.group(1) or ""
+        if nxt.upper() in _GU_NOT_COMPANY:
+            return m.group(0)
+        return "સ્ટેન્ડઅલોન"
+
+    out = _GU_STANDALONE_RE.sub(_standalone, out)
+
+    def _growth(m: re.Match[str]) -> str:
+        window = out[max(0, m.start() - 40): min(len(out), m.end() + 40)]
+        if re.search(r"[\u0A80-\u0AFF]", window):
+            return "વૃદ્ધિ"
+        return m.group(0)
+
+    out = _GU_GROWTH_RE.sub(_growth, out)
+
+    def _restore(m: re.Match[str]) -> str:
+        return held[int(m.group(1))]
+
+    return re.sub(r"\uE000(\d+)\uE001", _restore, out)
+
+
 def polish_claim_verdict_clarity(payload: dict[str, Any], language_code: str = "en-IN") -> dict[str, Any]:
     """Attach the localized banner and make FALSE / MISLEADING headlines say so."""
     if not isinstance(payload, dict):
@@ -5348,6 +5561,10 @@ def polish_claim_verdict_clarity(payload: dict[str, Any], language_code: str = "
     payload["verdict_banner"] = claim_verdict_banner(verdict, lang)
     payload["verdict_explainer"] = claim_verdict_explainer(verdict, lang)
     payload["language_code"] = payload.get("language_code") or lang
+    if lang == "gu-IN":
+        for key in ("headline", "explanation", "actual_filing_fact"):
+            if isinstance(payload.get(key), str):
+                payload[key] = localize_gujarati_financial_terms(payload[key], lang)
     return payload
 
 
@@ -9827,6 +10044,10 @@ def apply_compare_p05(
     if sources_by_filing and ids and isinstance(out.get("answer"), str):
         out["answer"] = ensure_compare_npa_rows(out["answer"], ids, sources_by_filing, lang, str(out.get("question") or ""))
         out["answer"] = replace_extractive_compare_prose(out["answer"], str(out.get("takeaway") or ""), str(out.get("model") or ""))
+    if lang == "gu-IN":
+        for key in ("answer", "spoken_summary", "takeaway"):
+            if isinstance(out.get(key), str):
+                out[key] = localize_gujarati_financial_terms(out[key], lang)
     return out
 
 def ensure_compare_npa_rows(

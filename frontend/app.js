@@ -1990,6 +1990,68 @@
 
   const MAX_COMPARE_FILINGS = 3;
 
+  const COMPARE_CANONICAL_QS = [
+    "Compare Q2 FY27 headline revenue, profit after tax, and YoY growth across these companies in a clean table.",
+    "Compare operating margins, profitability, and balance sheet strength (cash, debt, or capital adequacy) across these companies.",
+    "Summarize the single biggest growth driver and biggest risk for each company in Q2 FY27.",
+  ];
+
+  function localizedCompareQuestion(index) {
+    const canonical = COMPARE_CANONICAL_QS[index] || "";
+    if (index === 0) return i18nT("compare.q1", canonical);
+    if (index === 1) return i18nT("compare.q2", canonical);
+    if (index === 2) return i18nT("compare.q3", canonical);
+    return canonical;
+  }
+
+  function comparePresetTextIndex() {
+    const map = new Map();
+    COMPARE_CANONICAL_QS.forEach((q, i) => map.set(q, i));
+    const dicts = (window.BhavI18n && window.BhavI18n.TRANSLATIONS) || {};
+    Object.keys(dicts).forEach((code) => {
+      const bundle = dicts[code] || {};
+      COMPARE_CANONICAL_QS.forEach((_, i) => {
+        const val = bundle["compare.q" + (i + 1)];
+        if (val) map.set(val, i);
+      });
+    });
+    return map;
+  }
+
+  function comparePresetIndex(text) {
+    const value = String(text || "").trim();
+    if (!value) return -1;
+    const hit = comparePresetTextIndex().get(value);
+    return typeof hit === "number" ? hit : -1;
+  }
+
+  function syncCompareInputLanguage() {
+    const input = $("compareInput");
+    if (!input) return;
+    const idx = comparePresetIndex(input.value);
+    if (idx < 0) {
+      if (input.dataset.canonicalQ && input.value.trim() !== String(input.dataset.compareShown || "").trim()) {
+        delete input.dataset.canonicalQ;
+        delete input.dataset.compareShown;
+      }
+      return;
+    }
+    const shown = localizedCompareQuestion(idx);
+    input.value = shown;
+    input.dataset.canonicalQ = COMPARE_CANONICAL_QS[idx];
+    input.dataset.compareShown = shown;
+  }
+
+  function compareQuestionForApi(input) {
+    const typed = String((input && input.value) || "").trim();
+    const idx = comparePresetIndex(typed);
+    if (idx >= 0) return COMPARE_CANONICAL_QS[idx];
+    const canonical = String((input && input.dataset.canonicalQ) || "").trim();
+    const shown = String((input && input.dataset.compareShown) || "").trim();
+    if (canonical && typed && typed === shown) return canonical;
+    return typed;
+  }
+
   function syncCompareCheckboxCap() {
     const box = $("compareCheckboxes");
     if (!box) return;
@@ -3288,7 +3350,7 @@
   async function runCompare(e) {
     if (e) e.preventDefault();
     const selected = Array.from(document.querySelectorAll("#compareCheckboxes input:checked")).map((i) => i.value);
-    const q = ($("compareInput").value || "").trim();
+    const q = compareQuestionForApi($("compareInput"));
     const out = $("compareOutput");
     if (selected.length < 2 || selected.length > MAX_COMPARE_FILINGS) {
       out.innerHTML = '<div class="empty-state"><h3>Select 2 or 3 filings</h3><p>Check 2 or 3 Nifty 50 filings above to compare side by side (max 3 at once).</p></div>';
@@ -5902,8 +5964,20 @@
     $("compareForm").addEventListener("submit", runCompare);
 
     document.querySelectorAll(".cmp-preset").forEach((btn) => {
+      if (!btn.dataset.canonicalQ) btn.dataset.canonicalQ = btn.dataset.q || "";
       btn.addEventListener("click", () => {
-        $("compareInput").value = btn.dataset.q;
+        const canonical = btn.dataset.canonicalQ || btn.dataset.q || "";
+        const idx = COMPARE_CANONICAL_QS.indexOf(canonical);
+        const input = $("compareInput");
+        const shown = idx >= 0 ? localizedCompareQuestion(idx) : canonical;
+        input.value = shown;
+        if (idx >= 0) {
+          input.dataset.canonicalQ = canonical;
+          input.dataset.compareShown = shown;
+        } else {
+          delete input.dataset.canonicalQ;
+          delete input.dataset.compareShown;
+        }
         runCompare();
       });
     });
@@ -5970,6 +6044,7 @@
       }
       syncWsLangPill();
       syncCompareCheckboxCap();
+      syncCompareInputLanguage();
       syncVoiceAgentButtonText();
       syncConcallOptionLabels();
       renderPlainVerdict();
@@ -5977,6 +6052,8 @@
       syncSimpleVoiceMicNote();
       refreshLivingProof();
     });
+    // init() already fired bhav:languagechange before this listener existed.
+    syncCompareInputLanguage();
 
     try {
       const h = await (await fetch("/health")).json();

@@ -245,3 +245,47 @@ def test_demo_cache_has_no_unscaled_hdfc_crore_or_inverted_12_6_red_flag():
     assert "31,872 crore" not in raw
     assert "31,872 करोड़" not in raw
     assert "significantly lower than the overall PAT growth of 4.7%" not in raw
+
+
+def test_airtel_level_first_down_from_direction_guard():
+    detail = (
+        "Consolidated EBITDA for the quarter stood at Rs 35,240 crore with "
+        "EBITDA margin of 57.9%, down 0.5% QoQ from 57.4% in Q1'27 [Page 2]."
+    )
+    res = check_numerical_direction(detail)
+    assert res["inconsistent"] is True
+    assert "57.9%, up 0.5% QoQ from 57.4%" in res["text"]
+
+    valid = "NIM stood at 3.16%, down 14 bps YoY from 3.30% in Q2 FY26."
+    assert check_numerical_direction(valid)["inconsistent"] is False
+    year_case = "In 2026, down 5% from 10% a year ago."
+    assert check_numerical_direction(year_case)["inconsistent"] is False
+
+    payload = {
+        "flags": [
+            {
+                "title": "Net debt-to-EBITDA ratio remains elevated at 1.18x",
+                "detail": "Consolidated Net debt-to-EBITDA ratio improved to 1.18 from 1.63 [Page 1].",
+                "severity": "high",
+            },
+            {
+                "title": "EBITDA margin contracted sequentially to 57.9%",
+                "detail": detail,
+                "severity": "watch",
+            },
+            {
+                "title": "Africa revenue growth slowed to 6.7% QoQ in constant currency",
+                "detail": "Africa delivered 6.7% QoQ constant currency revenue growth [Page 2].",
+                "severity": "medium",
+            },
+        ],
+        "spoken_summary": "Africa growth slowed to 6.7% QoQ, while EBITDA margin dipped to 57.9%.",
+        "grounding": {"hallucination_free": True},
+    }
+    fixed = verify_red_flags_direction(payload)
+    assert "57.9%, up 0.5% QoQ from 57.4%" in fixed["flags"][1]["detail"]
+    assert "expanded sequentially to 57.9%" in fixed["flags"][1]["title"]
+    assert "improved to 1.18 from 1.63" in fixed["flags"][0]["detail"]
+    assert "slowed to 6.7%" in fixed["flags"][2]["title"]
+    assert fixed["grounding"]["direction_corrected"] is True
+    assert fixed["grounding"]["hallucination_free"] is False

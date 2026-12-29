@@ -3552,6 +3552,18 @@ body.view-workspace {
   color: var(--text-muted);
   margin-top: 2px;
 }
+/* Keep .check-row wrapping below 900px so .compare-cap-hint gets its own line and never clips Tamil at 768px. */
+@media (max-width: 900px) {
+  .check-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .compare-cap-hint {
+    flex: 1 0 100%;
+    width: 100%;
+    white-space: normal;
+  }
+}
 
 /* Mobile tab bar: keep all 4 tabs (incl. Compare) cleanly visible at 360px */
 @media (max-width: 720px) {
