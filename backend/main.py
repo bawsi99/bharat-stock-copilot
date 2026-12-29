@@ -47,6 +47,7 @@ from backend.rag import (
     generate_cowork_research_memo,
     generate_money_check_scorecard,
     is_money_check_localized,
+    repair_money_check_language,
     repair_money_check_pages,
     get_preset_claim_check,
     get_preset_money_check,
@@ -355,13 +356,16 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
     lang = req.language_code if req.language_code in SUPPORTED_LANGUAGES else "en-IN"
     hit = demo_cache.get("money-check", req.filing_id, "", lang)
     if hit is not None and is_money_check_localized(hit, lang):
-        hit = verify_scorecard_direction(
-            repair_money_check_pages(hit), await _scorecard_source_text(req.filing_id)
+        hit = repair_money_check_language(
+            verify_scorecard_direction(
+                repair_money_check_pages(hit), await _scorecard_source_text(req.filing_id)
+            ),
+            lang,
         )
         return label_trace_for_parser(ensure_pipeline_trace(hit, "money-check", cached=True), await _parser_for(req.filing_id))
     preset = get_preset_money_check(req.filing_id, lang)
     if preset is not None:
-        return verify_scorecard_direction(preset)
+        return repair_money_check_language(verify_scorecard_direction(preset), lang)
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
     if client.is_configured:
@@ -376,7 +380,10 @@ async def money_check_endpoint(request: Request, req: MoneyCheckRequest) -> dict
         payload = await generate_money_check_scorecard(
             idx, language_code=lang, client=SarvamClient(api_key="")
         )
-    payload = verify_scorecard_direction(payload, await _scorecard_source_text(req.filing_id))
+    payload = repair_money_check_language(
+        verify_scorecard_direction(payload, await _scorecard_source_text(req.filing_id)),
+        lang,
+    )
     payload = label_trace_for_parser(ensure_pipeline_trace(payload, "money-check", cached=False), await _parser_for(req.filing_id))
     if _is_live_response(payload) and is_money_check_localized(payload, lang):
         demo_cache.put("money-check", req.filing_id, "", lang, payload)

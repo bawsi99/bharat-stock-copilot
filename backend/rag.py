@@ -274,6 +274,37 @@ def repair_money_check_pages(
     return out
 
 
+def repair_money_check_language(payload: dict[str, Any] | None, language_code: str | None = None) -> dict[str, Any] | None:
+    """Apply Indic financial semantic repairs and cleanup to a Money Check payload (live or cached)."""
+    if not isinstance(payload, dict):
+        return payload
+    lang = language_code or str(payload.get("language_code") or "en-IN")
+    if lang == "en-IN":
+        return payload
+    out = dict(payload)
+    for key in ("overall_verdict", "spoken_summary"):
+        if isinstance(out.get(key), str):
+            val = repair_indic_financial_semantics(out[key], lang, out[key])
+            if lang == "hi-IN":
+                val = sanitize_hindi_wording(val, lang)
+            out[key] = val
+    items = []
+    for it in out.get("items") or []:
+        if not isinstance(it, dict):
+            items.append(it)
+            continue
+        item = dict(it)
+        for key in ("metric", "detail", "watch_out", "title"):
+            if isinstance(item.get(key), str):
+                val = repair_indic_financial_semantics(item[key], lang, item[key])
+                if lang == "hi-IN":
+                    val = sanitize_hindi_wording(val, lang)
+                item[key] = val
+        items.append(item)
+    out["items"] = items
+    return out
+
+
 def _dedupe_citations(citations: list[Any]) -> list[Any]:
     seen: set[tuple[str, int]] = set()
     out: list[Any] = []
@@ -4648,6 +4679,7 @@ _PRE_TRANSLATION_SIMPLIFICATIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b1H\s+(FY\s?\d{2})\b"), "first half of \\1"),
     (re.compile(r"(-?\d+(?:\.\d+)?)\s*bps\b", re.IGNORECASE), "\\1 basis points"),
     (re.compile(r"\bYoY\s+CC\b"), "YoY in constant currency"),
+    (re.compile(r"\bNIM\s+drift\b", re.IGNORECASE), "Net Interest Margin pressure"),
 ]
 
 
@@ -4694,6 +4726,10 @@ _INDIC_SEMANTIC_REPAIRS: list[tuple[str, re.Pattern[str], str, re.Pattern[str] |
     ("hi-IN", re.compile(r"\s*बिना\s+शर्त\s+(?:बढ़|बढ)\s*(?:गया|गई|गये|गए)\s*[।.]\s*(?:कोष|खजाना|ट्रेजरी|ट्रेज़री|राजकोष)\s*(?:व्यापार|ट्रेडिंग)?\s*लाभ\s*[।.]?"),
      " एकमुश्त ट्रेजरी ट्रेडिंग लाभ को छोड़कर।", _TREASURY_SOURCE_RE),
     ("hi-IN", re.compile(r"बिना\s+शर्त"), "को छोड़कर", _TREASURY_SOURCE_RE),
+    # Gap 2: Hindi Gross NPA mistranslated as "ऋण-अदायगी" (loan repayment) and NIM drift as "निम प्रवाह".
+    ("hi-IN", re.compile(r"ऋण[-\s]*अदायगी\s*\(\s*(?:कुल|सकल)\s*एन\.?\s*पी\.?\s*ए\.?\s*\)"), "सकल एनपीए (डूबे कर्ज़)", None),
+    ("hi-IN", re.compile(r"ऋण[-\s]*अदायगी"), "सकल एनपीए (डूबे कर्ज़)", None),
+    ("hi-IN", re.compile(r"निम\s+प्रवाह"), "एनआईएम दबाव", None),
     # Tamil: "net interest" -> "internet interest".
     ("ta-IN", re.compile(r"இணையவழி\s+வட்டி"), "நிகர வட்டி", _NET_INTEREST_SOURCE_RE),
     ("ta-IN", re.compile(r"இணைய\s+வட்டி"), "நிகர வட்டி", _NET_INTEREST_SOURCE_RE),
@@ -5153,7 +5189,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "key": "watch_out",
                 "title": "Biggest Red Flag / Watch-Out",
                 "badge": "amber",
-                "metric": "NIM drift & 4.7% reported PAT pace",
+                "metric": "Net Interest Margin pressure & 4.7% reported PAT pace",
                 "detail": "Reported PAT grew only 4.7% YoY vs 12.6% excluding one-time treasury gains, and NIM has drifted down to 3.16% — check whether margin stabilizes next quarter [Page 4].",
                 "page": 4,
             },
