@@ -7053,11 +7053,11 @@ _COMPARE_LABEL_EN_TO_KEY = [
     (re.compile(r"^Net NPA", re.I), "nnpa"),
     (re.compile(r"^Net Interest Income \(NII\)\s*$", re.I), "nii"),
     (re.compile(r"^NII YoY", re.I), "nii_yoy"),
-    (re.compile(r"^Profit after tax", re.I), "pat"),
-    (re.compile(r"^PAT YoY", re.I), "pat_yoy"),
+    (re.compile(r"^(?:YoY\s+growth\s+in\s+(?:profit\s+after\s+tax|net\s+profit|PAT)|PAT\s+YoY)", re.I), "pat_yoy"),
+    (re.compile(r"^(?:Profit after tax|PAT\s+incl\.?|Net\s+Profit\b)", re.I), "pat"),
     (re.compile(r"^Net Interest Margin", re.I), "nim"),
-    (re.compile(r"^Revenue", re.I), "revenue"),
-    (re.compile(r"^YoY Growth$", re.I), "yoy_growth"),
+    (re.compile(r"^(?:(?:Net|Gross|Total)\s+[Rr]evenue(?:\s*/\s*(?:Gross|Net)\s+[Rr]evenue)?|Revenue)", re.I), "revenue"),
+    (re.compile(r"^YoY Growth(?:\s*\([^)]+\))?$", re.I), "yoy_growth"),
 ]
 
 

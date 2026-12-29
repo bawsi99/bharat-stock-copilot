@@ -323,10 +323,17 @@
 
   function expandPlainJargon(s) {
     const lang = uiLangCode();
-    s = s.replace(/(?<!\()\bGross\s+NPA\b/gi, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
-    s = s.replace(/जी\.एन\.पी\.ए\.?/g, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
-    s = s.replace(/जीएनपीए/g, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
-    s = s.replace(/\bGNPA\b/g, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
+    const gnpaLabel = i18nT("plain.gnpa", "bad loans (Gross NPA)");
+    // Collapse compound "Gross NPA (GNPA)" or pre-wrapped "bad loans (Gross NPA)" before expanding
+    s = s.replace(/\bGross\s+NPA\s*\(\s*(?:GNPA|Gross\s+NPA)\s*\)/gi, gnpaLabel);
+    s = s.replace(/\bbad\s+loans\s*\(\s*Gross\s+NPA\s*\)/gi, gnpaLabel);
+    s = s.replace(/(?<!\()\bGross\s+NPA\b(?!\))/gi, gnpaLabel);
+    s = s.replace(/जी\.एन\.पी\.ए\.?/g, gnpaLabel);
+    s = s.replace(/जीएनपीए/g, gnpaLabel);
+    s = s.replace(/(?<!\()\bGNPA\b(?!\))/g, gnpaLabel);
+    // Final guard: never allow duplicated "(bad loans (Gross NPA))"
+    const escGnpa = gnpaLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    s = s.replace(new RegExp(escGnpa + "\\s*\\(\\s*(?:GNPA|Gross\\s+NPA|" + escGnpa + ")\\s*\\)", "gi"), gnpaLabel);
     s = s.replace(/\bYoY\b/g, i18nT("plain.yoy", "from last year"));
     // Hindi (and similar) metrics already say "YoY से नीचे"; drop the doubled postposition.
     s = s.replace(/(पिछले साल से|पिछली तिमाही से)\s+से(?=\s|$|[।,.])/g, "$1");
