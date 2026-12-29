@@ -5,16 +5,16 @@
 <p align="center">
   <a href="https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/"><strong>▶ Try the Live Demo</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://youtu.be/y5IowzKWwgM"><strong>🎬 Watch the 2-Minute Demo (1080p)</strong></a>
+  <a href="https://youtu.be/y5IowzKWwgM"><strong>🎬 Watch the 2-Minute Demo (720p)</strong></a>
 </p>
 
 <p align="center">
   <a href="https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/"><img alt="Live demo" src="https://img.shields.io/badge/Live%20Demo-Bhav%20on%20AWS%20Mumbai-d8b36a?style=for-the-badge"></a>
-  <a href="https://youtu.be/y5IowzKWwgM"><img alt="2-minute demo video (1080p)" src="https://img.shields.io/badge/Demo%20Video-1080p%20on%20YouTube-ff0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
+  <a href="https://youtu.be/y5IowzKWwgM"><img alt="2-minute demo video (720p)" src="https://img.shields.io/badge/Demo%20Video-720p%20on%20YouTube-ff0000?style=for-the-badge&logo=youtube&logoColor=white"></a>
   <a href="https://github.com/bawsi99/bharat-stock-copilot"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-bawsi99%2Fbharat--stock--copilot-181717?style=for-the-badge&logo=github"></a>
 </p>
 
-**Live demo:** [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/) &nbsp;|&nbsp; **2-minute demo (1080p):** [https://youtu.be/y5IowzKWwgM](https://youtu.be/y5IowzKWwgM) &nbsp;|&nbsp; **Launch video:** [https://youtu.be/k-WLKwlmxBU](https://youtu.be/k-WLKwlmxBU)
+**Live demo:** [https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/](https://bhav-hackathon-demo.bbw52vdp2vvqw.ap-south-1.cs.amazonlightsail.com/) &nbsp;|&nbsp; **2-minute demo (720p):** [https://youtu.be/y5IowzKWwgM](https://youtu.be/y5IowzKWwgM) &nbsp;|&nbsp; **Launch video:** [https://youtu.be/k-WLKwlmxBU](https://youtu.be/k-WLKwlmxBU)
 
 Bhav is a vernacular research terminal for Indian equities. Ask hard numeric questions about NSE/BSE earnings releases, investor presentations, and annual reports in **10 Indian languages + English (11 total)**, by voice or text, and inspect every cited PDF page, extracted table, red flag, cross-company comparison, and 60-second executive audio brief in one workspace.
 
@@ -298,6 +298,12 @@ tests/          Offline pytest suite
 ```
 
 ## Release notes
+
+### New in v13.4 — Compare accuracy and plain-language wording
+- **Compare YoY rows:** a "Return on assets YoY growth" or "Capital adequacy ratio YoY growth" cell no longer repeats profit growth. Such a cell is kept only when that metric's own YoY change is printed in the filing; otherwise it reads "Not disclosed in excerpt".
+- **Net NPA consistency:** HDFC Bank Net NPA shows the precise 0.37% [Page 42] in the Compare table, matching the takeaway, instead of the one-decimal 0.40% from the page 18 chart.
+- **Plain-language YoY / QoQ:** "down from 3.3% YoY" now reads "down from 3.3% a year earlier" and "On a YoY basis" reads "On a year-on-year basis"; Indian-language "basis" phrases use the adjective form, and the v13.3 doubled-suffix fixes are kept.
+- **Hindi and Tamil copy:** the Hindi Before You Buy verdict now says "नजर रखें" (watch), the Hindi Check a Tip text no longer mixes in "Income statement", "growth" or "metric", the repeated Tamil "profit before tax" phrase is collapsed, and an English red-flags summary fallback is spoken in the selected language.
 
 ### New in v12.6 — Indic polish and honest retrieval trace
 - **Cleaner Indic scorecards:** "excl." / "incl." are expanded to "excluding" / "including" before Mayura, so Hindi, Tamil, and Odia growth lines no longer split into broken sentences, and unmatched doubled closing parentheses such as "(+9.7% YoY))" are removed.

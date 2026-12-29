@@ -393,6 +393,14 @@ def repair_money_check_nim_pages(payload: dict[str, Any] | None) -> dict[str, An
     return out
 
 
+def fix_hindi_passive_watch(text: str) -> str:
+    """'... पर नजर रखी गई' says the margin "was watched". A pre-buy verdict tells the reader
+    to watch it: '... पर नजर रखें'."""
+    if not text or "नजर रखी गई" not in text:
+        return text
+    return re.sub(r"नज(?:र|़र)\s+रखी\s+गई(?:\s+है)?", "नजर रखें", text)
+
+
 def repair_money_check_language(payload: dict[str, Any] | None, language_code: str | None = None) -> dict[str, Any] | None:
     """Apply Indic financial semantic repairs and cleanup to a Money Check payload (live or cached)."""
     if not isinstance(payload, dict):
@@ -406,6 +414,7 @@ def repair_money_check_language(payload: dict[str, Any] | None, language_code: s
             val = repair_indic_financial_semantics(out[key], lang, out[key])
             if lang == "hi-IN":
                 val = sanitize_hindi_wording(val, lang)
+                val = fix_hindi_passive_watch(val)
             out[key] = val
     items = []
     for it in out.get("items") or []:
@@ -6179,6 +6188,18 @@ def localize_hindi_claim_terms(text: str, language_code: str = "hi-IN") -> str:
     out = re.sub(r"\bQoQ\b", "तिमाही", out, flags=re.IGNORECASE)
     out = re.sub(r"\bStandalone\b", "स्टैंडअलोन", out, flags=re.IGNORECASE)
     out = re.sub(r"\bConsolidated\b", "समेकित", out, flags=re.IGNORECASE)
+    # English finance words left inside otherwise-Hindi tip checks.
+    out = re.sub(r"\bIncome\s+statement\s*\(\s*P\s*&\s*L\s+table\s*\)", "आय विवरण (P&L तालिका)", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bP\s*&\s*L\s*\(\s*Income\s+statement\s*\)", "P&L (आय विवरण)", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bIncome\s+statement\b", "आय विवरण", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bProfit\s+after\s+tax\b", "कर के बाद लाभ", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bExcl\.?\s+Treasury\s+Trading\s+gains\b", "ट्रेजरी ट्रेडिंग लाभ को छोड़कर", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bmetrics\b", "पैमानों", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bmetric\b", "पैमाने", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bgrowth\b", "वृद्धि", out, flags=re.IGNORECASE)
+    out = re.sub(r"\btable\b", "तालिका", out, flags=re.IGNORECASE)
+    out = re.sub(r"का(\s+सालाना\s+)वृद्धि", r"की\1वृद्धि", out)
+    out = re.sub(r"कर के बाद लाभ\s*\(\s*शुद्ध लाभ\s*\)", "कर के बाद लाभ (शुद्ध लाभ)", out)
     out = re.sub(r"[ \t]{2,}", " ", out)
     return sanitize_hindi_wording(out, "hi-IN").strip()
 
@@ -10028,11 +10049,61 @@ def repair_red_flags_language(payload: dict[str, Any]) -> dict[str, Any]:
         for key in ("title", "metric", "detail"):
             if isinstance(item.get(key), str):
                 item[key] = repair_indic_financial_semantics(item[key], lang, item[key])
+        if lang == "ta-IN":
+            for key in ("title", "metric", "detail"):
+                if isinstance(item.get(key), str):
+                    item[key] = fix_tamil_pretax_profit_phrase(item[key])
         flags.append(item)
     out["flags"] = flags
     if isinstance(out.get("spoken_summary"), str):
-        out["spoken_summary"] = repair_indic_financial_semantics(out["spoken_summary"], lang, out["spoken_summary"])
+        spoken = repair_indic_financial_semantics(out["spoken_summary"], lang, out["spoken_summary"])
+        spoken = localize_red_flags_spoken_fallback(spoken, lang, len([f for f in flags if isinstance(f, dict)]), out)
+        out["spoken_summary"] = spoken
     return out
+
+
+def fix_tamil_pretax_profit_phrase(text: str) -> str:
+    """'லாபத்திற்கு முந்தைய வரிக்கு முந்தைய லாபம்' repeats "before"; profit before tax is
+    'வரிக்கு முந்தைய லாபம்'."""
+    if not text:
+        return text
+    return re.sub(r"லாபத்திற்கு\s+முந்தைய\s+வரிக்கு\s+முந்தைய\s+லாபம்", "வரிக்கு முந்தைய லாபம்", text)
+
+
+_RED_FLAGS_FOUND_EN_RE = re.compile(
+    r"^\s*(?:Found|Extracted)\s+(\d+)\s+(?:grounded\s+)?(?:financial\s+|investor\s+)?watch-?outs?\s+(?:for|in)\s+(.+?)\.?\s*$",
+    re.I,
+)
+_RED_FLAGS_FOUND_I18N = {
+    "hi-IN": "{company} के लिए {n} निवेशक सावधानियाँ मिलीं।",
+    "ta-IN": "{company} க்கான {n} முதலீட்டாளர் கவனிக்க வேண்டியவை கண்டறியப்பட்டன.",
+    "te-IN": "{company} కోసం {n} పెట్టుబడిదారుల గమనికలు కనుగొనబడ్డాయి.",
+    "kn-IN": "{company} ಗಾಗಿ {n} ಹೂಡಿಕೆದಾರರ ಗಮನಿಸಬೇಕಾದ ಅಂಶಗಳು ಕಂಡುಬಂದಿವೆ.",
+    "mr-IN": "{company} साठी {n} गुंतवणूकदार खबरदारीचे मुद्दे आढळले.",
+    "bn-IN": "{company}-এর জন্য {n}টি বিনিয়োগকারী সতর্কতা পাওয়া গেছে।",
+    "gu-IN": "{company} માટે {n} રોકાણકાર ધ્યાન આપવાના મુદ્દા મળ્યા.",
+    "ml-IN": "{company}-നായി {n} നിക്ഷേപക ശ്രദ്ധിക്കേണ്ട കാര്യങ്ങൾ കണ്ടെത്തി.",
+    "pa-IN": "{company} ਲਈ {n} ਨਿਵੇਸ਼ਕ ਸਾਵਧਾਨੀਆਂ ਮਿਲੀਆਂ।",
+    "od-IN": "{company} ପାଇଁ {n} ନିବେଶକ ସତର୍କତା ମିଳିଲା।",
+}
+
+
+def localize_red_flags_spoken_fallback(spoken: str, lang: str, n_flags: int, payload: dict[str, Any]) -> str:
+    """The English fallback summary "Found 4 investor watch-outs for HDFC Bank." is spoken in
+    the selected Indian language instead."""
+    m = _RED_FLAGS_FOUND_EN_RE.match(spoken or "")
+    template = _RED_FLAGS_FOUND_I18N.get(lang)
+    if not m or not template:
+        return spoken
+    company = m.group(2).strip()
+    fid = str(payload.get("filing_id") or "")
+    if lang == "ta-IN" and company.lower().startswith("hdfc bank"):
+        rest = company[len("HDFC Bank"):].strip()
+        company = ("HDFC வங்கி " + rest) if rest else "HDFC வங்கி"
+    elif lang == "hi-IN" and company.lower().startswith("hdfc bank"):
+        company = "एचडीएफसी बैंक" + company[len("HDFC Bank"):]
+    text = template.format(company=company, n=m.group(1) or n_flags)
+    return text.replace("வங்கி க்கான", "வங்கிக்கான")
 
 
 def refine_red_flags_payload(payload: dict[str, Any], page_texts: dict[int, str] | None = None) -> dict[str, Any]:
@@ -10247,6 +10318,12 @@ _PAT_ROW_RE = re.compile(
     r"profit after tax|\bpat\b|net profit|net income|कर पश्चात|करोत्तर|வரிக்குப்|வரிக்குப் பின்|పన్ను తర్వాత|ತೆರಿಗೆ ನಂತರ|কর-পরবর্তী|કર પછી|നികുതി|ਕਰ ਤੋਂ ਬਾਅਦ|ଟିକସ ପରେ|நிகர லாபம்|शुद्ध लाभ|मुनाफा",
     re.IGNORECASE,
 )
+_OTHER_METRIC_YOY_ROW_RE = re.compile(
+    r"return\s+on\s+(?:assets|equity)|\broa\b|\broe\b|capital\s+adequacy|\bcrar\b|\bcar\b|cet\s*-?\s*1|"
+    r"margin|\bnim\b|deposits?|advances|loans?|casa|npa|\bgnpa\b|\bnnpa\b|provisions?|expenses?|"
+    r"cost|eps|book\s+value|assets|equity",
+    re.IGNORECASE,
+)
 _YOY_ROW_RE = re.compile(r"yoy|y-o-y|year[-\s]*on[-\s]*year|growth|वृद्धि|வளர்ச்சி|వృద్ధి|ಬೆಳವಣಿಗೆ|বৃদ্ধি|વૃદ્ધિ|വളർച്ച|ਵਾਧਾ|ବୃଦ୍ଧି|साल-दर-साल|ஆண்டு", re.IGNORECASE)
 _NET_NPA_ROW_RE = re.compile(
     r"net\s*npa|nnpa|शुद्ध\s*(?:npa|एनपीए)|निवल\s*(?:npa|एनपीए)|நிகர\s*(?:npa|வாரா)|నికర\s*npa",
@@ -10291,6 +10368,13 @@ def _row_kind(label: str) -> str:
     if is_pat and not re.search(r"revenue|income|राजस्व|வருவாய்", lab, re.I):
         return "pat"
     if is_yoy and not re.search(r"revenue|nii|interest|राजस्व|வருவாய்|வருமானம்|આવક|રાજસ્વ|ଆୟ|ରାଜସ୍ଵ", lab, re.I):
+        # Only a bare growth row ("YoY growth") may be read as PAT growth. A growth row that
+        # names another metric ("Return on assets YoY growth", "Capital adequacy ratio YoY
+        # growth") is that metric's own row and must never be filled with PAT growth.
+        if _OTHER_METRIC_YOY_ROW_RE.search(lab) and not re.search(
+            r"profit|pat|लाभ|லாபம்|मुनाफ", lab, re.I
+        ):
+            return ""
         return "pat_yoy"
     return ""
 
@@ -10365,7 +10449,20 @@ def fill_compare_disclosed_metrics(
                     continue
                 pcts = _cell_pcts(cell)
                 mismatched = bool(pcts) and other is not None and any(_pcts_close(p, other) for p in pcts) and not any(_pcts_close(p, want) for p in pcts)
-                if _cell_not_disclosed(cell) or mismatched:
+                # A chart that prints one decimal (HDFC page 18: NNPA 0.4%) is the same figure as
+                # the precise headline (page 42: 0.37%). Show the precise figure so the table and
+                # the takeaway agree.
+                rounded = (
+                    bool(pcts)
+                    and not any(_pcts_close(p, want) for p in pcts)
+                    and all(
+                        abs(p - want) <= 0.05 + 1e-9
+                        and abs(p * 10 - round(p * 10)) < 1e-6
+                        and not (other is not None and _pcts_close(p, other))
+                        for p in pcts
+                    )
+                )
+                if _cell_not_disclosed(cell) or mismatched or rounded:
                     cells[col] = f"{want_txt}% [{comp}, Page {page or 1}]"
                     changed = True
             elif kind == "pat":
@@ -10656,6 +10753,125 @@ def build_compare_takeaway(
     return "\n".join(lines[:2])
 
 
+# Compare YoY rows that belong to a metric other than PAT / revenue / NII.
+_FOREIGN_YOY_METRICS: list[tuple[str, re.Pattern[str]]] = [
+    ("roa", re.compile(r"return\s+on\s+assets|\broa\b|ஆர்ஓஏ|आरओए", re.I)),
+    ("roe", re.compile(r"return\s+on\s+equity|\broe\b", re.I)),
+    ("car", re.compile(r"capital\s+adequacy|\bcrar\b|\bcar\b|cet\s*-?\s*1|पूंजी\s*पर्याप्तता|மூலதன\s*போதுமை", re.I)),
+    ("nim", re.compile(r"net\s+interest\s+margin|\bnim\b|ब्याज\s*मार्जिन|வட்டி\s*விளிம்பு", re.I)),
+    ("deposits", re.compile(r"deposits?|casa|जमा|வைப்பு", re.I)),
+    ("advances", re.compile(r"advances|loans?|ऋण|கடன்", re.I)),
+    ("gnpa", re.compile(r"gross\s*npa|\bgnpa\b", re.I)),
+    ("nnpa", re.compile(r"net\s*npa|\bnnpa\b", re.I)),
+    ("provisions", re.compile(r"provisions?", re.I)),
+    ("expenses", re.compile(r"operating\s+expenses|cost[-\s]to[-\s]income", re.I)),
+]
+_FOREIGN_METRIC_SOURCE_RES: dict[str, re.Pattern[str]] = {
+    "roa": re.compile(r"return\s+on\s+assets|\broa\b", re.I),
+    "roe": re.compile(r"return\s+on\s+equity|\broe\b", re.I),
+    "car": re.compile(r"capital\s+adequacy|\bcrar\b|\bcar\b|cet\s*-?\s*1", re.I),
+    "nim": re.compile(r"net\s+interest\s+margin|\bnim\b", re.I),
+    "deposits": re.compile(r"deposits?|\bcasa\b", re.I),
+    "advances": re.compile(r"advances|loan\s+portfolio|gross\s+advances", re.I),
+    "gnpa": re.compile(r"gross\s*npa|\bgnpa\b", re.I),
+    "nnpa": re.compile(r"net\s*npa|\bnnpa\b", re.I),
+    "provisions": re.compile(r"provisions?", re.I),
+    "expenses": re.compile(r"operating\s+expenses|cost[-\s]to[-\s]income", re.I),
+}
+_CMP_YOY_WORD_RE = re.compile(r"\by-?o-?y\b|year[-\s]*on[-\s]*year|साल-दर-साल|ஆண்டு", re.I)
+_GROWTH_WORD_RE = re.compile(
+    r"growth|grew|grow|increase|decreas|rose|fell|up\b|down\b|change|improved|declin|bps|basis\s+points",
+    re.I,
+)
+
+
+def _foreign_yoy_metric(label: str) -> str | None:
+    lab = label or ""
+    if not _YOY_ROW_RE.search(lab):
+        return None
+    if _PAT_ROW_RE.search(lab) or re.search(r"profit|revenue|nii|net\s+interest\s+income|लाभ|வருவாய்", lab, re.I):
+        return None
+    for name, rx in _FOREIGN_YOY_METRICS:
+        if rx.search(lab):
+            return name
+    return None
+
+
+def _metric_own_yoy_printed(metric: str, pct: float, pages: dict[int, str] | None) -> bool:
+    """True when this filing prints the value as the YoY change of this metric itself."""
+    label_re = _FOREIGN_METRIC_SOURCE_RES.get(metric)
+    if label_re is None or not pages:
+        return False
+    pct_re = re.compile(rf"(?<![\d.]){re.escape(f'{pct:g}')}\s*(?:%|bps|basis\s+points)", re.I)
+    for page in sorted(pages):
+        for line in (pages[page] or "").splitlines():
+            if not label_re.search(line) or not _CMP_YOY_WORD_RE.search(line):
+                continue
+            if not _GROWTH_WORD_RE.search(line):
+                continue
+            for m in pct_re.finditer(line):
+                before = line[: m.start()]
+                lab_hits = list(label_re.finditer(before))
+                if not lab_hits:
+                    continue
+                between = before[lab_hits[-1].end():]
+                if re.search(r"profit|revenue|income", between, re.I) and metric != "nim":
+                    continue
+                return True
+    return False
+
+
+def blank_unsupported_compare_yoy_rows(
+    answer: str,
+    filing_ids: list[str],
+    sources_by_filing: dict[str, dict[int, str]] | None,
+    language_code: str = "en-IN",
+) -> str:
+    """A Compare YoY cell for ROA, capital adequacy, NIM, deposits, etc. is kept only when
+    that metric's own YoY change is printed in the company's filing. Otherwise the cell reads
+    "Not disclosed in excerpt" (a copied profit-growth figure is never shown as another
+    metric's YoY)."""
+    if not answer or "|" not in answer or not sources_by_filing:
+        return answer
+    companies = _compare_company_labels(filing_ids)
+    labels = COMPARE_TABLE_I18N.get(language_code) or COMPARE_TABLE_I18N["en-IN"]
+    not_disclosed = labels.get("not_disclosed", "Not disclosed in excerpt")
+    lines = answer.split("\n")
+    header: list[str] | None = None
+    for i, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            header = None
+            continue
+        cells = _split_md_row(line)
+        if cells and all(_MD_SEP_CELL_RE.match(c) for c in cells if c):
+            continue
+        if header is None:
+            header = cells
+            continue
+        metric = _foreign_yoy_metric(cells[0] if cells else "")
+        if metric is None:
+            continue
+        changed = False
+        for col in range(1, len(cells)):
+            fid = _column_filing(header, col, filing_ids, companies)
+            if not fid:
+                continue
+            cell = cells[col]
+            if _cell_not_disclosed(cell) or not re.search(r"\d", ascii_digits(cell)):
+                continue
+            pcts = _cell_pcts(cell)
+            bps = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*(?:bps|basis\s+points)", ascii_digits(cell), re.I)]
+            values = pcts + bps
+            pages = sources_by_filing.get(fid)
+            if values and all(_metric_own_yoy_printed(metric, v, pages) for v in values):
+                continue
+            cells[col] = not_disclosed
+            changed = True
+        if changed:
+            lines[i] = _join_md_row(cells)
+    return "\n".join(lines)
+
+
 def apply_compare_p05(
     payload: dict[str, Any],
     sources_by_filing: dict[str, dict[int, str]] | None,
@@ -10671,6 +10887,7 @@ def apply_compare_p05(
             out["answer"] = fill_compare_disclosed_metrics(
                 out["answer"], ids, sources_by_filing, lang, str(out.get("question") or "")
             )
+            out["answer"] = blank_unsupported_compare_yoy_rows(out["answer"], ids, sources_by_filing, lang)
             out["answer"] = align_compare_npa_text(out["answer"], ids, sources_by_filing)
         if isinstance(out.get("spoken_summary"), str):
             out["spoken_summary"] = align_compare_npa_text(out["spoken_summary"], ids, sources_by_filing)

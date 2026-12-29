@@ -323,6 +323,75 @@
 
   function expandPlainJargon(s) {
     const lang = uiLangCode();
+
+    // Plain-language YoY / QoQ. A blind swap of "YoY" -> "from last year" reads badly in
+    // "down from 3.3% YoY" (-> "down from 3.3% from last year") and "On a YoY basis"
+    // (-> "On a from last year basis"), and the same happens with the Indic "from" phrases.
+    // Pick the wording from the surrounding words instead.
+    const PERIOD_WORDS = {
+      "en-IN": { yoyAgo: "a year earlier", qoqAgo: "a quarter earlier", yoyAdj: "year-on-year", qoqAdj: "quarter-on-quarter", yoyNoun: "change from last year", qoqNoun: "change from last quarter" },
+      "hi-IN": { yoyAgo: "एक साल पहले", qoqAgo: "एक तिमाही पहले", yoyAdj: "साल-दर-साल", qoqAdj: "तिमाही-दर-तिमाही", yoyNoun: "सालाना बदलाव", qoqNoun: "तिमाही बदलाव" },
+      "ta-IN": { yoyAgo: "ஓராண்டுக்கு முன்", qoqAgo: "ஒரு காலாண்டுக்கு முன்", yoyAdj: "ஆண்டுதோறும்", qoqAdj: "காலாண்டுதோறும்", yoyNoun: "ஆண்டுதோறும் மாற்றம்", qoqNoun: "காலாண்டுதோறும் மாற்றம்" },
+      "te-IN": { yoyAgo: "ఏడాది క్రితం", qoqAgo: "త్రైమాసికం క్రితం", yoyAdj: "సంవత్సరం వారీ", qoqAdj: "త్రైమాసిక వారీ", yoyNoun: "సంవత్సరం వారీ మార్పు", qoqNoun: "త్రైమాసిక వారీ మార్పు" },
+      "kn-IN": { yoyAgo: "ಒಂದು ವರ್ಷದ ಹಿಂದೆ", qoqAgo: "ಒಂದು ತ್ರೈಮಾಸಿಕದ ಹಿಂದೆ", yoyAdj: "ವಾರ್ಷಿಕ", qoqAdj: "ತ್ರೈಮಾಸಿಕ", yoyNoun: "ವಾರ್ಷಿಕ ಬದಲಾವಣೆ", qoqNoun: "ತ್ರೈಮಾಸಿಕ ಬದಲಾವಣೆ" },
+      "mr-IN": { yoyAgo: "एक वर्षापूर्वी", qoqAgo: "एक तिमाहीपूर्वी", yoyAdj: "वर्षानुवर्ष", qoqAdj: "तिमाहीनुतिमाही", yoyNoun: "वार्षिक बदल", qoqNoun: "तिमाही बदल" },
+      "bn-IN": { yoyAgo: "এক বছর আগে", qoqAgo: "এক প্রান্তিক আগে", yoyAdj: "বছরভিত্তিক", qoqAdj: "প্রান্তিকভিত্তিক", yoyNoun: "বার্ষিক পরিবর্তন", qoqNoun: "প্রান্তিক পরিবর্তন" },
+      "gu-IN": { yoyAgo: "એક વર્ષ પહેલાં", qoqAgo: "એક ત્રિમાસિક પહેલાં", yoyAdj: "વર્ષ-દર-વર્ષ", qoqAdj: "ત્રિમાસિક-દર-ત્રિમાસિક", yoyNoun: "વાર્ષિક ફેરફાર", qoqNoun: "ત્રિમાસિક ફેરફાર" },
+      "ml-IN": { yoyAgo: "ഒരു വർഷം മുമ്പ്", qoqAgo: "ഒരു പാദം മുമ്പ്", yoyAdj: "വർഷം തോറുമുള്ള", qoqAdj: "പാദം തോറുമുള്ള", yoyNoun: "വാർഷിക മാറ്റം", qoqNoun: "പാദ മാറ്റം" },
+      "pa-IN": { yoyAgo: "ਇੱਕ ਸਾਲ ਪਹਿਲਾਂ", qoqAgo: "ਇੱਕ ਤਿਮਾਹੀ ਪਹਿਲਾਂ", yoyAdj: "ਸਾਲ-ਦਰ-ਸਾਲ", qoqAdj: "ਤਿਮਾਹੀ-ਦਰ-ਤਿਮਾਹੀ", yoyNoun: "ਸਾਲਾਨਾ ਬਦਲਾਅ", qoqNoun: "ਤਿਮਾਹੀ ਬਦਲਾਅ" },
+      "od-IN": { yoyAgo: "ଏକ ବର୍ଷ ପୂର୍ବରୁ", qoqAgo: "ଏକ ତ୍ରୈମାସିକ ପୂର୍ବରୁ", yoyAdj: "ବାର୍ଷିକ", qoqAdj: "ତ୍ରୈମାସିକ", yoyNoun: "ବାର୍ଷିକ ପରିବର୍ତ୍ତନ", qoqNoun: "ତ୍ରୈମାସିକ ପରିବର୍ତ୍ତନ" },
+    };
+    // "basis" in each UI language, plus nouns that YoY modifies ("YoY growth").
+    const PERIOD_BASIS_RE = /^\s*(?:basis|आधार|அடிப்படை|ప్రాతిపదిక|ಆಧಾರ|आधार|ভিত্তি|આધાર|അടിസ്ഥാന|ਆਧਾਰ|ଭିତ୍ତି)/;
+    const PERIOD_GROWTH_RE = /^(\s*)(growth|change|decline|increase|fall|rise|drop)\b/i;
+    // A comparison word right before the figure: "down from 3.3% YoY", "compared to 4.30% YoY".
+    const PERIOD_AFTER_FROM_RE = /(?:\bfrom|\bthan|\bversus|\bvs\.?|\bcompared\s+(?:to|with)|से|இலிருந்து|இருந்து|నుండి|నుంచి|దింద|ಇಂದ|থেকে|થી|ൽ\s+നിന്ന്|ਨਿੰਨ੍|ਤੋਂ|पासून|ଠାରୁ|ରୁ|पेक्षा|விட|కంటే|ಗಿಂತ|থেকে)\s*\(?\s*[-+]?\d[\d,]*(?:\.\d+)?\s*%?\s*\)?\s*$/i;
+
+    function expandPeriodJargon(s, lang, token, plain) {
+      const words = PERIOD_WORDS[lang] || PERIOD_WORDS["en-IN"];
+      const yoy = token === "YoY";
+      const ago = yoy ? words.yoyAgo : words.qoqAgo;
+      const adj = yoy ? words.yoyAdj : words.qoqAdj;
+      const noun = yoy ? words.yoyNoun : words.qoqNoun;
+      const re = new RegExp("\\b" + token + "\\b", "g");
+      let out = "";
+      let last = 0;
+      let m;
+      while ((m = re.exec(s))) {
+        const before = s.slice(Math.max(0, m.index - 60), m.index);
+        const after = s.slice(m.index + token.length, m.index + token.length + 24);
+        let repl = plain;
+        const afterPost = /^\s*\)\s*(?:இலிருந்து|இருந்து|నుండి|నుంచి|నుండి|ನಿಂದ|ಇಂದ|থেকে|થી|നിന്ന്|ਤੋਂ|पासून|ଠାରୁ|ରୁ|से)(?=\s|$|[।,.|)\]]) /.source;
+        const followedByFrom = new RegExp(afterPost.replace(/ \/$/, "/")).test(after);
+        if (PERIOD_AFTER_FROM_RE.test(before) || (lang !== "en-IN" && followedByFrom)) {
+          // "down from 3.3% YoY", or "(+67.9% YoY) இலிருந்து வந்தது": the comparison word is
+          // already there, so say "a year earlier" instead of repeating "from".
+          repl = ago;
+        } else if (PERIOD_BASIS_RE.test(after)) {
+          repl = adj;
+        } else if (/^\s*$|^\s*[|).,;:।]/.test(after) && /(?:^|[\s|(])(?:an?|the)\s+$/i.test(before)) {
+          // "on a YoY" without "basis", or a bare article before the token.
+          repl = adj;
+        } else if (lang === "en-IN" && PERIOD_GROWTH_RE.test(after)) {
+          // "4.7% YoY growth" -> "4.7% growth from last year"; "YoY growth" -> "Growth from last year".
+          const g = PERIOD_GROWTH_RE.exec(after);
+          const standalone = /(?:^|[|(*.\n]|[.!?]\s)$/.test(before);
+          const word = standalone ? g[2].charAt(0).toUpperCase() + g[2].slice(1).toLowerCase() : g[2];
+          repl = word + " " + plain;
+          re.lastIndex = m.index + token.length + g[0].length;
+          out += s.slice(last, m.index) + repl;
+          last = re.lastIndex;
+          continue;
+        } else if (lang !== "en-IN" && PERIOD_GROWTH_RE.test(after)) {
+          repl = adj;
+        }
+        out += s.slice(last, m.index) + repl;
+        last = m.index + token.length;
+      }
+      out += s.slice(last);
+      return out;
+    }
+
     const gnpaLabel = i18nT("plain.gnpa", "bad loans (Gross NPA)");
     // Collapse compound "Gross NPA (GNPA)" or pre-wrapped "bad loans (Gross NPA)" before expanding
     s = s.replace(/\bGross\s+NPA\s*\(\s*(?:GNPA|Gross\s+NPA)\s*\)/gi, gnpaLabel);
@@ -334,7 +403,7 @@
     // Final guard: never allow duplicated "(bad loans (Gross NPA))"
     const escGnpa = gnpaLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     s = s.replace(new RegExp(escGnpa + "\\s*\\(\\s*(?:GNPA|Gross\\s+NPA|" + escGnpa + ")\\s*\\)", "gi"), gnpaLabel);
-    s = s.replace(/\bYoY\b/g, i18nT("plain.yoy", "from last year"));
+    s = expandPeriodJargon(s, lang, "YoY", i18nT("plain.yoy", "from last year"));
     // Hindi (and similar) metrics already say "YoY से नीचे"; drop the doubled postposition.
     s = s.replace(/(पिछले साल से|पिछली तिमाही से)\s+से(?=\s|$|[।,.])/g, "$1");
     // v13.3: a YoY replacement that itself ends in a postposition must not double the one after it
@@ -348,7 +417,7 @@
     s = s.replace(/তুলনায়\s+থেকে(?=\s)/g, "থেকে");
     s = s.replace(/ଠାରୁ\s+ରୁ(?=\s)/g, "ରୁ");
     s = s.replace(/(पासून)\s+\1(?=\s)/g, "$1");
-    s = s.replace(/\bQoQ\b/g, i18nT("plain.qoq", "from last quarter"));
+    s = expandPeriodJargon(s, lang, "QoQ", i18nT("plain.qoq", "from last quarter"));
     s = s.replace(/कोष व्यापार लाभ/g, i18nT("plain.treasury", "gains from buying and selling government bonds"));
     if (lang !== "en-IN") {
       s = s.replace(/\bNet interest income\b/gi, i18nT("plain.nii", "Net interest income"));
