@@ -343,12 +343,78 @@ def extract_numbers(text: str) -> list[float]:
     return nums
 
 
+_HI_MONTHS = {
+    "january": "जनवरी", "jan": "जनवरी",
+    "february": "फरवरी", "feb": "फरवरी",
+    "march": "मार्च", "mar": "मार्च",
+    "april": "अप्रैल", "apr": "अप्रैल",
+    "may": "मई",
+    "june": "जून", "jun": "जून",
+    "july": "जुलाई", "jul": "जुलाई",
+    "august": "अगस्त", "aug": "अगस्त",
+    "september": "सितंबर", "sep": "सितंबर", "sept": "सितंबर",
+    "october": "अक्टूबर", "oct": "अक्टूबर",
+    "november": "नवंबर", "nov": "नवंबर",
+    "december": "दिसंबर", "dec": "दिसंबर",
+}
+_HI_MONTH_PAT = "|".join(sorted(_HI_MONTHS.keys(), key=len, reverse=True))
+_HI_ENDED_MDY_RE = re.compile(
+    rf"([\u0900-\u097F])?\s*\bended\s+({_HI_MONTH_PAT})\.?\s+(\d{{1,2}}),?\s+(\d{{4}})\b",
+    re.IGNORECASE,
+)
+_HI_ENDED_DMY_RE = re.compile(
+    rf"([\u0900-\u097F])?\s*\bended\s+(\d{{1,2}})\s+({_HI_MONTH_PAT})\.?,?\s+(\d{{4}})\b",
+    re.IGNORECASE,
+)
+_HI_DATE_MDY_RE = re.compile(
+    rf"\b({_HI_MONTH_PAT})\.?\s+(\d{{1,2}}),?\s+(\d{{4}})\b",
+    re.IGNORECASE,
+)
+_HI_DATE_DMY_RE = re.compile(
+    rf"\b(\d{{1,2}})\s+({_HI_MONTH_PAT})\.?,?\s+(\d{{4}})\b",
+    re.IGNORECASE,
+)
+
+
+def strip_hindi_latin_date_leftovers(text: str) -> str:
+    """Clean glued or leaked English filing-period/date phrases in Hindi answers."""
+    if not text:
+        return text
+    out = text
+    out = re.sub(r"([\u0900-\u097F])(ended|three\s+months|six\s+months|nine\s+months|quarter|year)", r"\1 \2", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bthree\s+months\s+ended\b", "तिमाही समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bsix\s+months\s+ended\b", "छह महीने समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bnine\s+months\s+ended\b", "नौ महीने समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bquarter\s+ended\b", "तिमाही समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"\byear\s+ended\b", "वर्ष समाप्त", out, flags=re.IGNORECASE)
+    out = _HI_ENDED_MDY_RE.sub(
+        lambda m: f"{(m.group(1) + ' ') if m.group(1) else ''}{m.group(3)} {_HI_MONTHS[m.group(2).lower()]} {m.group(4)} को समाप्त",
+        out,
+    )
+    out = _HI_ENDED_DMY_RE.sub(
+        lambda m: f"{(m.group(1) + ' ') if m.group(1) else ''}{m.group(2)} {_HI_MONTHS[m.group(3).lower()]} {m.group(4)} को समाप्त",
+        out,
+    )
+    out = _HI_DATE_MDY_RE.sub(
+        lambda m: f"{m.group(2)} {_HI_MONTHS[m.group(1).lower()]} {m.group(3)}",
+        out,
+    )
+    out = _HI_DATE_DMY_RE.sub(
+        lambda m: f"{m.group(1)} {_HI_MONTHS[m.group(2).lower()]} {m.group(3)}",
+        out,
+    )
+    out = re.sub(r"\bended\b", "समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return out
+
+
 def sanitize_hindi_wording(text: str, language_code: str = "en-IN") -> str:
     """Fix awkward Hindi financial mistranslations such as 'मार्जिनल' when 'मार्जिन' is meant."""
     if not text or (language_code or "").lower() != "hi-in":
         return text
     # Replace 'मार्जिनल' (marginal) with 'मार्जिन' (margin) in profitability/financial contexts
     text = re.sub(r"मार्जिनल", "मार्जिन", text)
+    text = strip_hindi_latin_date_leftovers(text)
     return normalize_hindi_billion_units(text)
 
 
@@ -571,6 +637,21 @@ def verify_numeric_grounding(answer: str, context_text: str, tol: float = 0.005)
                 abs(n - (c * 0.1)) <= max(abs(c * 0.1) * tol, 0.05)
                 for c in ctx_nums
             )
+        # Derived comparative YoY/QoQ percentage: (curr - prev) / abs(prev) * 100
+        if not matched and abs(n) <= 500.0:
+            pct_pat = re.compile(rf"(?:[+-]?\s*){re.escape(str(n).rstrip('0').rstrip('.'))}\s*%")
+            if pct_pat.search(answer):
+                uniq_ctx = list(dict.fromkeys(c for c in ctx_nums if c > 0 and c not in ignored))[:120]
+                for i_a, a in enumerate(uniq_ctx):
+                    for i_b, b in enumerate(uniq_ctx):
+                        if i_a == i_b or b == 0:
+                            continue
+                        pct = ((a - b) / abs(b)) * 100.0
+                        if abs(abs(pct) - abs(n)) <= 0.15:
+                            matched = True
+                            break
+                    if matched:
+                        break
         if not matched:
             ungrounded.append(n)
     return {
@@ -580,6 +661,12 @@ def verify_numeric_grounding(answer: str, context_text: str, tol: float = 0.005)
     }
 
 
+_HARD_REFUSAL_RE = re.compile(
+    r"different\s+company|belongs\s+to\s+a\s+different|outside\s+the\s+scope",
+    re.IGNORECASE,
+)
+
+
 def detect_abstention(answer_text: str, explicit_flag: bool | None = None) -> bool:
     """Detect whether the model cleanly abstained from answering an unanswerable question."""
     if explicit_flag is True:
@@ -587,6 +674,154 @@ def detect_abstention(answer_text: str, explicit_flag: bool | None = None) -> bo
     if ABSTENTION_RE.search(answer_text or ""):
         return True
     return False
+
+
+def has_grounded_answer_figures(
+    answer_text: str,
+    context_text: str,
+    cited_pages: list[int] | None = None,
+) -> bool:
+    """Return True when the answer cites filing pages and contains grounded financial figures."""
+    if not answer_text or not context_text:
+        return False
+    if _HARD_REFUSAL_RE.search(answer_text):
+        return False
+    inline_pages = _extract_inline_pages(answer_text)
+    if not inline_pages and not (cited_pages or []):
+        return False
+    grounding = verify_numeric_grounding(answer_text, context_text)
+    checked = int(grounding.get("checked_count") or 0)
+    ungrounded = len(grounding.get("ungrounded_numbers") or [])
+    return (checked - ungrounded) >= 1
+
+
+_GROWTH_QUERY_RE = re.compile(
+    r"\b(?:growth|grew|yoy|qoq|year[-\s]over[-\s]year|quarter[-\s]over[-\s]quarter|increase|change)\b|बढ़|वृद्धि|बढ़ोतरी",
+    re.IGNORECASE,
+)
+_NO_GROWTH_CLAUSE_RE = re.compile(
+    r"[^.\n।]*(?:growth\s+rate|yoy\s+growth|qoq\s+growth|percentage\s+growth|वृद्धि\s+दर)[^.\n।]*(?:not\s+(?:explicitly\s+)?(?:reported|disclosed|provided|mentioned|available)|does\s+not\s+(?:report|disclose|provide|mention)|उपलब्ध\s+नहीं|रिपोर्ट\s+नहीं)[^.\n।]*[.।]?",
+    re.IGNORECASE,
+)
+_MD_DATE_YEAR_RE = re.compile(
+    r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+(20\d{2})|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(20\d{2})|Q[1-4]\s*FY\s*(\d{2}))",
+    re.IGNORECASE,
+)
+_COMP_REV_ROW_RE = re.compile(r"\b(?:revenue\s+from\s+operations|total\s+revenue|total\s+income|net\s+revenue)\b", re.IGNORECASE)
+_COMP_PAT_ROW_RE = re.compile(r"\b(?:profit\s+for\s+the\s+period|net\s+profit|profit\s+after\s+tax|profit\s+for\s+the\s+quarter)\b", re.IGNORECASE)
+
+
+def _parse_md_number(cell: str) -> float | None:
+    cleaned = re.sub(r"[^0-9.,-]", "", cell.strip()).replace(",", "")
+    if not cleaned or cleaned in ("-", ".", "-."):
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def _extract_comparative_yoy_from_table(table_md: str) -> list[tuple[str, float, float, float]]:
+    """Extract (metric_name, current_val, prior_year_val, yoy_pct) from a comparative markdown table."""
+    lines = [ln.strip() for ln in (table_md or "").splitlines() if "|" in ln]
+    if len(lines) < 3:
+        return []
+    header_cells = [c.strip() for c in lines[0].strip("|").split("|")]
+    col_years: list[tuple[int, int]] = []
+    for idx, cell in enumerate(header_cells):
+        m = _MD_DATE_YEAR_RE.search(cell)
+        if not m:
+            continue
+        yr_str = m.group(1) or m.group(2) or m.group(3)
+        yr = int(yr_str) if len(yr_str) == 4 else 2000 + int(yr_str)
+        col_years.append((idx, yr))
+    if len(col_years) < 2:
+        return []
+    curr_col, prev_col = -1, -1
+    for i in range(len(col_years)):
+        idx_a, yr_a = col_years[i]
+        for j in range(i + 1, len(col_years)):
+            idx_b, yr_b = col_years[j]
+            if yr_a - yr_b == 1:
+                curr_col, prev_col = idx_a, idx_b
+                break
+            if yr_b - yr_a == 1:
+                curr_col, prev_col = idx_b, idx_a
+                break
+        if curr_col != -1:
+            break
+    if curr_col == -1 or prev_col == -1:
+        return []
+
+    results: list[tuple[str, float, float, float]] = []
+    seen_metrics: set[str] = set()
+    for ln in lines[1:]:
+        if set(ln.replace("|", "").replace("-", "").replace(":", "").strip()) == set():
+            continue
+        cells = [c.strip() for c in ln.strip("|").split("|")]
+        if max(curr_col, prev_col) >= len(cells):
+            continue
+        label = cells[0]
+        metric_key = None
+        if _COMP_REV_ROW_RE.search(label) and "Revenue" not in seen_metrics:
+            metric_key = "Revenue"
+        elif _COMP_PAT_ROW_RE.search(label) and "Net Profit" not in seen_metrics:
+            metric_key = "Net Profit"
+        if not metric_key:
+            continue
+        curr_v = _parse_md_number(cells[curr_col])
+        prev_v = _parse_md_number(cells[prev_col])
+        if curr_v is None or prev_v is None or prev_v <= 0:
+            continue
+        yoy = round(((curr_v - prev_v) / abs(prev_v)) * 100.0, 1)
+        seen_metrics.add(metric_key)
+        results.append((metric_key, curr_v, prev_v, yoy))
+    return results
+
+
+def enrich_comparative_growth(
+    answer_text: str,
+    question: str,
+    retrieved: list[tuple[Any, float]],
+    language_code: str = "en-IN",
+) -> str:
+    """Compute YoY growth from comparative columns on the cited page when the model omitted it."""
+    if not answer_text or not _GROWTH_QUERY_RE.search(question or ""):
+        return answer_text
+    has_pct = bool(re.search(r"[+-]?\d+(?:\.\d+)?\s*%\s*(?:YoY|QoQ|सालाना|तिमाही)?", answer_text, re.IGNORECASE))
+    claims_no_growth = bool(_NO_GROWTH_CLAUSE_RE.search(answer_text))
+    if has_pct and not claims_no_growth:
+        return answer_text
+
+    cited_set = set(_extract_inline_pages(answer_text))
+    ordered_chunks = sorted(
+        (c for c, _ in retrieved),
+        key=lambda c: (0 if c.page in cited_set else 1, c.page),
+    )
+    for chunk in ordered_chunks:
+        tables = list(getattr(chunk, "tables_md", None) or [])
+        if "|" in (getattr(chunk, "text", "") or ""):
+            tables.append(chunk.text)
+        for tbl in tables:
+            computed = _extract_comparative_yoy_from_table(tbl)
+            if not computed:
+                continue
+            cleaned = _NO_GROWTH_CLAUSE_RE.sub("", answer_text).strip()
+            if (language_code or "").lower() == "hi-in":
+                parts = []
+                for name, curr_v, prev_v, yoy in computed:
+                    hi_name = "रेवेन्यू" if name == "Revenue" else "शुद्ध लाभ"
+                    sign = "+" if yoy >= 0 else ""
+                    parts.append(f"{hi_name} {sign}{yoy:.1f}% YoY ({curr_v:,.0f} बनाम {prev_v:,.0f})")
+                note = f"[Page {chunk.page}] के तुलनात्मक आंकड़ों के अनुसार: " + ", ".join(parts) + "।"
+            else:
+                parts = []
+                for name, curr_v, prev_v, yoy in computed:
+                    sign = "+" if yoy >= 0 else ""
+                    parts.append(f"{name} {sign}{yoy:.1f}% YoY ({curr_v:,.0f} vs {prev_v:,.0f})")
+                note = f"Computed from comparative columns on [Page {chunk.page}]: " + "; ".join(parts) + "."
+            return f"{cleaned}\n\n{note}" if cleaned else note
+    return answer_text
 
 # Strict native-script Unicode ranges for non-English Indian languages (hi-IN permits Devanagari or Hinglish)
 STRICT_NATIVE_SCRIPT_RANGES: dict[str, tuple[str, int, int]] = {
@@ -1066,7 +1301,8 @@ def _build_grounding_messages(
         "or a metric/fact NOT disclosed in the excerpts (e.g. CEO salary, cryptocurrency holdings, unrelated divisions), "
         'you MUST abstain: set "abstained": true, explicitly state that the requested information is not reported in the filing excerpts, '
         "and DO NOT invent or substitute unrelated numbers.\n"
-        '5. When the requested information IS present, set "abstained": false and cite exact page numbers inline like [Page 1] or [Page 4]. '
+        '5. When the requested information IS present — including when core figures like revenue or profit are reported on a page even if a derived growth rate is not printed verbatim — set "abstained": false and cite exact page numbers inline like [Page 1] or [Page 4]. '
+        "When the question asks for YoY or QoQ growth and both the current period and prior-year/prior-quarter comparative columns appear on the same cited page, compute the exact percentage change ((current - prior) / prior * 100, rounded to 1 decimal place) and show both figures with [Page N]. "
         "When the same figure appears on multiple pages, cite the earliest highlights/summary page first. When a filing reports both a headline consolidated figure (e.g. PAT including associates/JVs) and a segment/subtotal figure, always report the headline consolidated figure first.\n"
         f"{npa_rule}{profit_rule}\n"
         f"6. Respond in {lang_label}. {script_rule}{hindi_rule}{followup_rule}\n"
@@ -1906,11 +2142,15 @@ async def answer_question(
     npa_source = filing_source_text(index)
     answer_text = fix_gross_vs_net_npa_labels(answer_text, npa_source)
     spoken_summary = fix_gross_vs_net_npa_labels(spoken_summary, npa_source)
+    answer_text = enrich_comparative_growth(answer_text, question, retrieved, language_code)
     abstained = detect_abstention(answer_text, parsed.get("abstained"))
-    if pat_grounded or spoken_grounded:
-        abstained = False
     raw_cited = parsed.get("cited_pages")
     inline_pages = _extract_inline_pages(answer_text)
+    base_pages_check = [int(p) for p in (raw_cited or []) if str(p).isdigit()]
+    if pat_grounded or spoken_grounded:
+        abstained = False
+    elif abstained and has_grounded_answer_figures(answer_text, context_text, base_pages_check + inline_pages):
+        abstained = False
     if abstained:
         cited_pages: list[int] = []
     else:
