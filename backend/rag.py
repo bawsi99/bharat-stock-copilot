@@ -4906,7 +4906,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "title": "Balance Sheet / Asset Quality",
                 "badge": "green",
                 "metric": "Gross NPA 1.11% · excluding agriculture loans 0.87%",
-                "detail": "Asset quality remains resilient with Gross NPA at 1.11% (0.87% excluding agriculture loans) and average deposits growing 16.8% YoY to ₹31,664 bn [Page 3].",
+                "detail": "Asset quality remains resilient with Gross NPA at 1.11% (0.87% excluding agriculture loans). Average deposits grew 16.8% YoY to ₹31,664 bn [Page 3].",
                 "page": 3,
             },
             {

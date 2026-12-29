@@ -4152,7 +4152,7 @@
         '<div><h4 class="bench-section-title">Known Limits</h4><ul class="bench-limits">' + limitsHtml + "</ul></div>" +
         '<div><h4 class="bench-section-title">Deterministic Local Checks</h4>' +
         '<table class="bench-table"><thead><tr><th>Suite</th><th>Result</th><th>Mode</th></tr></thead><tbody>' + localRows + "</tbody></table></div>" +
-        '<div><h4 class="bench-section-title">Measured Live Sarvam API Evals (' + escapeHtml(String(live.total_live_cases || 41)) + ' cases)</h4>' +
+        '<div><h4 class="bench-section-title">Measured Live Sarvam API Checks (' + escapeHtml(String(live.total_live_cases || 41)) + ' cases)</h4>' +
         '<table class="bench-table"><thead><tr><th>Suite</th><th>Cases</th><th>Measured Score</th><th>P50 Latency</th></tr></thead><tbody>' + liveRows + "</tbody></table></div>";
     } catch (err) {
       body.innerHTML = '<div class="empty-state"><h3>Benchmarks unavailable</h3><p>' + escapeHtml(err.message) + "</p></div>";
