@@ -401,6 +401,58 @@ def fix_hindi_passive_watch(text: str) -> str:
     return re.sub(r"नज(?:र|़र)\s+रखी\s+गई(?:\s+है)?", "नजर रखें", text)
 
 
+# v13.5: Mayura renders the English imperative "watch X before buying" as a past or passive
+# form ("was watched", "was reported") in several Indian languages. A pre-buy verdict tells
+# the reader to watch, so each ending becomes the imperative, as Hindi '... पर नजर रखें'.
+_VERDICT_WATCH_FIXES: dict[str, list[tuple[str, str]]] = {
+    "ta-IN": [
+        (r"கண்காணித்தன", "கண்காணியுங்கள்"),
+        (r"கண்காணிக்கப்பட்டது", "கண்காணியுங்கள்"),
+        (r"கண்காணிக்கப்பட்டன", "கண்காணியுங்கள்"),
+        (r"கவனிக்கப்பட்டது", "கவனியுங்கள்"),
+    ],
+    "kn-IN": [
+        (r"ಗಮನಿಸಲಾಯಿತು", "ಗಮನಿಸಿ"),
+        (r"ಗಮನಿಸಲಾಗಿದೆ", "ಗಮನಿಸಿ"),
+    ],
+    "mr-IN": [
+        (r"लक्ष\s+ठेवले(?:\s+गेले)?", "लक्ष ठेवा"),
+        (r"लक्ष\s+ठेवण्यात\s+आले", "लक्ष ठेवा"),
+        (r"नजर\s+ठेवली(?:\s+गेली)?", "नजर ठेवा"),
+    ],
+    "gu-IN": [
+        (r"નજર\s+રાખવામાં\s+આવી(?:\s+હતી)?", "નજર રાખો"),
+        (r"નજર\s+રાખવામાં\s+આવી\s+છે", "નજર રાખો"),
+    ],
+    "od-IN": [
+        (r"ନଜର\s+ରଖାଯାଇଥିଲା", "ନଜର ରଖନ୍ତୁ"),
+        (r"ନଜର\s+ରଖାଯାଇଛି", "ନଜର ରଖନ୍ତୁ"),
+    ],
+    "bn-IN": [
+        (r"বৃদ্ধির\s+খবর\s+পাও(?:\u09df|\u09af\u09bc|\u09af)া\s+গেছে", "বৃদ্ধির দিকে নজর রাখুন"),
+        (r"নজর\s+রাখা\s+হ(?:\u09df|\u09af\u09bc|\u09af)েছে", "নজর রাখুন"),
+        (r"লক্ষ্য\s+রাখা\s+হ(?:\u09df|\u09af\u09bc|\u09af)েছে", "লক্ষ্য রাখুন"),
+    ],
+    "ml-IN": [
+        (r"റിപ്പോർട്ട്\s+ചെയ്യപ്പെട്ടു", "ശ്രദ്ധിക്കുക"),
+        (r"നിരീക്ഷിക്കപ്പെട്ടു", "നിരീക്ഷിക്കുക"),
+        (r"ശ്രദ്ധിക്കപ്പെട്ടു", "ശ്രദ്ധിക്കുക"),
+    ],
+    "hi-IN": [
+        (r"नज(?:र|़र)\s+रखी\s+गई(?:\s+है)?", "नजर रखें"),
+    ],
+}
+
+
+def fix_indic_verdict_watch_imperative(text: str, language_code: str) -> str:
+    """Turn past/passive 'watch' endings of a Before You Buy verdict into an instruction."""
+    if not text:
+        return text
+    for pat, repl in _VERDICT_WATCH_FIXES.get(language_code or "", []):
+        text = re.sub(pat, repl, text)
+    return text
+
+
 def repair_money_check_language(payload: dict[str, Any] | None, language_code: str | None = None) -> dict[str, Any] | None:
     """Apply Indic financial semantic repairs and cleanup to a Money Check payload (live or cached)."""
     if not isinstance(payload, dict):
@@ -415,6 +467,8 @@ def repair_money_check_language(payload: dict[str, Any] | None, language_code: s
             if lang == "hi-IN":
                 val = sanitize_hindi_wording(val, lang)
                 val = fix_hindi_passive_watch(val)
+            if key == "overall_verdict":
+                val = fix_indic_verdict_watch_imperative(val, lang)
             out[key] = val
     items = []
     for it in out.get("items") or []:
@@ -1946,10 +2000,50 @@ def clean_glued_footnote_markers(text: str) -> str:
     return _GLUED_PCT_FOOTNOTE_RE.sub(r"\1", cleaned)
 
 
+# v13.5: live TCS answers printed the growth arithmetic, e.g.
+# "a growth of 11.2% ((73,188 - 65,799) / 65,799 * 100 = 11.2%) [Page 8]".
+_ARITHMETIC_PAREN_RE = re.compile(
+    r"\s*[\(\[]\s*\(?\s*[\d,]+(?:\.\d+)?\s*[\-\u2212\u2013]\s*[\d,]+(?:\.\d+)?\s*\)?\s*"
+    r"[/\u00f7]\s*[\d,]+(?:\.\d+)?\s*(?:[*\u00d7xX]\s*100\s*)?"
+    r"(?:=|\u2248|\u2248)\s*[\-\u2212]?\d+(?:\.\d+)?\s*%?\s*[\)\]]"
+)
+_ARITHMETIC_INLINE_RE = re.compile(
+    r"\s*[\(\[]?\s*\(\s*[\d,]+(?:\.\d+)?\s*[\-\u2212\u2013]\s*[\d,]+(?:\.\d+)?\s*\)\s*"
+    r"[/\u00f7]\s*[\d,]+(?:\.\d+)?\s*[*\u00d7xX]\s*100\s*=\s*[\-\u2212]?\d+(?:\.\d+)?\s*%\s*[\)\]]?"
+)
+
+
+def strip_growth_arithmetic(text: str) -> str:
+    """Drop printed growth formulas such as "((73,188 - 65,799) / 65,799 * 100 = 11.2%)"."""
+    if not text or "=" not in text:
+        return text
+    out = _ARITHMETIC_PAREN_RE.sub("", text)
+    out = _ARITHMETIC_INLINE_RE.sub("", out)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r"\s+([,.;:।])", r"\1", out)
+    return out
+
+
+def _strip_arithmetic_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return payload
+    out = payload
+    for key in ("answer", "spoken_summary"):
+        val = out.get(key)
+        if isinstance(val, str) and "=" in val:
+            cleaned = strip_growth_arithmetic(val)
+            if cleaned != val:
+                if out is payload:
+                    out = dict(payload)
+                out[key] = cleaned
+    return out
+
+
 def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[str, Any]:
     """Restore 1-decimal table precision, strip citations on abstentions, deduplicate, and drop unsupported pages."""
     if not isinstance(payload, dict):
         return payload
+    payload = _strip_arithmetic_fields(payload)
     if payload.get("abstained"):
         out = dict(payload)
         out["citations"] = []
@@ -2039,7 +2133,7 @@ def refine_ask_payload(payload: dict[str, Any], index: "FilingIndex") -> dict[st
             if revised != before:
                 out[key] = revised
                 _cite_pages_added_by_grounding(out, before, revised, index)
-        return out
+        return _strip_arithmetic_fields(out)
     except Exception:
         return payload
 
@@ -4838,6 +4932,60 @@ def normalize_decimal_commas(source: str, translated: str) -> str:
 
 # A bare marker followed by a decimal point ("9901.5") is a real number, not a dropped marker.
 _BARE_MARKER_RE = re.compile(r"(?<![\d\[])(99\d{2})(?![\d\]]|\.\d)")
+
+
+# v13.5: Mayura sometimes drops a bracket of a [[99NN]] marker and glues it to the next
+# figure: live Tamil red flags showed "[9901-3.6%]" (marker + "(3.6%)"). The strict marker
+# regex needs a closing bracket right after the four digits, so neither the restore step nor
+# has_placeholder_leak saw it. Markers are 9901 + position, so only 9901-9959 count here.
+_LOOSE_MARKER_PCT_RE = re.compile(
+    r"[\[\u27ea\u3010]+\s*(99[0-5]\d)\s*[\-\u2013\u2212]?\s*\(?\s*(\d+(?:\.\d+)?)\s*%\s*\)?\s*[\]\u27eb\u3011]*"
+)
+_LOOSE_MARKER_BRACKET_RE = re.compile(r"[\[\u27ea\u3010]+\s*(99[0-5]\d)\s*[\]\u27eb\u3011]*")
+_LOOSE_MARKER_GLUED_RE = re.compile(
+    r"(?<![\d.,\[])(99[0-5]\d)(?=\s*[\(\-\u2212]\s*\d+(?:\.\d+)?\s*%\)?)"
+)
+
+
+def has_loose_marker_leak(text: str) -> bool:
+    """True when a [[99NN]] translation marker leaked with a bracket dropped or glued to a figure."""
+    if not text:
+        return False
+    return bool(
+        _LOOSE_MARKER_PCT_RE.search(text)
+        or _LOOSE_MARKER_BRACKET_RE.search(text)
+        or _LOOSE_MARKER_GLUED_RE.search(text)
+    )
+
+
+def _loose_marker_term(num: str, terms: list[str] | None, text: str) -> str:
+    if terms:
+        idx = int(num) - 9901
+        if 0 <= idx < len(terms) and terms[idx].lower() not in text.lower():
+            return terms[idx]
+    return ""
+
+
+def repair_loose_marker_leaks(text: str, terms: list[str] | None = None) -> str:
+    """Remove leaked [[99NN]] markers of the loose forms, restoring the YoY/QoQ/fiscal term
+    when the marker position is known and the term is not already in the text.
+    "[9901-3.6%]" becomes "(3.6%)"."""
+    if not has_loose_marker_leak(text):
+        return text
+
+    def _pct(m: re.Match[str]) -> str:
+        term = _loose_marker_term(m.group(1), terms, text)
+        return (term + " " if term else "") + f"({m.group(2)}%)"
+
+    def _plain(m: re.Match[str]) -> str:
+        return _loose_marker_term(m.group(1), terms, text)
+
+    out = _LOOSE_MARKER_PCT_RE.sub(_pct, text)
+    out = _LOOSE_MARKER_BRACKET_RE.sub(_plain, out)
+    out = _LOOSE_MARKER_GLUED_RE.sub(_plain, out)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r"\(\s+", "(", out)
+    return out.strip()
 
 
 def restore_bare_period_markers(source: str, translated: str) -> str:
@@ -10106,13 +10254,205 @@ def localize_red_flags_spoken_fallback(spoken: str, lang: str, n_flags: int, pay
     return text.replace("வங்கி க்கான", "வங்கிக்கான")
 
 
+_NII_NONINT_RE = re.compile(
+    r"non[-\s]?interest\s+income|other\s+income|வட்டி\s+அல்லாத\s+வருமான|இதர\s+வருமான|"
+    r"गैर[-\s]?ब्याज\s+आय|ब्याज\s+के\s+अलावा|अन्य\s+आय",
+    re.I,
+)
+_QOQ_TAG_RE = re.compile(r"QoQ|Q-o-Q|quarter[-\s]on[-\s]quarter|sequential|காலாண்டுக்கு\s+காலாண்டு|முந்தைய\s+காலாண்டை\s+விட", re.I)
+_YOY_TAG_RE = re.compile(r"YoY|Y-o-Y|year[-\s]on[-\s]year|year[-\s]over[-\s]year", re.I)
+_DECLINE_WORD_RE = re.compile(
+    r"fell|fall|declin|decreas|drop|dip|contract|slid|குறைந்|சரிந்|சரிவு|வீழ்ச்சி|குறைவு|"
+    r"गिरावट|घटा|घटी|घटे|कमी",
+    re.I,
+)
+# Tamil decline -> rise, keeping tense/form.
+_TA_DECLINE_TO_RISE = [
+    (r"குறைந்துள்ளது", "உயர்ந்துள்ளது"),
+    (r"குறைந்தது", "உயர்ந்தது"),
+    (r"குறைந்து", "உயர்ந்து"),
+    (r"சரிந்துள்ளது", "உயர்ந்துள்ளது"),
+    (r"சரிந்தது", "உயர்ந்தது"),
+    (r"சரிவைக்\s+கண்டுள்ளது", "உயர்வைக் கண்டுள்ளது"),
+    (r"சரிந்து", "உயர்ந்து"),
+    (r"வீழ்ச்சி", "உயர்வு"),
+    (r"சரிவு", "உயர்வு"),
+    (r"குறைவு", "உயர்வு"),
+]
+_EN_DECLINE_TO_RISE = [
+    (r"\bfell\b", "rose"), (r"\bdeclined\b", "rose"), (r"\bdecreased\b", "rose"),
+    (r"\bdropped\b", "rose"), (r"\bdipped\b", "rose"), (r"\bdecline\b", "rise"),
+    (r"\bfall\b", "rise"), (r"\bdecrease\b", "rise"), (r"\bdrop\b", "rise"), (r"\bdip\b", "rise"),
+]
+
+
+def _flag_text(flag: dict[str, Any]) -> str:
+    return " ".join(str(flag.get(k) or "") for k in ("title", "metric", "detail"))
+
+
+def _flip_decline_words(text: str, lang: str) -> str:
+    pairs = _TA_DECLINE_TO_RISE if lang == "ta-IN" else (_EN_DECLINE_TO_RISE if lang == "en-IN" else [])
+    for pat, rep in pairs:
+        text = re.sub(pat, rep, text, flags=re.I)
+    return text
+
+
+def repair_hdfc_noninterest_red_flags(payload: dict[str, Any]) -> dict[str, Any]:
+    """HDFC Bank Q2 FY27 page 4: non-interest income ₹13,830 crore rose 7.9% QoQ (from
+    ₹12,820 crore in Q1 FY27) and fell 3.6% YoY (from ₹14,350 crore in Q2 FY26).
+
+    - A flag saying non-interest income fell QoQ by (3.6%) mixes the YoY percentage and the
+      QoQ direction (cold live Tamil scan after the v13.4 deploy). It is rewritten to the
+      7.9% QoQ rise.
+    - A YoY-decline flag that compares ₹13,830 crore with "the previous quarter" ₹12,820 crore
+      names the wrong base; the YoY base is ₹14,350 crore (Q2 FY26).
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("flags"), list):
+        return payload
+    if "hdfc_bank" not in str(payload.get("filing_id") or ""):
+        return payload
+    lang = str(payload.get("language_code") or "en-IN")
+    out = dict(payload)
+    new_flags = []
+    changed = False
+    for flag in payload["flags"]:
+        if not isinstance(flag, dict):
+            new_flags.append(flag)
+            continue
+        f = dict(flag)
+        blob = _flag_text(f)
+        if _NII_NONINT_RE.search(blob):
+            qoq_fall = (
+                bool(_QOQ_TAG_RE.search(blob))
+                and not _YOY_TAG_RE.search(blob)
+                and bool(_DECLINE_WORD_RE.search(blob))
+                and bool(re.search(r"3\.6\s*%", ascii_digits(blob)))
+            )
+            if qoq_fall and lang in {"ta-IN", "en-IN"}:
+                for key in ("title", "metric", "detail"):
+                    if isinstance(f.get(key), str):
+                        v = _flip_decline_words(f[key], lang)
+                        v = re.sub(r"\(?\s*3\.6\s*%\s*\)?", "7.9%", v)
+                        f[key] = v
+                changed = True
+            detail = str(f.get("detail") or "")
+            if _YOY_TAG_RE.search(detail) and re.search(r"12,?820", ascii_digits(detail)):
+                fixed = detail
+                if lang == "ta-IN":
+                    fixed = re.sub(
+                        r"முந்தைய\s+காலாண்டில்\s+இது\s+₹?\s*12,820\s+கோடி",
+                        "கடந்த ஆண்டின் இதே காலாண்டில் (Q2 FY26) இது ₹14,350 கோடி",
+                        fixed,
+                    )
+                elif lang == "en-IN":
+                    fixed = re.sub(
+                        r"(?:the\s+)?(?:previous|prior|preceding)\s+quarter(?:'s)?(\s+(?:figure\s+)?(?:of\s+)?)₹?\s*12,820\s+crore",
+                        r"₹14,350 crore in the same quarter last year (Q2 FY26)",
+                        fixed,
+                        flags=re.I,
+                    )
+                if fixed != detail:
+                    f["detail"] = fixed
+                    changed = True
+        new_flags.append(f)
+    out["flags"] = new_flags
+    summary = str(out.get("spoken_summary") or "")
+    if summary and lang in {"ta-IN", "en-IN"}:
+        # Summary clause: "non-interest income fell 3.6% QoQ".
+        pat = re.compile(
+            r"((?:non[-\s]?interest\s+income|வட்டி\s+அல்லாத\s+வருமான\S*)[^,.;]{0,60}?QoQ[^,.;]{0,30}|"
+            r"(?:non[-\s]?interest\s+income|வட்டி\s+அல்லாத\s+வருமான\S*)[^,.;]{0,60}?)"
+        )
+        parts = re.split(r"([,.;]\s*)", summary)
+        for i, part in enumerate(parts):
+            if (
+                _NII_NONINT_RE.search(part)
+                and _QOQ_TAG_RE.search(part)
+                and not _YOY_TAG_RE.search(part)
+                and _DECLINE_WORD_RE.search(part)
+                and re.search(r"3\.6\s*%", part)
+            ):
+                parts[i] = re.sub(r"\(?\s*3\.6\s*%\s*\)?", "7.9%", _flip_decline_words(part, lang))
+                changed = True
+        out["spoken_summary"] = "".join(parts)
+    if changed:
+        g = dict(out.get("grounding") or {})
+        g["noninterest_period_corrected"] = True
+        out["grounding"] = g
+    return out
+
+
+_TA_PRETAX_PREFIX_NII_RE = re.compile(r"லாபத்திற்கு\s+முந்தைய\s+(?=வட்டி\s+அல்லாத\s+வருமான)")
+
+
+def fix_tamil_pretax_prefix_on_noninterest(text: str) -> str:
+    """Cold live Tamil scan: 'லாபத்திற்கு முந்தைய வட்டி அல்லாத வருமானத்தில் QoQ வீழ்ச்சி'
+    prefixes "profit before" to non-interest income. Drop the stray prefix."""
+    if not text:
+        return text
+    return _TA_PRETAX_PREFIX_NII_RE.sub("", text)
+
+
+def repair_red_flags_marker_leaks(payload: dict[str, Any]) -> dict[str, Any]:
+    """Strip leaked translation markers from every red-flag text field."""
+    if not isinstance(payload, dict):
+        return payload
+    out = dict(payload)
+    leaked = False
+    flags = []
+    for flag in out.get("flags") or []:
+        if not isinstance(flag, dict):
+            flags.append(flag)
+            continue
+        f = dict(flag)
+        for key in ("title", "metric", "detail"):
+            if isinstance(f.get(key), str) and has_loose_marker_leak(f[key]):
+                leaked = True
+                f[key] = repair_loose_marker_leaks(f[key])
+        flags.append(f)
+    if isinstance(out.get("flags"), list):
+        out["flags"] = flags
+    if isinstance(out.get("spoken_summary"), str) and has_loose_marker_leak(out["spoken_summary"]):
+        leaked = True
+        out["spoken_summary"] = repair_loose_marker_leaks(out["spoken_summary"])
+    if leaked:
+        g = dict(out.get("grounding") or {})
+        g["placeholder_leak_repaired"] = True
+        out["grounding"] = g
+    return out
+
+
+def red_flags_payload_has_marker_leak(payload: dict[str, Any] | None) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    texts = [str(payload.get("spoken_summary") or "")]
+    for flag in payload.get("flags") or []:
+        if isinstance(flag, dict):
+            texts.extend(str(flag.get(k) or "") for k in ("title", "metric", "detail"))
+    return any(has_placeholder_leak(t) or has_loose_marker_leak(t) for t in texts)
+
+
 def refine_red_flags_payload(payload: dict[str, Any], page_texts: dict[int, str] | None = None) -> dict[str, Any]:
     """Direction check, citation fixes, native-script glossary repair, and current-quarter grounding."""
-    out = verify_red_flags_direction(payload)
+    out = repair_red_flags_marker_leaks(payload)
+    out = verify_red_flags_direction(out)
     out = fix_red_flag_titles(out)
     out = correct_red_flag_pages(out, page_texts)
     out = repair_red_flags_language(out)
     out = guard_red_flag_comparison_period(out)
+    if str(out.get("language_code") or "") == "ta-IN" and isinstance(out.get("flags"), list):
+        fixed_flags = []
+        for flag in out["flags"]:
+            if isinstance(flag, dict):
+                flag = dict(flag)
+                for key in ("title", "metric", "detail"):
+                    if isinstance(flag.get(key), str):
+                        flag[key] = fix_tamil_pretax_prefix_on_noninterest(flag[key])
+            fixed_flags.append(flag)
+        out = {**out, "flags": fixed_flags}
+    out = repair_hdfc_noninterest_red_flags(out)
+    # Last line of defence: a marker leak that survived repair is removed outright.
+    out = repair_red_flags_marker_leaks(out)
     return out
 
 

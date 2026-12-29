@@ -60,6 +60,8 @@ from backend.rag import (
     detect_question_language,
     verify_red_flags_direction,
     refine_red_flags_payload,
+    red_flags_payload_has_marker_leak,
+    repair_red_flags_marker_leaks,
     label_trace_for_parser,
     verify_scorecard_direction,
     score_filing_prism,
@@ -2105,7 +2107,7 @@ async def red_flags(req: RedFlagsRequest, request: Request) -> dict[str, Any]:
         # v12.5 P1: also fix citation pages and contradictory titles.
         # P0.3: a cached non-English scan that is still Latin-heavy (Roman Hinglish) is not served.
         refined = refine_red_flags_payload(hit, await _filing_pages_or_none(req.filing_id))
-        if not is_latin_heavy_red_flags_payload(refined, req.language_code):
+        if not is_latin_heavy_red_flags_payload(refined, req.language_code) and not red_flags_payload_has_marker_leak(refined):
             return refined
     idx = await _get_index(req.filing_id)
     client = _get_sarvam_client()
@@ -2118,7 +2120,13 @@ async def red_flags(req: RedFlagsRequest, request: Request) -> dict[str, Any]:
             raise
         res = await scan_red_flags(idx, language_code=req.language_code, client=SarvamClient(api_key=""))
     payload = refine_red_flags_payload(asdict(res), await _filing_pages_or_none(req.filing_id))
-    if _is_live_response(payload):
+    if red_flags_payload_has_marker_leak(payload):
+        # v13.5: never serve a scan that still leaks a translation marker; use the grounded
+        # extractive scan instead, which is not cached.
+        res = await scan_red_flags(idx, language_code=req.language_code, client=SarvamClient(api_key=""))
+        payload = refine_red_flags_payload(asdict(res), await _filing_pages_or_none(req.filing_id))
+        payload = repair_red_flags_marker_leaks(payload)
+    if _is_live_response(payload) and not red_flags_payload_has_marker_leak(payload):
         demo_cache.put("red-flags", req.filing_id, "", req.language_code, payload)
     return payload
 

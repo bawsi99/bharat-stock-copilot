@@ -23,6 +23,7 @@ from backend.rag import (
     has_expected_script,
     is_latin_heavy_red_flags_payload,
     looks_like_raw_json,
+    red_flags_payload_has_marker_leak,
 )
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -106,6 +107,9 @@ def is_valid_cacheable_response(
                 return False
             combined_parts.append(f"{title} {detail}")
         if not has_expected_script(" ".join(combined_parts), lang):
+            return False
+        # v13.5: never cache or serve red flags that leak a translation marker such as "[9901-3.6%]".
+        if red_flags_payload_has_marker_leak(response):
             return False
         # P0.3: never cache Roman Hinglish or other Latin-heavy non-English red flags.
         if is_latin_heavy_red_flags_payload(
