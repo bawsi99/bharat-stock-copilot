@@ -891,16 +891,16 @@ async def sarvam_voice_agent_proxy(path: str, request: Request) -> Response:
     ip = client_ip(request.headers, request.client.host if request.client else None)
     allowed, reason, retry_after = voice_agent_limiter.check_and_consume(ip)
     if not allowed:
+        va_lang = await _resolve_request_language(request)
         return JSONResponse(
             status_code=429,
             content={
-                "detail": (
-                    "The live voice analyst has reached its demo call limit for now. "
-                    "You can still ask Bhav by voice with the microphone in the composer."
-                ),
+                "detail": rate_limit_message_for_language(va_lang, voice_agent=True),
+                "language_code": va_lang,
                 "error": "rate_limited",
                 "reason": reason,
                 "retry_after_seconds": retry_after,
+                "cached_samples_available": True,
             },
             headers={**origin_headers, "Retry-After": str(retry_after)},
         )
@@ -1640,20 +1640,156 @@ RATE_LIMIT_MESSAGE = (
     "Try the instant sample queries (they always work), or come back later."
 )
 
+RATE_LIMIT_MESSAGES: dict[str, str] = {
+    "en-IN": RATE_LIMIT_MESSAGE,
+    "hi-IN": (
+        "नए सवालों की लाइव डेमो सीमा पूरी हो गई है। "
+        "तुरंत चलने वाले सैंपल सवाल आज़माएं (वे हमेशा काम करते हैं), या थोड़ी देर बाद फिर आएं।"
+    ),
+    "ta-IN": (
+        "புதிய கேள்விகளுக்கான நேரடி டெமோ வரம்பு முடிந்துவிட்டது. "
+        "உடனடி மாதிரி கேள்விகளை முயற்சிக்கவும் (அவை எப்போதும் வேலை செய்யும்), அல்லது சிறிது நேரம் கழித்து வாருங்கள்."
+    ),
+    "te-IN": (
+        "కొత్త ప్రశ్నలకు లైవ్ డెమో పరిమితి పూర్తయింది. "
+        "తక్షణ శాంపిల్ ప్రశ్నలను ప్రయత్నించండి (అవి ఎప్పుడూ పనిచేస్తాయి), లేదా కాసేపటి తర్వాత మళ్లీ రండి."
+    ),
+    "kn-IN": (
+        "ಹೊಸ ಪ್ರಶ್ನೆಗಳ ಲೈವ್ ಡೆಮೊ ಮಿತಿ ಮುಗಿದಿದೆ. "
+        "ತಕ್ಷಣದ ಮಾದರಿ ಪ್ರಶ್ನೆಗಳನ್ನು ಪ್ರಯತ್ನಿಸಿ (ಅವು ಯಾವಾಗಲೂ ಕೆಲಸ ಮಾಡುತ್ತವೆ), ಅಥವಾ ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಬನ್ನಿ."
+    ),
+    "mr-IN": (
+        "नवीन प्रश्नांसाठी लाइव्ह डेमो मर्यादा पूर्ण झाली आहे. "
+        "झटपट नमुना प्रश्न वापरून पहा (ते नेहमी चालतात), किंवा थोड्या वेळाने परत या."
+    ),
+    "bn-IN": (
+        "নতুন প্রশ্নের লাইভ ডেমো সীমা শেষ হয়ে গেছে। "
+        "তাৎক্ষণিক নমুনা প্রশ্নগুলো চেষ্টা করুন (এগুলো সবসময় কাজ করে), অথবা কিছুক্ষণ পর আবার আসুন।"
+    ),
+    "gu-IN": (
+        "નવા પ્રશ્નોની લાઇવ ડેમો મર્યાદા પૂરી થઈ ગઈ છે. "
+        "તરત ચાલતા નમૂના પ્રશ્નો અજમાવો (તે હંમેશા કામ કરે છે), અથવા થોડી વાર પછી ફરી આવો."
+    ),
+    "ml-IN": (
+        "പുതിയ ചോദ്യങ്ങൾക്കുള്ള ലൈവ് ഡെമോ പരിധി പൂർത്തിയായി. "
+        "ഉടനടി പ്രവർത്തിക്കുന്ന സാമ്പിൾ ചോദ്യങ്ങൾ പരീക്ഷിക്കുക (അവ എപ്പോഴും പ്രവർത്തിക്കും), അല്ലെങ്കിൽ അല്പസമയത്തിന് ശേഷം വരൂ."
+    ),
+    "pa-IN": (
+        "ਨਵੇਂ ਸਵਾਲਾਂ ਦੀ ਲਾਈਵ ਡੈਮੋ ਸੀਮਾ ਪੂਰੀ ਹੋ ਗਈ ਹੈ। "
+        "ਤੁਰੰਤ ਚੱਲਣ ਵਾਲੇ ਸੈਂਪਲ ਸਵਾਲ ਅਜ਼ਮਾਓ (ਉਹ ਹਮੇਸ਼ਾ ਕੰਮ ਕਰਦੇ ਹਨ), ਜਾਂ ਕੁਝ ਦੇਰ ਬਾਅਦ ਮੁੜ ਆਓ।"
+    ),
+    "od-IN": (
+        "ନୂଆ ପ୍ରଶ୍ନ ପାଇଁ ଲାଇଭ୍ ଡେମୋ ସୀମା ଶେଷ ହୋଇଯାଇଛି। "
+        "ତୁରନ୍ତ ଚାଲୁଥିବା ନମୁନା ପ୍ରଶ୍ନଗୁଡ଼ିକୁ ଚେଷ୍ଟା କରନ୍ତୁ (ସେଗୁଡ଼ିକ ସବୁବେଳେ କାମ କରେ), କିମ୍ବା କିଛି ସମୟ ପରେ ଆସନ୍ତୁ।"
+    ),
+}
+
+VOICE_AGENT_RATE_LIMIT_MESSAGES: dict[str, str] = {
+    "en-IN": (
+        "The live voice analyst has reached its demo call limit for now. "
+        "You can still ask Bhav by voice with the microphone in the composer, or try the instant samples."
+    ),
+    "hi-IN": (
+        "लाइव वॉइस एनालिस्ट की डेमो कॉल सीमा अभी पूरी हो गई है। "
+        "आप कंपोज़र के माइक्रोफ़ोन से आवाज़ में सवाल पूछ सकते हैं या तुरंत चलने वाले सैंपल आज़मा सकते हैं।"
+    ),
+    "ta-IN": (
+        "நேரடி குரல் ஆய்வாளரின் டெமோ அழைப்பு வரம்பு தற்போது முடிந்துவிட்டது. "
+        "மைக்ரோஃபோன் மூலம் கேள்வி கேட்கலாம் அல்லது உடனடி மாதிரிகளை முயற்சிக்கலாம்."
+    ),
+    "te-IN": (
+        "లైవ్ వాయిస్ అనలిస్ట్ డెమో కాల్ పరిమితి ప్రస్తుతానికి పూర్తయింది. "
+        "మీరు మైక్రోఫోన్‌తో ప్రశ్నలు అడగవచ్చు లేదా తక్షణ శాంపిల్స్ ప్రయత్నించవచ్చు."
+    ),
+    "kn-IN": (
+        "ಲೈವ್ ವಾಯ್ಸ್ ಅನಲಿಸ್ಟ್ ಡೆಮೊ ಕರೆ ಮಿತಿ ಸದ್ಯಕ್ಕೆ ಮುಗಿದಿದೆ. "
+        "ನೀವು ಮೈಕ್ರೊಫೋನ್ ಮೂಲಕ ಪ್ರಶ್ನೆ ಕೇಳಬಹುದು ಅಥವಾ ತಕ್ಷಣದ ಮಾದರಿಗಳನ್ನು ಪ್ರಯತ್ನಿಸಬಹುದು."
+    ),
+    "mr-IN": (
+        "लाइव्ह व्हॉइस अॅनालिस्टची डेमो कॉल मर्यादा सध्या पूर्ण झाली आहे. "
+        "तुम्ही मायक्रोफोनने प्रश्न विचारू शकता किंवा झटपट नमुने वापरून पाहू शकता."
+    ),
+    "bn-IN": (
+        "লাইভ ভয়েস অ্যানালিস্টের ডেমো কল সীমা আপাতত শেষ হয়েছে। "
+        "আপনি মাইক্রোফোনে প্রশ্ন করতে পারেন অথবা তাৎক্ষণিক নমুনাগুলো চেষ্টা করতে পারেন।"
+    ),
+    "gu-IN": (
+        "લાઇવ વૉઇસ એનાલિસ્ટની ડેમો કૉલ મર્યાદા હાલ પૂરી થઈ ગઈ છે. "
+        "તમે માઇક્રોફોનથી પ્રશ્ન પૂછી શકો છો અથવા તરત ચાલતા નમૂનાઓ અજમાવી શકો છો."
+    ),
+    "ml-IN": (
+        "ലൈവ് വോയ്സ് അനലിസ്റ്റിന്റെ ഡെമോ കോൾ പരിധി ഇപ്പോൾ പൂർത്തിയായി. "
+        "മൈക്രോഫോൺ വഴി ചോദിക്കാം അല്ലെങ്കിൽ സാമ്പിൾ ചോദ്യങ്ങൾ പരീക്ഷിക്കാം."
+    ),
+    "pa-IN": (
+        "ਲਾਈਵ ਵਾਇਸ ਐਨਾਲਿਸਟ ਦੀ ਡੈਮੋ ਕਾਲ ਸੀਮਾ ਹੁਣ ਲਈ ਪੂਰੀ ਹੋ ਗਈ ਹੈ। "
+        "ਤੁਸੀਂ ਮਾਈਕ੍ਰੋਫ਼ੋਨ ਨਾਲ ਸਵਾਲ ਪੁੱਛ ਸਕਦੇ ਹੋ ਜਾਂ ਤੁਰੰਤ ਸੈਂਪਲ ਅਜ਼ਮਾ ਸਕਦੇ ਹੋ।"
+    ),
+    "od-IN": (
+        "ଲାଇଭ୍ ଭଏସ୍ ଆନାଲିଷ୍ଟର ଡେମୋ କଲ୍ ସୀମା ଏବେ ପାଇଁ ଶେଷ ହୋଇଛି। "
+        "ଆପଣ ମାଇକ୍ରୋଫୋନ୍ ମାଧ୍ୟମରେ ପ୍ରଶ୍ନ ପଚାରିପାରିବେ କିମ୍ବା ତୁରନ୍ତ ନମୁନା ଚେଷ୍ଟା କରିପାରିବେ।"
+    ),
+}
+
+_LANG_PREFIX_TO_CODE: dict[str, str] = {
+    code.split("-")[0].lower(): code for code in RATE_LIMIT_MESSAGES
+}
+
+
+def normalize_rate_limit_language(lang: str | None) -> str:
+    raw = str(lang or "").strip()
+    if raw in RATE_LIMIT_MESSAGES:
+        return raw
+    prefix = raw.split(",")[0].split(";")[0].split("-")[0].strip().lower()
+    return _LANG_PREFIX_TO_CODE.get(prefix, "en-IN")
+
+
+def rate_limit_message_for_language(language_code: str | None = None, *, voice_agent: bool = False) -> str:
+    lang = normalize_rate_limit_language(language_code)
+    table = VOICE_AGENT_RATE_LIMIT_MESSAGES if voice_agent else RATE_LIMIT_MESSAGES
+    return table.get(lang, table["en-IN"])
+
+
+async def _resolve_request_language(request: Request, explicit: str | None = None) -> str:
+    if explicit:
+        return normalize_rate_limit_language(explicit)
+    qp = request.query_params
+    for key in ("language_code", "lang"):
+        if qp.get(key):
+            return normalize_rate_limit_language(qp.get(key))
+    hdr = request.headers.get("x-bhav-language") or request.headers.get("accept-language")
+    try:
+        ctype = (request.headers.get("content-type") or "").lower()
+        if "application/json" in ctype:
+            body = await request.json()
+            if isinstance(body, dict):
+                body_lang = body.get("language_code") or body.get("target_language_code") or body.get("lang")
+                if body_lang:
+                    return normalize_rate_limit_language(str(body_lang))
+    except Exception:
+        pass
+    if hdr:
+        return normalize_rate_limit_language(hdr)
+    return "en-IN"
+
 
 class LiveLimitExceeded(HTTPException):
-    def __init__(self, reason: str, retry_after: int) -> None:
-        super().__init__(status_code=429, detail=RATE_LIMIT_MESSAGE)
+    def __init__(self, reason: str, retry_after: int, language_code: str | None = None) -> None:
+        self.language_code = normalize_rate_limit_language(language_code) if language_code else None
+        super().__init__(status_code=429, detail=rate_limit_message_for_language(self.language_code))
         self.reason = reason
         self.retry_after = retry_after
 
 
 @app.exception_handler(LiveLimitExceeded)
 async def _live_limit_handler(request: Request, exc: LiveLimitExceeded) -> JSONResponse:
+    lang = await _resolve_request_language(request, exc.language_code)
+    msg = rate_limit_message_for_language(lang)
     return JSONResponse(
         status_code=429,
         content={
-            "detail": RATE_LIMIT_MESSAGE,
+            "detail": msg,
+            "language_code": lang,
             "error": "rate_limited",
             "reason": exc.reason,
             "retry_after_seconds": exc.retry_after,
@@ -1663,12 +1799,12 @@ async def _live_limit_handler(request: Request, exc: LiveLimitExceeded) -> JSONR
     )
 
 
-def _reserve_live_call(request: Request, cost: int = 1) -> None:
+def _reserve_live_call(request: Request, cost: int = 1, language_code: str | None = None) -> None:
     """Consume live-call quota for this client, or raise HTTP 429."""
     ip = client_ip(request.headers, request.client.host if request.client else None)
     allowed, reason, retry_after = live_limiter.check_and_consume(ip, cost=cost)
     if not allowed:
-        raise LiveLimitExceeded(reason, retry_after)
+        raise LiveLimitExceeded(reason, retry_after, language_code=language_code)
 
 
 def _is_live_response(payload: dict[str, Any]) -> bool:
