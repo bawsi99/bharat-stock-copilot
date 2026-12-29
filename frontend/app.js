@@ -337,6 +337,17 @@
     s = s.replace(/\bYoY\b/g, i18nT("plain.yoy", "from last year"));
     // Hindi (and similar) metrics already say "YoY से नीचे"; drop the doubled postposition.
     s = s.replace(/(पिछले साल से|पिछली तिमाही से)\s+से(?=\s|$|[।,.])/g, "$1");
+    // v13.3: a YoY replacement that itself ends in a postposition must not double the one after it
+    // (Tamil "கடந்த ஆண்டிலிருந்துஇலிருந்து").
+    s = s.replace(/(இலிருந்து|இருந்து|నుండి|నుంచి|ದಿಂದ|നിന്ന്|থেকে|ଠାରୁ|થી|ਤੋਂ|पासून|से)\s*\1/g, "$1");
+    s = s.replace(/ிலிருந்து\s*இலிருந்து/g, "ிலிருந்து");
+    // Other languages: the YoY replacement and the following postposition both mean "from".
+    s = s.replace(/(నుంచి|నుండి)\s+(నుంచి|నుండి)(?=\s)/g, "నుండి");
+    s = s.replace(/ದಿಂದ\s+ಇಂದ(?=\s)/g, "ಕ್ಕಿಂತ");
+    s = s.replace(/നിന്ന്\s+ൽ\s+നിന്ന്(?=\s)/g, "നിന്ന്");
+    s = s.replace(/তুলনায়\s+থেকে(?=\s)/g, "থেকে");
+    s = s.replace(/ଠାରୁ\s+ରୁ(?=\s)/g, "ରୁ");
+    s = s.replace(/(पासून)\s+\1(?=\s)/g, "$1");
     s = s.replace(/\bQoQ\b/g, i18nT("plain.qoq", "from last quarter"));
     s = s.replace(/कोष व्यापार लाभ/g, i18nT("plain.treasury", "gains from buying and selling government bonds"));
     if (lang !== "en-IN") {
@@ -3737,7 +3748,7 @@
     }
     const cite = '<button type="button" class="inline-cite" data-fid="' + escapeHtml(fid) + '" data-page="' + pg + '">' + escapeHtml(citePageLabel(pg)) + "</button>";
     const marginHtml = margin.metric
-      ? i18nT("invest.margin", " and margin trend (<strong>{margin}</strong>)", { margin: escapeHtml(margin.metric) })
+      ? i18nT("invest.margin", " and margin trend (<strong>{margin}</strong>)", { margin: escapeHtml(polishDisplayText(margin.metric)) })
       : "";
     return (
       sharePhrase +
@@ -3747,7 +3758,7 @@
         {
           amount: escapeHtml(fmt),
           company: escapeHtml(company),
-          watch: escapeHtml(watch.metric || i18nT("invest.watchFallback", "the main watch-out")),
+          watch: escapeHtml(polishDisplayText(watch.metric || i18nT("invest.watchFallback", "the main watch-out"))),
           cite: cite,
           margin: marginHtml,
         }

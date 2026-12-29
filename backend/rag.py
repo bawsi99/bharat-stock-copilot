@@ -274,13 +274,132 @@ def repair_money_check_pages(
     return out
 
 
+# v13.3: cached/live Indic margin metrics kept "3.3% YoY <postposition>", and the UI's
+# plain-language YoY replacement (itself ending in a postposition) doubled it, e.g. Tamil
+# "3.3% கடந்த ஆண்டிலிருந்துஇலிருந்து குறைவு". Rewrite the known metric naturally per language.
+_NIM_METRIC_LANG_HINTS: list[tuple[str, re.Pattern[str]]] = [
+    ("ta-IN", re.compile(r"இலிருந்து|குறைவு")),
+    ("te-IN", re.compile(r"నుండి|నుంచి|తగ్గింది")),
+    ("kn-IN", re.compile(r"ಇಂದ|ಕಡಿಮೆ")),
+    ("ml-IN", re.compile(r"നിന്ന്|കുറവ്")),
+    ("bn-IN", re.compile(r"থেকে|কম")),
+    ("od-IN", re.compile(r"ରୁ|ହ୍ରାସ")),
+    ("gu-IN", re.compile(r"થી|નીચે")),
+    ("pa-IN", re.compile(r"ਤੋਂ|ਘੱਟ")),
+    ("mr-IN", re.compile(r"पासून|पेक्षा")),
+    ("hi-IN", re.compile(r"से नीचे|से")),
+]
+_DOUBLED_POSTPOSITION_RE = re.compile(
+    r"(இலிருந்து|இருந்து|నుండి|నుంచి|ದಿಂದ|നിന്ന്|থেকে|ଠାରୁ|થી|ਤੋਂ|पासून|से)\s*\1"
+)
+
+
+def collapse_doubled_postpositions(text: str) -> str:
+    """v13.3: 'இலிருந்துஇலிருந்து' / 'से से' -> a single postposition."""
+    if not text:
+        return text
+    # Tamil: "ஆண்டிலிருந்து" ends in the vowel-sign form "ிலிருந்து"; a following independent
+    # "இலிருந்து" repeats it ("ஆண்டிலிருந்துஇலிருந்து").
+    text = re.sub(r"ிலிருந்து\s*இலிருந்து", "ிலிருந்து", text)
+    prev = None
+    out = text
+    while prev != out:
+        prev = out
+        out = _DOUBLED_POSTPOSITION_RE.sub(r"\1", out)
+    return out
+
+
+def repair_nim_metric_yoy(metric: str, language_code: str) -> str:
+    """v13.3: localize a leftover 'YoY' inside the NIM margin metric of an Indic scorecard."""
+    if not metric or language_code == "en-IN":
+        return metric
+    if "3.16%" in metric and "3.3%" in metric and re.search(r"\bYoY\b", metric):
+        lang = language_code if language_code in _SCORECARD_METRIC_GLOSSARY["NIM 3.16% (down from 3.3% YoY)"] else None
+        if lang is None:
+            for cand, hint in _NIM_METRIC_LANG_HINTS:
+                if hint.search(metric):
+                    lang = cand
+                    break
+        if lang:
+            return _SCORECARD_METRIC_GLOSSARY["NIM 3.16% (down from 3.3% YoY)"][lang]
+    return collapse_doubled_postpositions(metric)
+
+
+_PRIOR_NIM_PAGE = 14
+_PAGE_CITE_3_RE = re.compile(
+    rf"(?P<open>\[\s*)?(?P<word>{_LOCALIZED_PAGE_WORD})\s*(?P<num>3|३|৩|૩|੩|୩|௩|౩|೩|൩)(?!\d|[.,]\d)(?P<close>\s*\])?",
+    re.IGNORECASE,
+)
+
+
+def repair_nim_prior_year_page(detail: str, filing_id: str) -> str:
+    """v13.3: HDFC's prior-year 3.3% NIM is on Page 14, the current 3.16% on Page 3.
+
+    Cite both pages on the margin detail when it only cites Page 3.
+    """
+    if not detail or filing_id != "hdfc_bank_q2_fy27":
+        return detail
+    if "3.3%" not in detail and "३.३%" not in detail:
+        return detail
+    if re.search(r"(?<!\d)14(?!\d)", detail):
+        return detail
+    matches = list(_PAGE_CITE_3_RE.finditer(detail))
+    if not matches:
+        return detail
+    m = matches[-1]
+    word = m.group("word")
+    rest = detail[m.end():]
+    if m.group("open") and not m.group("close"):
+        # "[Page 3, Page 4]": add Page 14 inside the existing bracket.
+        close = rest.find("]")
+        if close != -1:
+            return detail[: m.end()] + f", {word} {_PRIOR_NIM_PAGE}" + rest[: close + 1] + rest[close + 1:]
+    if m.group("open") or m.group("close"):
+        repl = f"[{word} 3, {word} {_PRIOR_NIM_PAGE}]"
+    else:
+        repl = f"{word} 3, {word} {_PRIOR_NIM_PAGE}"
+    return detail[: m.start()] + repl + rest
+
+
+def repair_money_check_nim_pages(payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """v13.3: cite Page 14 (prior-year NIM) alongside Page 3 on the HDFC margin card."""
+    if not isinstance(payload, dict):
+        return payload
+    fid = str(payload.get("filing_id") or "")
+    items = payload.get("items")
+    if fid != "hdfc_bank_q2_fy27" or not isinstance(items, list):
+        return payload
+    out = dict(payload)
+    new_items = []
+    for it in items:
+        if isinstance(it, dict) and it.get("key") == "margins" and isinstance(it.get("detail"), str):
+            it = dict(it)
+            fixed = repair_nim_prior_year_page(it["detail"], fid)
+            it["detail"] = fixed
+            if re.search(r"(?<!\d)14(?!\d)", fixed) and "3.3%" in fixed:
+                cites = [dict(c) if isinstance(c, dict) else c for c in (out.get("citations") or [])]
+                if cites and not any(isinstance(c, dict) and c.get("page") == _PRIOR_NIM_PAGE for c in cites):
+                    cites.append({
+                        "page": _PRIOR_NIM_PAGE,
+                        "chunk_id": "hdfc_bank_q2_fy27_p14_c0",
+                        "score": 1.0,
+                        "snippet": "Net interest margin (NIM): Q2 Sep'25 3.3%; Q2 Sep'26 3.2%.",
+                        "filing_id": fid,
+                        "company": str(out.get("company") or "HDFC Bank"),
+                    })
+                    out["citations"] = cites
+        new_items.append(it)
+    out["items"] = new_items
+    return out
+
+
 def repair_money_check_language(payload: dict[str, Any] | None, language_code: str | None = None) -> dict[str, Any] | None:
     """Apply Indic financial semantic repairs and cleanup to a Money Check payload (live or cached)."""
     if not isinstance(payload, dict):
         return payload
     lang = language_code or str(payload.get("language_code") or "en-IN")
     if lang == "en-IN":
-        return payload
+        return repair_money_check_nim_pages(payload)
     out = dict(payload)
     for key in ("overall_verdict", "spoken_summary"):
         if isinstance(out.get(key), str):
@@ -299,9 +418,12 @@ def repair_money_check_language(payload: dict[str, Any] | None, language_code: s
                 val = repair_indic_financial_semantics(item[key], lang, item[key])
                 if lang == "hi-IN":
                     val = sanitize_hindi_wording(val, lang)
-                item[key] = val
+                item[key] = collapse_doubled_postpositions(val)
+        if isinstance(item.get("metric"), str):
+            item["metric"] = repair_nim_metric_yoy(item["metric"], lang)
         items.append(item)
     out["items"] = items
+    out = repair_money_check_nim_pages(out)
     return out
 
 
@@ -808,6 +930,82 @@ def _extract_comparative_yoy_from_table(table_md: str) -> list[tuple[str, float,
         seen_metrics.add(metric_key)
         results.append((metric_key, curr_v, prev_v, yoy))
     return results
+
+
+_REASONING_START_RE = re.compile(
+    r"^\s*(?:i\s+need\s+to|i\s+should|i\s+will|i'll|i\s+must|let\s+me|let's|lets\s|wait\b|okay[,\s]|ok[,\s]|hmm+|first[,\s]+i\b|"
+    r"looking\s+at\s+the|the\s+user\s+(?:asks|wants|is\s+asking)|we\s+need\s+to|to\s+answer\s+this|"
+    r"मुझे\s+(?:ढूँ|खोज|देख)|पहले\s+मुझे|आइए|चलिए)",
+    re.IGNORECASE,
+)
+_REASONING_PHRASE_RE = re.compile(
+    r"\b(?:let\s+me\s+(?:double[-\s]?check|verify|check|be\s+more\s+precise|recompute|calculate)|i\s+need\s+to\s+(?:find|identify|look|compute|check|verify)|"
+    r"actually\s+let\s+me|wait\s*[-,]\s*the\s+user|double[-\s]?check:)\b|(?:^|\n)\s*wait\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def looks_like_model_reasoning(text: str) -> bool:
+    """v13.3: True when a model answer is visible chain-of-thought rather than a final answer."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    if _THINK_OPEN_RE.search(t) or _THINK_CLOSE_RE.search(t):
+        return True
+    if _REASONING_START_RE.search(t):
+        return True
+    if _REASONING_PHRASE_RE.search(t):
+        return True
+    return False
+
+
+def build_comparative_growth_answer(
+    question: str,
+    retrieved: list[tuple[Any, float]],
+    language_code: str = "en-IN",
+    company_name: str = "",
+) -> tuple[str, int] | None:
+    """v13.3: deterministic growth answer from comparative columns on a retrieved page."""
+    if not _GROWTH_QUERY_RE.search(question or ""):
+        return None
+    cited_order = sorted(retrieved, key=lambda cs: cs[0].page)
+    for chunk, _ in cited_order:
+        tables = list(getattr(chunk, "tables_md", None) or [])
+        if "|" in (getattr(chunk, "text", "") or ""):
+            tables.append(chunk.text)
+        for tbl in tables:
+            computed = _extract_comparative_yoy_from_table(tbl)
+            if not computed:
+                continue
+            chunk_text = (getattr(chunk, "text", "") or "") + "\n" + "\n".join(getattr(chunk, "tables_md", None) or [])
+            crore = bool(re.search(r"crore|करोड़", chunk_text, re.IGNORECASE))
+            hi = (language_code or "").lower() == "hi-in"
+            unit_en = " crore" if crore else ""
+            unit_hi = " करोड़" if crore else ""
+            who = re.sub(r"\s+(?:Q\d\s+)?FY\s?\d{2,4}\s+Results$", "", (company_name or "").strip(), flags=re.IGNORECASE)
+            parts: list[str] = []
+            for name, curr_v, prev_v, yoy in computed:
+                if hi:
+                    label = "रेवेन्यू फ्रॉम ऑपरेशंस" if name == "Revenue" else "शुद्ध लाभ"
+                    verb = "बढ़ा" if yoy >= 0 else "घटा"
+                    parts.append(
+                        f"{label} {curr_v:,.0f}{unit_hi} रहा, जो पिछले साल के {prev_v:,.0f}{unit_hi} से {abs(yoy):.1f}% {verb}"
+                    )
+                else:
+                    label = "revenue from operations" if name == "Revenue" else "net profit (profit for the period)"
+                    verb = "up" if yoy >= 0 else "down"
+                    parts.append(
+                        f"{label} was {curr_v:,.0f}{unit_en}, {verb} {abs(yoy):.1f}% YoY from {prev_v:,.0f}{unit_en}"
+                    )
+            if hi:
+                lead = f"{who} के" if who else ""
+                text = (lead + " तुलनात्मक आंकड़ों के अनुसार: ").lstrip() + "; ".join(parts) + f" [Page {chunk.page}]।"
+            else:
+                lead = f"{who}: " if who else ""
+                text = lead + "; ".join(parts) + f" [Page {chunk.page}]."
+                text = text[0].upper() + text[1:]
+            return text, int(chunk.page)
+    return None
 
 
 def enrich_comparative_growth(
@@ -1370,8 +1568,29 @@ def _recover_answer_field(raw: str) -> str | None:
     return text or None
 
 
+_THINK_BLOCK_RE = re.compile(r"<(think|thinking|reasoning)>.*?</\1>", re.IGNORECASE | re.DOTALL)
+_THINK_OPEN_RE = re.compile(r"<(think|thinking|reasoning)>", re.IGNORECASE)
+_THINK_CLOSE_RE = re.compile(r"</(think|thinking|reasoning)>", re.IGNORECASE)
+
+
+def strip_reasoning_blocks(raw: str) -> str:
+    """v13.3: drop <think>...</think> style reasoning so it is never parsed as the answer."""
+    if not raw or "<" not in raw:
+        return raw
+    out = _THINK_BLOCK_RE.sub("", raw)
+    # Unclosed opening tag: reasoning ran to the end (truncated) -> drop it.
+    m = _THINK_OPEN_RE.search(out)
+    if m:
+        out = out[: m.start()]
+    # Closing tag without an opening one: everything before it was reasoning.
+    closes = list(_THINK_CLOSE_RE.finditer(out))
+    if closes:
+        out = out[closes[-1].end():]
+    return out.strip()
+
+
 def _parse_llm_json(raw: str) -> dict[str, Any]:
-    raw = raw.strip()
+    raw = strip_reasoning_blocks(raw).strip()
     fence_re = re.compile(
         re.escape(FENCE_PREFIX) + r"(?:json)?\s*(\{.*\})\s*" + re.escape(FENCE_PREFIX),
         re.DOTALL,
@@ -2154,12 +2373,61 @@ async def answer_question(
     else:
         raise RuntimeError("SARVAM_API_KEY is required when offline_fallback=False.")
 
-    answer_text = str(parsed.get("answer", "")).strip()
+    # v13.3: never show model chain-of-thought. Retry once with a stricter instruction.
+    if sarvam.is_configured and looks_like_model_reasoning(strip_reasoning_blocks(str(parsed.get("answer", "")))):
+        strict_messages = messages + [
+            {
+                "role": "user",
+                "content": (
+                    "Your previous reply showed your working instead of a final answer. Do NOT write any reasoning, "
+                    "steps, verification, or commentary such as 'I need to', 'Let me', or 'Wait'. Return ONLY one valid "
+                    'JSON object: {"answer": "<final concise answer with figures and [Page N] citations>", '
+                    '"spoken_summary": "...", "cited_pages": [...], "abstained": false}.'
+                ),
+            },
+        ]
+        try:
+            strict_res = await sarvam.chat_completion(strict_messages, temperature=0.0)
+            strict_parsed = _parse_llm_json(strict_res.content)
+            strict_ans = strip_reasoning_blocks(str(strict_parsed.get("answer", ""))).strip()
+            if strict_ans and not looks_like_model_reasoning(strict_ans) and not looks_like_raw_json(strict_ans):
+                parsed = strict_parsed
+                model_used = strict_res.model
+        except Exception:
+            pass
+
+    answer_text = strip_reasoning_blocks(str(parsed.get("answer", ""))).strip()
     if looks_like_raw_json(answer_text):
         recovered = _recover_answer_field(answer_text)
         if recovered and not looks_like_raw_json(recovered):
             answer_text = recovered
-    spoken_summary = str(parsed.get("spoken_summary") or answer_text[:300]).strip()
+    reasoning_fallback_page: int | None = None
+    if looks_like_model_reasoning(answer_text):
+        built = build_comparative_growth_answer(question, retrieved, language_code, company_name)
+        if built:
+            answer_text, reasoning_fallback_page = built
+            parsed = dict(parsed)
+            parsed["cited_pages"] = [reasoning_fallback_page]
+            parsed["abstained"] = False
+            parsed["spoken_summary"] = answer_text
+        else:
+            # Keep only sentences that read as a final cited statement, never reasoning lines.
+            kept = [
+                sent.strip()
+                for sent in re.split(r"(?<=[.!?।])\s+|\n+", answer_text)
+                if sent.strip()
+                and not looks_like_model_reasoning(sent)
+                and re.search(r"\d", sent)
+                and re.search(r"\[?\s*(?:Page|पृष्ठ)\s*\d+", sent, re.IGNORECASE)
+            ]
+            answer_text = " ".join(kept)
+            if not answer_text:
+                answer_text = str(_offline_extractive_answer(retrieval_query, retrieved, filing_id=index.filing.filing_id).get("answer", "")).strip()
+            parsed = dict(parsed)
+            parsed["spoken_summary"] = answer_text
+    spoken_summary = strip_reasoning_blocks(str(parsed.get("spoken_summary") or answer_text[:300])).strip()
+    if looks_like_model_reasoning(spoken_summary):
+        spoken_summary = answer_text[:300]
     if looks_like_raw_json(spoken_summary):
         spoken_summary = answer_text[:300]
     # P0.4 post-grounding: state the parent's standalone PAT YoY when a profit-growth
@@ -4597,16 +4865,16 @@ def restore_bare_period_markers(source: str, translated: str) -> str:
 # verified English text, so every number is copied from the canonical English field.
 _SCORECARD_METRIC_GLOSSARY: dict[str, dict[str, str]] = {
     "NIM 3.16% (down from 3.3% YoY)": {
-        "hi-IN": "एन.आई.एम. 3.16% (3.3% YoY से नीचे)",
-        "mr-IN": "एन.आय.एम. 3.16% (3.3% YoY पासून कमी)",
-        "bn-IN": "এন.আই.এম. 3.16% (3.3% YoY থেকে কম)",
-        "gu-IN": "એન.આઈ.એમ. 3.16% (3.3% YoY થી નીચે)",
-        "pa-IN": "ਐੱਨ.ਆਈ.ਐੱਮ. 3.16% (3.3% YoY ਤੋਂ ਘੱਟ)",
-        "od-IN": "ଏନ୍‌.ଆଇ.ଏମ୍‌. 3.16% (3.3% YoY ରୁ ହ୍ରାସ)",
-        "ta-IN": "என்.ஐ.எம். 3.16% (3.3% YoY இலிருந்து குறைவு)",
-        "te-IN": "ఎన్.ఐ.ఎం. 3.16% (3.3% YoY నుండి తగ్గింది)",
-        "kn-IN": "ಎನ್.ಐ.ಎಂ. 3.16% (3.3% YoY ಇಂದ ಕಡಿಮೆ)",
-        "ml-IN": "എൻ.ഐ.എം. 3.16% (3.3% YoY ൽ നിന്ന് കുറവ്)",
+        "hi-IN": "एन.आई.एम. 3.16% (पिछले साल के 3.3% से नीचे)",
+        "mr-IN": "एन.आय.एम. 3.16% (मागच्या वर्षाच्या 3.3% पेक्षा कमी)",
+        "bn-IN": "এন.আই.এম. 3.16% (গত বছরের 3.3% থেকে কম)",
+        "gu-IN": "એન.આઈ.એમ. 3.16% (ગયા વર્ષના 3.3% થી નીચે)",
+        "pa-IN": "ਐੱਨ.ਆਈ.ਐੱਮ. 3.16% (ਪਿਛਲੇ ਸਾਲ ਦੇ 3.3% ਤੋਂ ਘੱਟ)",
+        "od-IN": "ଏନ୍‌.ଆଇ.ଏମ୍‌. 3.16% (ଗତ ବର୍ଷର 3.3% ରୁ ହ୍ରାସ)",
+        "ta-IN": "என்.ஐ.எம். 3.16% (கடந்த ஆண்டின் 3.3%-இலிருந்து குறைவு)",
+        "te-IN": "ఎన్.ఐ.ఎం. 3.16% (గత ఏడాది 3.3% నుండి తగ్గింది)",
+        "kn-IN": "ಎನ್.ಐ.ಎಂ. 3.16% (ಕಳೆದ ವರ್ಷದ 3.3% ಗಿಂತ ಕಡಿಮೆ)",
+        "ml-IN": "എൻ.ഐ.എം. 3.16% (കഴിഞ്ഞ വർഷത്തെ 3.3%-ൽ നിന്ന് കുറവ്)",
     },
     "Gross NPA 1.11% · Ex-Agri 0.87%": {
         "hi-IN": "सकल एन.पी.ए. 1.11% · कृषि-बाह्य 0.87%",
@@ -5223,7 +5491,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "title": "Margin & Profitability Direction",
                 "badge": "amber",
                 "metric": "NIM 3.16% (down from 3.3% YoY)",
-                "detail": "Net Interest Margin stood at 3.16% (3.32% on IEA), easing from 3.3% in Q2 FY26 as deposit costs stayed firm [Page 3].",
+                "detail": "Net Interest Margin stood at 3.16% (3.32% on IEA), easing from 3.3% in Q2 FY26 as deposit costs stayed firm [Page 3, Page 14].",
                 "page": 3,
             },
             {
