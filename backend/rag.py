@@ -274,6 +274,37 @@ def repair_money_check_pages(
     return out
 
 
+def repair_money_check_language(payload: dict[str, Any] | None, language_code: str | None = None) -> dict[str, Any] | None:
+    """Apply Indic financial semantic repairs and cleanup to a Money Check payload (live or cached)."""
+    if not isinstance(payload, dict):
+        return payload
+    lang = language_code or str(payload.get("language_code") or "en-IN")
+    if lang == "en-IN":
+        return payload
+    out = dict(payload)
+    for key in ("overall_verdict", "spoken_summary"):
+        if isinstance(out.get(key), str):
+            val = repair_indic_financial_semantics(out[key], lang, out[key])
+            if lang == "hi-IN":
+                val = sanitize_hindi_wording(val, lang)
+            out[key] = val
+    items = []
+    for it in out.get("items") or []:
+        if not isinstance(it, dict):
+            items.append(it)
+            continue
+        item = dict(it)
+        for key in ("metric", "detail", "watch_out", "title"):
+            if isinstance(item.get(key), str):
+                val = repair_indic_financial_semantics(item[key], lang, item[key])
+                if lang == "hi-IN":
+                    val = sanitize_hindi_wording(val, lang)
+                item[key] = val
+        items.append(item)
+    out["items"] = items
+    return out
+
+
 def _dedupe_citations(citations: list[Any]) -> list[Any]:
     seen: set[tuple[str, int]] = set()
     out: list[Any] = []
@@ -343,12 +374,78 @@ def extract_numbers(text: str) -> list[float]:
     return nums
 
 
+_HI_MONTHS = {
+    "january": "जनवरी", "jan": "जनवरी",
+    "february": "फरवरी", "feb": "फरवरी",
+    "march": "मार्च", "mar": "मार्च",
+    "april": "अप्रैल", "apr": "अप्रैल",
+    "may": "मई",
+    "june": "जून", "jun": "जून",
+    "july": "जुलाई", "jul": "जुलाई",
+    "august": "अगस्त", "aug": "अगस्त",
+    "september": "सितंबर", "sep": "सितंबर", "sept": "सितंबर",
+    "october": "अक्टूबर", "oct": "अक्टूबर",
+    "november": "नवंबर", "nov": "नवंबर",
+    "december": "दिसंबर", "dec": "दिसंबर",
+}
+_HI_MONTH_PAT = "|".join(sorted(_HI_MONTHS.keys(), key=len, reverse=True))
+_HI_ENDED_MDY_RE = re.compile(
+    rf"([\u0900-\u097F])?\s*\bended\s+({_HI_MONTH_PAT})\.?\s+(\d{{1,2}}),?\s+(\d{{4}})\b",
+    re.IGNORECASE,
+)
+_HI_ENDED_DMY_RE = re.compile(
+    rf"([\u0900-\u097F])?\s*\bended\s+(\d{{1,2}})\s+({_HI_MONTH_PAT})\.?,?\s+(\d{{4}})\b",
+    re.IGNORECASE,
+)
+_HI_DATE_MDY_RE = re.compile(
+    rf"\b({_HI_MONTH_PAT})\.?\s+(\d{{1,2}}),?\s+(\d{{4}})\b",
+    re.IGNORECASE,
+)
+_HI_DATE_DMY_RE = re.compile(
+    rf"\b(\d{{1,2}})\s+({_HI_MONTH_PAT})\.?,?\s+(\d{{4}})\b",
+    re.IGNORECASE,
+)
+
+
+def strip_hindi_latin_date_leftovers(text: str) -> str:
+    """Clean glued or leaked English filing-period/date phrases in Hindi answers."""
+    if not text:
+        return text
+    out = text
+    out = re.sub(r"([\u0900-\u097F])(ended|three\s+months|six\s+months|nine\s+months|quarter|year)", r"\1 \2", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bthree\s+months\s+ended\b", "तिमाही समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bsix\s+months\s+ended\b", "छह महीने समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bnine\s+months\s+ended\b", "नौ महीने समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bquarter\s+ended\b", "तिमाही समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"\byear\s+ended\b", "वर्ष समाप्त", out, flags=re.IGNORECASE)
+    out = _HI_ENDED_MDY_RE.sub(
+        lambda m: f"{(m.group(1) + ' ') if m.group(1) else ''}{m.group(3)} {_HI_MONTHS[m.group(2).lower()]} {m.group(4)} को समाप्त",
+        out,
+    )
+    out = _HI_ENDED_DMY_RE.sub(
+        lambda m: f"{(m.group(1) + ' ') if m.group(1) else ''}{m.group(2)} {_HI_MONTHS[m.group(3).lower()]} {m.group(4)} को समाप्त",
+        out,
+    )
+    out = _HI_DATE_MDY_RE.sub(
+        lambda m: f"{m.group(2)} {_HI_MONTHS[m.group(1).lower()]} {m.group(3)}",
+        out,
+    )
+    out = _HI_DATE_DMY_RE.sub(
+        lambda m: f"{m.group(1)} {_HI_MONTHS[m.group(2).lower()]} {m.group(3)}",
+        out,
+    )
+    out = re.sub(r"\bended\b", "समाप्त", out, flags=re.IGNORECASE)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return out
+
+
 def sanitize_hindi_wording(text: str, language_code: str = "en-IN") -> str:
     """Fix awkward Hindi financial mistranslations such as 'मार्जिनल' when 'मार्जिन' is meant."""
     if not text or (language_code or "").lower() != "hi-in":
         return text
     # Replace 'मार्जिनल' (marginal) with 'मार्जिन' (margin) in profitability/financial contexts
     text = re.sub(r"मार्जिनल", "मार्जिन", text)
+    text = strip_hindi_latin_date_leftovers(text)
     return normalize_hindi_billion_units(text)
 
 
@@ -571,6 +668,21 @@ def verify_numeric_grounding(answer: str, context_text: str, tol: float = 0.005)
                 abs(n - (c * 0.1)) <= max(abs(c * 0.1) * tol, 0.05)
                 for c in ctx_nums
             )
+        # Derived comparative YoY/QoQ percentage: (curr - prev) / abs(prev) * 100
+        if not matched and abs(n) <= 500.0:
+            pct_pat = re.compile(rf"(?:[+-]?\s*){re.escape(str(n).rstrip('0').rstrip('.'))}\s*%")
+            if pct_pat.search(answer):
+                uniq_ctx = list(dict.fromkeys(c for c in ctx_nums if c > 0 and c not in ignored))[:120]
+                for i_a, a in enumerate(uniq_ctx):
+                    for i_b, b in enumerate(uniq_ctx):
+                        if i_a == i_b or b == 0:
+                            continue
+                        pct = ((a - b) / abs(b)) * 100.0
+                        if abs(abs(pct) - abs(n)) <= 0.15:
+                            matched = True
+                            break
+                    if matched:
+                        break
         if not matched:
             ungrounded.append(n)
     return {
@@ -580,6 +692,12 @@ def verify_numeric_grounding(answer: str, context_text: str, tol: float = 0.005)
     }
 
 
+_HARD_REFUSAL_RE = re.compile(
+    r"different\s+company|belongs\s+to\s+a\s+different|outside\s+the\s+scope",
+    re.IGNORECASE,
+)
+
+
 def detect_abstention(answer_text: str, explicit_flag: bool | None = None) -> bool:
     """Detect whether the model cleanly abstained from answering an unanswerable question."""
     if explicit_flag is True:
@@ -587,6 +705,154 @@ def detect_abstention(answer_text: str, explicit_flag: bool | None = None) -> bo
     if ABSTENTION_RE.search(answer_text or ""):
         return True
     return False
+
+
+def has_grounded_answer_figures(
+    answer_text: str,
+    context_text: str,
+    cited_pages: list[int] | None = None,
+) -> bool:
+    """Return True when the answer cites filing pages and contains grounded financial figures."""
+    if not answer_text or not context_text:
+        return False
+    if _HARD_REFUSAL_RE.search(answer_text):
+        return False
+    inline_pages = _extract_inline_pages(answer_text)
+    if not inline_pages and not (cited_pages or []):
+        return False
+    grounding = verify_numeric_grounding(answer_text, context_text)
+    checked = int(grounding.get("checked_count") or 0)
+    ungrounded = len(grounding.get("ungrounded_numbers") or [])
+    return (checked - ungrounded) >= 1
+
+
+_GROWTH_QUERY_RE = re.compile(
+    r"\b(?:growth|grew|yoy|qoq|year[-\s]over[-\s]year|quarter[-\s]over[-\s]quarter|increase|change)\b|बढ़|वृद्धि|बढ़ोतरी",
+    re.IGNORECASE,
+)
+_NO_GROWTH_CLAUSE_RE = re.compile(
+    r"[^.\n।]*(?:growth\s+rate|yoy\s+growth|qoq\s+growth|percentage\s+growth|वृद्धि\s+दर)[^.\n।]*(?:not\s+(?:explicitly\s+)?(?:reported|disclosed|provided|mentioned|available)|does\s+not\s+(?:report|disclose|provide|mention)|उपलब्ध\s+नहीं|रिपोर्ट\s+नहीं)[^.\n।]*[.।]?",
+    re.IGNORECASE,
+)
+_MD_DATE_YEAR_RE = re.compile(
+    r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+(20\d{2})|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(20\d{2})|Q[1-4]\s*FY\s*(\d{2}))",
+    re.IGNORECASE,
+)
+_COMP_REV_ROW_RE = re.compile(r"\b(?:revenue\s+from\s+operations|total\s+revenue|total\s+income|net\s+revenue)\b", re.IGNORECASE)
+_COMP_PAT_ROW_RE = re.compile(r"\b(?:profit\s+for\s+the\s+period|net\s+profit|profit\s+after\s+tax|profit\s+for\s+the\s+quarter)\b", re.IGNORECASE)
+
+
+def _parse_md_number(cell: str) -> float | None:
+    cleaned = re.sub(r"[^0-9.,-]", "", cell.strip()).replace(",", "")
+    if not cleaned or cleaned in ("-", ".", "-."):
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def _extract_comparative_yoy_from_table(table_md: str) -> list[tuple[str, float, float, float]]:
+    """Extract (metric_name, current_val, prior_year_val, yoy_pct) from a comparative markdown table."""
+    lines = [ln.strip() for ln in (table_md or "").splitlines() if "|" in ln]
+    if len(lines) < 3:
+        return []
+    header_cells = [c.strip() for c in lines[0].strip("|").split("|")]
+    col_years: list[tuple[int, int]] = []
+    for idx, cell in enumerate(header_cells):
+        m = _MD_DATE_YEAR_RE.search(cell)
+        if not m:
+            continue
+        yr_str = m.group(1) or m.group(2) or m.group(3)
+        yr = int(yr_str) if len(yr_str) == 4 else 2000 + int(yr_str)
+        col_years.append((idx, yr))
+    if len(col_years) < 2:
+        return []
+    curr_col, prev_col = -1, -1
+    for i in range(len(col_years)):
+        idx_a, yr_a = col_years[i]
+        for j in range(i + 1, len(col_years)):
+            idx_b, yr_b = col_years[j]
+            if yr_a - yr_b == 1:
+                curr_col, prev_col = idx_a, idx_b
+                break
+            if yr_b - yr_a == 1:
+                curr_col, prev_col = idx_b, idx_a
+                break
+        if curr_col != -1:
+            break
+    if curr_col == -1 or prev_col == -1:
+        return []
+
+    results: list[tuple[str, float, float, float]] = []
+    seen_metrics: set[str] = set()
+    for ln in lines[1:]:
+        if set(ln.replace("|", "").replace("-", "").replace(":", "").strip()) == set():
+            continue
+        cells = [c.strip() for c in ln.strip("|").split("|")]
+        if max(curr_col, prev_col) >= len(cells):
+            continue
+        label = cells[0]
+        metric_key = None
+        if _COMP_REV_ROW_RE.search(label) and "Revenue" not in seen_metrics:
+            metric_key = "Revenue"
+        elif _COMP_PAT_ROW_RE.search(label) and "Net Profit" not in seen_metrics:
+            metric_key = "Net Profit"
+        if not metric_key:
+            continue
+        curr_v = _parse_md_number(cells[curr_col])
+        prev_v = _parse_md_number(cells[prev_col])
+        if curr_v is None or prev_v is None or prev_v <= 0:
+            continue
+        yoy = round(((curr_v - prev_v) / abs(prev_v)) * 100.0, 1)
+        seen_metrics.add(metric_key)
+        results.append((metric_key, curr_v, prev_v, yoy))
+    return results
+
+
+def enrich_comparative_growth(
+    answer_text: str,
+    question: str,
+    retrieved: list[tuple[Any, float]],
+    language_code: str = "en-IN",
+) -> str:
+    """Compute YoY growth from comparative columns on the cited page when the model omitted it."""
+    if not answer_text or not _GROWTH_QUERY_RE.search(question or ""):
+        return answer_text
+    has_pct = bool(re.search(r"[+-]?\d+(?:\.\d+)?\s*%\s*(?:YoY|QoQ|सालाना|तिमाही)?", answer_text, re.IGNORECASE))
+    claims_no_growth = bool(_NO_GROWTH_CLAUSE_RE.search(answer_text))
+    if has_pct and not claims_no_growth:
+        return answer_text
+
+    cited_set = set(_extract_inline_pages(answer_text))
+    ordered_chunks = sorted(
+        (c for c, _ in retrieved),
+        key=lambda c: (0 if c.page in cited_set else 1, c.page),
+    )
+    for chunk in ordered_chunks:
+        tables = list(getattr(chunk, "tables_md", None) or [])
+        if "|" in (getattr(chunk, "text", "") or ""):
+            tables.append(chunk.text)
+        for tbl in tables:
+            computed = _extract_comparative_yoy_from_table(tbl)
+            if not computed:
+                continue
+            cleaned = _NO_GROWTH_CLAUSE_RE.sub("", answer_text).strip()
+            if (language_code or "").lower() == "hi-in":
+                parts = []
+                for name, curr_v, prev_v, yoy in computed:
+                    hi_name = "रेवेन्यू" if name == "Revenue" else "शुद्ध लाभ"
+                    sign = "+" if yoy >= 0 else ""
+                    parts.append(f"{hi_name} {sign}{yoy:.1f}% YoY ({curr_v:,.0f} बनाम {prev_v:,.0f})")
+                note = f"[Page {chunk.page}] के तुलनात्मक आंकड़ों के अनुसार: " + ", ".join(parts) + "।"
+            else:
+                parts = []
+                for name, curr_v, prev_v, yoy in computed:
+                    sign = "+" if yoy >= 0 else ""
+                    parts.append(f"{name} {sign}{yoy:.1f}% YoY ({curr_v:,.0f} vs {prev_v:,.0f})")
+                note = f"Computed from comparative columns on [Page {chunk.page}]: " + "; ".join(parts) + "."
+            return f"{cleaned}\n\n{note}" if cleaned else note
+    return answer_text
 
 # Strict native-script Unicode ranges for non-English Indian languages (hi-IN permits Devanagari or Hinglish)
 STRICT_NATIVE_SCRIPT_RANGES: dict[str, tuple[str, int, int]] = {
@@ -1066,7 +1332,8 @@ def _build_grounding_messages(
         "or a metric/fact NOT disclosed in the excerpts (e.g. CEO salary, cryptocurrency holdings, unrelated divisions), "
         'you MUST abstain: set "abstained": true, explicitly state that the requested information is not reported in the filing excerpts, '
         "and DO NOT invent or substitute unrelated numbers.\n"
-        '5. When the requested information IS present, set "abstained": false and cite exact page numbers inline like [Page 1] or [Page 4]. '
+        '5. When the requested information IS present — including when core figures like revenue or profit are reported on a page even if a derived growth rate is not printed verbatim — set "abstained": false and cite exact page numbers inline like [Page 1] or [Page 4]. '
+        "When the question asks for YoY or QoQ growth and both the current period and prior-year/prior-quarter comparative columns appear on the same cited page, compute the exact percentage change ((current - prior) / prior * 100, rounded to 1 decimal place) and show both figures with [Page N]. "
         "When the same figure appears on multiple pages, cite the earliest highlights/summary page first. When a filing reports both a headline consolidated figure (e.g. PAT including associates/JVs) and a segment/subtotal figure, always report the headline consolidated figure first.\n"
         f"{npa_rule}{profit_rule}\n"
         f"6. Respond in {lang_label}. {script_rule}{hindi_rule}{followup_rule}\n"
@@ -1906,11 +2173,15 @@ async def answer_question(
     npa_source = filing_source_text(index)
     answer_text = fix_gross_vs_net_npa_labels(answer_text, npa_source)
     spoken_summary = fix_gross_vs_net_npa_labels(spoken_summary, npa_source)
+    answer_text = enrich_comparative_growth(answer_text, question, retrieved, language_code)
     abstained = detect_abstention(answer_text, parsed.get("abstained"))
-    if pat_grounded or spoken_grounded:
-        abstained = False
     raw_cited = parsed.get("cited_pages")
     inline_pages = _extract_inline_pages(answer_text)
+    base_pages_check = [int(p) for p in (raw_cited or []) if str(p).isdigit()]
+    if pat_grounded or spoken_grounded:
+        abstained = False
+    elif abstained and has_grounded_answer_figures(answer_text, context_text, base_pages_check + inline_pages):
+        abstained = False
     if abstained:
         cited_pages: list[int] = []
     else:
@@ -2905,7 +3176,7 @@ _CURRENT_COMPARE_RE = re.compile(
     r"\b(?:qoq|yoy|q-o-q|y-o-y|quarter[- ]on[- ]quarter|year[- ]on[- ]year)\b",
     re.IGNORECASE,
 )
-_MODEST_HDFC_PROVISION_RE = re.compile(r"\bprovisions?\b|प्रावधान|கடன் ஒதுக்கீடு", re.IGNORECASE)
+_MODEST_HDFC_PROVISION_RE = re.compile(r"\bprovisions?\b|प्रावधान|கடன்\s+(?:இழப்பு\s+)?ஒதுக்கீடு", re.IGNORECASE)
 _MODEST_HDFC_WATCH_RE = re.compile(
     r"\bNIM\b|net interest margin|non[- ]interest|other income|operating expense|"
     r"शुद्ध ब्याज|गैर-ब्याज|परिचालन व्यय|வட்டி விளிம்பு|லாப வரம்பு",
@@ -3159,7 +3430,7 @@ async def scan_red_flags(
             )
             if (language_code or "").lower() == "ta-in":
                 script_rule += (
-                    " Tamil financial glossary: loan-loss provisions = கடன் ஒதுக்கீடு "
+                    " Tamil financial glossary: loan-loss provisions = கடன் இழப்பு ஒதுக்கீடு "
                     "(NEVER விதிமுறைகள், which means rules); "
                     "profit margin = லாப வரம்பு; net interest margin / NIM = வட்டி விளிம்பு; "
                     "a generic margin may be மார்ஜின். NEVER translate margin as வரம்பு (that means limit)."
@@ -4408,6 +4679,7 @@ _PRE_TRANSLATION_SIMPLIFICATIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b1H\s+(FY\s?\d{2})\b"), "first half of \\1"),
     (re.compile(r"(-?\d+(?:\.\d+)?)\s*bps\b", re.IGNORECASE), "\\1 basis points"),
     (re.compile(r"\bYoY\s+CC\b"), "YoY in constant currency"),
+    (re.compile(r"\bNIM\s+drift\b", re.IGNORECASE), "Net Interest Margin pressure"),
 ]
 
 
@@ -4454,6 +4726,10 @@ _INDIC_SEMANTIC_REPAIRS: list[tuple[str, re.Pattern[str], str, re.Pattern[str] |
     ("hi-IN", re.compile(r"\s*बिना\s+शर्त\s+(?:बढ़|बढ)\s*(?:गया|गई|गये|गए)\s*[।.]\s*(?:कोष|खजाना|ट्रेजरी|ट्रेज़री|राजकोष)\s*(?:व्यापार|ट्रेडिंग)?\s*लाभ\s*[।.]?"),
      " एकमुश्त ट्रेजरी ट्रेडिंग लाभ को छोड़कर।", _TREASURY_SOURCE_RE),
     ("hi-IN", re.compile(r"बिना\s+शर्त"), "को छोड़कर", _TREASURY_SOURCE_RE),
+    # Gap 2: Hindi Gross NPA mistranslated as "ऋण-अदायगी" (loan repayment) and NIM drift as "निम प्रवाह".
+    ("hi-IN", re.compile(r"ऋण[-\s]*अदायगी\s*\(\s*(?:कुल|सकल)\s*एन\.?\s*पी\.?\s*ए\.?\s*\)"), "सकल एनपीए (डूबे कर्ज़)", None),
+    ("hi-IN", re.compile(r"ऋण[-\s]*अदायगी"), "सकल एनपीए (डूबे कर्ज़)", None),
+    ("hi-IN", re.compile(r"निम\s+प्रवाह"), "एनआईएम दबाव", None),
     # Tamil: "net interest" -> "internet interest".
     ("ta-IN", re.compile(r"இணையவழி\s+வட்டி"), "நிகர வட்டி", _NET_INTEREST_SOURCE_RE),
     ("ta-IN", re.compile(r"இணைய\s+வட்டி"), "நிகர வட்டி", _NET_INTEREST_SOURCE_RE),
@@ -4466,16 +4742,52 @@ _INDIC_SEMANTIC_REPAIRS: list[tuple[str, re.Pattern[str], str, re.Pattern[str] |
      "ઓછું Gross NPA (ખરાબ લોન)", _LOW_GNPA_SOURCE_RE),
     # Odia: "headline" -> "per head".
     ("od-IN", re.compile(r"ମୁଣ୍ଡ\s*ପିଛା\s*"), "ରିପୋର୍ଟ ହୋଇଥିବା ", _HEADLINE_SOURCE_RE),
+    # Gap 4: Tamil watch-out mistranslated "Reported PAT" as "பட்ஜெட்டில் அறிவிக்கப்பட்ட பிஏடி" (in the budget).
+    ("ta-IN", re.compile(r"பட்ஜெட்டில்\s+அறிவிக்கப்பட்ட"), "அறிக்கை செய்யப்பட்ட", None),
+    ("ta-IN", re.compile(r"பட்ஜெட்டில்"), "அறிக்கை செய்யப்பட்ட", None),
+    # Gap 4: Odia margins detail & watch-out English leaks.
+    ("od-IN", re.compile(r"\bNet\s+interest\s+margin\b", re.IGNORECASE), "ନିଟ୍ ସୁଧ ମାର୍ଜିନ୍", None),
+    ("od-IN", re.compile(r"\bdeposit\s+costs?\s+(?:stayed|remained)\s+firm\b", re.IGNORECASE), "ଜମା ଖର୍ଚ୍ଚ ସ୍ଥିର ରହିଥିଲା", None),
+    ("od-IN", re.compile(r"\bdeposit\s+cost\s+firm\b", re.IGNORECASE), "ଜମା ଖର୍ଚ୍ଚ ସ୍ଥିର", None),
+    ("od-IN", re.compile(r"\bNIM\s+ପ୍ରବାହ\b", re.IGNORECASE), "ନିଟ୍ ସୁଧ ମାର୍ଜିନ୍ ଚାପ", None),
 ]
+
+_INDIC_COMMA_AND: dict[str, str] = {
+    "hi-IN": ", और ",
+    "mr-IN": ", आणि ",
+    "bn-IN": ", এবং ",
+    "gu-IN": ", અને ",
+    "ta-IN": ", மேலும் ",
+    "te-IN": ", మరియు ",
+    "kn-IN": ", ಮತ್ತು ",
+    "ml-IN": ", കൂടാതെ ",
+    "pa-IN": ", ਅਤੇ ",
+    "od-IN": ", ଏବଂ ",
+}
+_TA_BN_ONLY_RE = re.compile(
+    r"(₹\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:bn|billion|பில்லியன்)(?![A-Za-z\u0B80-\u0BFF])",
+    re.IGNORECASE,
+)
+
+
+def normalize_tamil_billion_units(text: str) -> str:
+    """Convert non-USD ₹ bn / billion amounts in Tamil text to Indian crore (கோடி)."""
+    if not text or not _TA_BN_ONLY_RE.search(text):
+        return text
+    def _ta_bn(m: re.Match[str]) -> str:
+        if _USD_BEFORE_RE.search(text[: m.start()]):
+            return m.group(0)
+        return "₹" + _bn_to_crore(m.group(2)) + " கோடி"
+    return _TA_BN_ONLY_RE.sub(_ta_bn, text)
 
 
 # P0.3: Tamil financial glossary. Mayura renders "provisions" as "விதிமுறைகள்" (rules)
 # and "margin" as "வரம்பு" (limit). Loan-loss provisions and profit/interest margin
 # must never use those words.
 TAMIL_FINANCIAL_GLOSSARY: dict[str, str] = {
-    "provisions": "கடன் ஒதுக்கீடு",
-    "provision": "கடன் ஒதுக்கீடு",
-    "loan-loss provisions": "கடன் ஒதுக்கீடு",
+    "provisions": "கடன் இழப்பு ஒதுக்கீடு",
+    "provision": "கடன் இழப்பு ஒதுக்கீடு",
+    "loan-loss provisions": "கடன் இழப்பு ஒதுக்கீடு",
     "margin": "லாப வரம்பு",
     "profit margin": "லாப வரம்பு",
     "operating margin": "லாப வரம்பு",
@@ -4494,9 +4806,13 @@ _TA_INTEREST_CTX_RE = re.compile(
 
 def apply_tamil_financial_glossary(text: str, source: str = "") -> str:
     """Replace Tamil mistranslations of provisions and margin. Idempotent."""
-    if not text or ("விதிமுறை" not in text and "வரம்பு" not in text):
+    if not text:
         return text
     out = _TA_PROVISION_BAD_RE.sub(TAMIL_FINANCIAL_GLOSSARY["provisions"], text)
+    # Upgrade "கடன் ஒதுக்கீடு" (loan allocation) -> "கடன் இழப்பு ஒதுக்கீடு" (loan-loss provisions)
+    out = re.sub(r"கடன்\s+ஒதுக்கீடு", TAMIL_FINANCIAL_GLOSSARY["provisions"], out)
+    if "வரம்பு" not in out:
+        return out
     src = source or ""
 
     def _margin(match: re.Match[str]) -> str:
@@ -4532,10 +4848,14 @@ def repair_indic_financial_semantics(text: str, language_code: str, source: str 
             if lang == "od-IN" and _PER_CAPITA_SOURCE_RE.search(src):
                 continue
         out = pat.sub(repl, out)
+    conj = _INDIC_COMMA_AND.get(language_code)
+    if conj and ", and " in out.lower():
+        out = re.sub(r"[.।]?\s*,\s+and\s+", conj, out, flags=re.IGNORECASE)
     if language_code == "ta-IN":
         glossed = apply_tamil_financial_glossary(out, src)
         if glossed != out:
             out = glossed
+        out = normalize_tamil_billion_units(out)
     if out != text:
         out = re.sub(r"[ \t]{2,}", " ", out)
         out = re.sub(r"\s+([।.])", r"\1", out)
@@ -4652,7 +4972,12 @@ async def _translate_scorecard_by_clauses(
     any_ok = False
     for i, part in enumerate(parts):
         if i % 2 == 1:
-            rendered.append(part)
+            if re.match(r"^,\s+and\s+$", part, re.IGNORECASE):
+                if rendered:
+                    rendered[-1] = re.sub(r"[.।]+\s*$", "", rendered[-1])
+                rendered.append(_INDIC_COMMA_AND.get(lang, part))
+            else:
+                rendered.append(part)
             continue
         piece = part.strip()
         if not piece:
@@ -4913,7 +5238,7 @@ PRESET_MONEY_CHECKS: dict[str, dict[str, Any]] = {
                 "key": "watch_out",
                 "title": "Biggest Red Flag / Watch-Out",
                 "badge": "amber",
-                "metric": "NIM drift & 4.7% reported PAT pace",
+                "metric": "Net Interest Margin pressure & 4.7% reported PAT pace",
                 "detail": "Reported PAT grew only 4.7% YoY vs 12.6% excluding one-time treasury gains, and NIM has drifted down to 3.16% — check whether margin stabilizes next quarter [Page 4].",
                 "page": 4,
             },
@@ -5565,7 +5890,29 @@ def polish_claim_verdict_clarity(payload: dict[str, Any], language_code: str = "
         for key in ("headline", "explanation", "actual_filing_fact"):
             if isinstance(payload.get(key), str):
                 payload[key] = localize_gujarati_financial_terms(payload[key], lang)
+    elif lang == "hi-IN":
+        for key in ("headline", "explanation", "actual_filing_fact", "spoken_summary"):
+            if isinstance(payload.get(key), str):
+                payload[key] = localize_hindi_claim_terms(payload[key], lang)
     return payload
+
+
+def localize_hindi_claim_terms(text: str, language_code: str = "hi-IN") -> str:
+    """Replace common English leaks in Hindi Check-a-Tip headlines and explanations."""
+    if not text or (language_code or "").lower() != "hi-in":
+        return text
+    out = str(text)
+    out = re.sub(r"\bWhatsApp\s+forward\b", "व्हाट्सएप फॉरवर्ड", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bWhatsApp\b", "व्हाट्सएप", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bHDFC\s+Bank\b", "एचडीएफसी बैंक", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bPAT\s+YoY\b", "शुद्ध लाभ सालाना", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bPAT\b", "शुद्ध लाभ", out)
+    out = re.sub(r"\bYoY\b", "सालाना", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bQoQ\b", "तिमाही", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bStandalone\b", "स्टैंडअलोन", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bConsolidated\b", "समेकित", out, flags=re.IGNORECASE)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return sanitize_hindi_wording(out, "hi-IN").strip()
 
 
 _CLAIM_KPI_RE = re.compile(
@@ -6706,11 +7053,11 @@ _COMPARE_LABEL_EN_TO_KEY = [
     (re.compile(r"^Net NPA", re.I), "nnpa"),
     (re.compile(r"^Net Interest Income \(NII\)\s*$", re.I), "nii"),
     (re.compile(r"^NII YoY", re.I), "nii_yoy"),
-    (re.compile(r"^Profit after tax", re.I), "pat"),
-    (re.compile(r"^PAT YoY", re.I), "pat_yoy"),
+    (re.compile(r"^(?:YoY\s+growth\s+in\s+(?:profit\s+after\s+tax|net\s+profit|PAT)|PAT\s+YoY)", re.I), "pat_yoy"),
+    (re.compile(r"^(?:Profit after tax|PAT\s+incl\.?|Net\s+Profit\b)", re.I), "pat"),
     (re.compile(r"^Net Interest Margin", re.I), "nim"),
-    (re.compile(r"^Revenue", re.I), "revenue"),
-    (re.compile(r"^YoY Growth$", re.I), "yoy_growth"),
+    (re.compile(r"^(?:(?:Net|Gross|Total)\s+[Rr]evenue(?:\s*/\s*(?:Gross|Net)\s+[Rr]evenue)?|Revenue)", re.I), "revenue"),
+    (re.compile(r"^YoY Growth(?:\s*\([^)]+\))?$", re.I), "yoy_growth"),
 ]
 
 
@@ -9204,14 +9551,37 @@ def _page_has_plain_figure(page_text: str, fig: str) -> bool:
 
 
 def correct_red_flag_pages(payload: dict[str, Any], page_texts: dict[int, str] | None) -> dict[str, Any]:
-    """Move a red flag's citation to the page that actually prints its figures.
+    """Sync red flag page fields with explicit [Page N] citations and move wrong-page citations.
 
-    ICICI Hindi cited the RBI agricultural provision of ₹1,283 crore on Page 1, but that
-    provision is printed on Page 2. A flag is only moved when its cited page prints none of
-    its distinctive figures and exactly one other page (or the earliest page) prints them.
+    First, if a flag's detail explicitly cites [Page N] while its integer 'page' field disagrees
+    (e.g. provisions flag with page=3 while detail cites [Page 4]), sync 'page' to N.
+    Then, when page_texts is available, move any citation whose page prints none of its figures.
     """
-    if not isinstance(payload, dict) or not isinstance(payload.get("flags"), list) or not page_texts:
+    if not isinstance(payload, dict) or not isinstance(payload.get("flags"), list):
         return payload
+    out = dict(payload)
+    synced_flags = []
+    synced_any = False
+    for flag in payload["flags"]:
+        if not isinstance(flag, dict):
+            synced_flags.append(flag)
+            continue
+        f = dict(flag)
+        detail = str(f.get("detail") or "")
+        inline_pgs = _extract_cited_pages(detail)
+        cur_pg = _parse_int_page(f.get("page"))
+        if inline_pgs and (cur_pg is None or cur_pg not in inline_pgs):
+            f["page"] = inline_pgs[0]
+            synced_any = True
+        synced_flags.append(f)
+    out["flags"] = synced_flags
+    if not page_texts:
+        if synced_any:
+            g = dict(out.get("grounding") or {})
+            g["citation_page_corrected"] = True
+            out["grounding"] = g
+        return out
+    payload = out
     out = dict(payload)
     new_flags = []
     moved = False
@@ -9251,7 +9621,7 @@ def correct_red_flag_pages(payload: dict[str, Any], page_texts: dict[int, str] |
             moved = True
         new_flags.append(f)
     out["flags"] = new_flags
-    if moved:
+    if moved or synced_any:
         g = dict(out.get("grounding") or {})
         g["citation_page_corrected"] = True
         out["grounding"] = g

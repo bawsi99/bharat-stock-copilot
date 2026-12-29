@@ -58,7 +58,7 @@ def _fields(payload: dict) -> list[str]:
     ("Gross NPA 1.11% · Ex-Agri 0.87%", "Gross NPA 1.11% · excluding agriculture loans 0.87%"),
     ("Gross NPA at 1.11% (0.87% ex-agri)", "Gross NPA at 1.11% (0.87% excluding agriculture loans)"),
     ("Standalone Net Interest Income rose 9.7% YoY", "Standalone core net interest income rose 9.7% YoY"),
-    ("NIM drift & 4.7% headline PAT pace", "NIM drift & 4.7% reported PAT pace"),
+    ("NIM drift & 4.7% headline PAT pace", "Net Interest Margin pressure & 4.7% reported PAT pace"),
     ("Steady core deposit growth and low 1.11% GNPA, but watch NIM",
      "Steady core deposit growth and bad loans (Gross NPA) stayed low at 1.11%, but watch NIM"),
 ])

@@ -323,10 +323,17 @@
 
   function expandPlainJargon(s) {
     const lang = uiLangCode();
-    s = s.replace(/(?<!\()\bGross\s+NPA\b/gi, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
-    s = s.replace(/जी\.एन\.पी\.ए\.?/g, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
-    s = s.replace(/जीएनपीए/g, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
-    s = s.replace(/\bGNPA\b/g, i18nT("plain.gnpa", "bad loans (Gross NPA)"));
+    const gnpaLabel = i18nT("plain.gnpa", "bad loans (Gross NPA)");
+    // Collapse compound "Gross NPA (GNPA)" or pre-wrapped "bad loans (Gross NPA)" before expanding
+    s = s.replace(/\bGross\s+NPA\s*\(\s*(?:GNPA|Gross\s+NPA)\s*\)/gi, gnpaLabel);
+    s = s.replace(/\bbad\s+loans\s*\(\s*Gross\s+NPA\s*\)/gi, gnpaLabel);
+    s = s.replace(/(?<!\()\bGross\s+NPA\b(?!\))/gi, gnpaLabel);
+    s = s.replace(/जी\.एन\.पी\.ए\.?/g, gnpaLabel);
+    s = s.replace(/जीएनपीए/g, gnpaLabel);
+    s = s.replace(/(?<!\()\bGNPA\b(?!\))/g, gnpaLabel);
+    // Final guard: never allow duplicated "(bad loans (Gross NPA))"
+    const escGnpa = gnpaLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    s = s.replace(new RegExp(escGnpa + "\\s*\\(\\s*(?:GNPA|Gross\\s+NPA|" + escGnpa + ")\\s*\\)", "gi"), gnpaLabel);
     s = s.replace(/\bYoY\b/g, i18nT("plain.yoy", "from last year"));
     // Hindi (and similar) metrics already say "YoY से नीचे"; drop the doubled postposition.
     s = s.replace(/(पिछले साल से|पिछली तिमाही से)\s+से(?=\s|$|[।,.])/g, "$1");
@@ -5717,7 +5724,14 @@
   function livingProofTextLooksLocalized(text, lang) {
     if (!text) return false;
     if (!lang || lang === "en-IN") return true;
-    return /[^\u0000-\u007F]/.test(text);
+    if (!/[^\u0000-\u007F]/.test(text)) return false;
+    const stripped = String(text).replace(/\[Page\s+\d+\]/gi, " ");
+    if (/\b(?:WhatsApp|forward|PAT|YoY|QoQ|NII|NIM|EBITDA|GNPA|NPA|Cr|bn|billion|crore|standalone|consolidated|claim|false|true)\b/i.test(stripped)) {
+      return false;
+    }
+    const latinWords = stripped.match(/[A-Za-z]{2,}/g) || [];
+    if (latinWords.length >= 2) return false;
+    return true;
   }
 
   function renderLivingProofQuote(q) {
