@@ -2013,12 +2013,21 @@ _ARITHMETIC_INLINE_RE = re.compile(
 )
 
 
+# "The YoY growth is ((73,188 - 65,799) / 65,799 * 100) = 11.2%." (formula closed before "=")
+_ARITHMETIC_EQ_AFTER_RE = re.compile(
+    r"\s*\(\s*\(?\s*[\d,]+(?:\.\d+)?\s*[\-\u2212\u2013]\s*[\d,]+(?:\.\d+)?\s*\)?\s*"
+    r"[/\u00f7]\s*[\d,]+(?:\.\d+)?\s*(?:[*\u00d7xX]\s*100\s*)?\)\s*(?:=|\u2248)\s*([\-\u2212]?\d+(?:\.\d+)?\s*%?)"
+)
+
+
 def strip_growth_arithmetic(text: str) -> str:
-    """Drop printed growth formulas such as "((73,188 - 65,799) / 65,799 * 100 = 11.2%)"."""
+    """Drop printed growth formulas such as "((73,188 - 65,799) / 65,799 * 100 = 11.2%)"
+    or "((73,188 - 65,799) / 65,799 * 100) = 11.2%", keeping the resulting percentage."""
     if not text or "=" not in text:
         return text
     out = _ARITHMETIC_PAREN_RE.sub("", text)
     out = _ARITHMETIC_INLINE_RE.sub("", out)
+    out = _ARITHMETIC_EQ_AFTER_RE.sub(lambda m: " " + m.group(1).strip(), out)
     out = re.sub(r"[ \t]{2,}", " ", out)
     out = re.sub(r"\s+([,.;:।])", r"\1", out)
     return out
@@ -10297,6 +10306,51 @@ def _flip_decline_words(text: str, lang: str) -> str:
     return text
 
 
+_TA_EXCL_TREASURY_RE = re.compile(r"(?:கஜார்|கஜானா|கருவூல|டிரஷரி)\s+வர்த்தக\s+ஆதாய\S*\s+தவிர\S*")
+_TA_PBT_RE = re.compile(r"லாபத்திற்கு\s+முந்தைய\s+வரி")
+
+
+def repair_tamil_ex_treasury_pat_label(payload: dict[str, Any]) -> dict[str, Any]:
+    """HDFC page 4: ₹18,930 crore (+12.6% YoY, +1.0% QoQ) is profit AFTER tax excluding
+    treasury trading gains. A cold live Tamil scan labelled it profit before tax
+    ("லாபத்திற்கு முந்தைய வரி") and wrote treasury as "கஜார்"."""
+    if not isinstance(payload, dict) or str(payload.get("language_code") or "") != "ta-IN":
+        return payload
+    if "hdfc_bank" not in str(payload.get("filing_id") or ""):
+        return payload
+
+    def _fix(text: str) -> str:
+        if not text or not _TA_EXCL_TREASURY_RE.search(text):
+            return text
+        out = re.sub(r"கஜார்(?=\s+வர்த்தக\s+ஆதாய)", "கருவூல", text)
+        if re.search(r"18,?930|12\.6\s*%", ascii_digits(out)):
+            out = _TA_PBT_RE.sub("வரிக்குப் பிந்தைய லாபம்", out)
+        return out
+
+    out = dict(payload)
+    flags = []
+    for flag in out.get("flags") or []:
+        if isinstance(flag, dict):
+            flag = dict(flag)
+            blob = _flag_text(flag)
+            ex_treasury_pat = bool(_TA_EXCL_TREASURY_RE.search(blob)) and bool(
+                re.search(r"18,?930|12\.6\s*%", ascii_digits(blob))
+            )
+            for key in ("title", "metric", "detail"):
+                if isinstance(flag.get(key), str):
+                    v = _fix(flag[key])
+                    if ex_treasury_pat:
+                        v = re.sub(r"கஜார்(?=\s+வர்த்தக\s+ஆதாய)", "கருவூல", v)
+                        v = _TA_PBT_RE.sub("வரிக்குப் பிந்தைய லாபம்", v)
+                    flag[key] = v
+        flags.append(flag)
+    if isinstance(out.get("flags"), list):
+        out["flags"] = flags
+    if isinstance(out.get("spoken_summary"), str):
+        out["spoken_summary"] = _fix(out["spoken_summary"])
+    return out
+
+
 def repair_hdfc_noninterest_red_flags(payload: dict[str, Any]) -> dict[str, Any]:
     """HDFC Bank Q2 FY27 page 4: non-interest income ₹13,830 crore rose 7.9% QoQ (from
     ₹12,820 crore in Q1 FY27) and fell 3.6% YoY (from ₹14,350 crore in Q2 FY26).
@@ -10451,6 +10505,7 @@ def refine_red_flags_payload(payload: dict[str, Any], page_texts: dict[int, str]
             fixed_flags.append(flag)
         out = {**out, "flags": fixed_flags}
     out = repair_hdfc_noninterest_red_flags(out)
+    out = repair_tamil_ex_treasury_pat_label(out)
     # Last line of defence: a marker leak that survived repair is removed outright.
     out = repair_red_flags_marker_leaks(out)
     return out

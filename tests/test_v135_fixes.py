@@ -171,3 +171,28 @@ def test_growth_arithmetic_removed_but_figures_and_pages_kept():
 def test_arithmetic_strip_leaves_normal_text():
     txt = "PAT was ₹19,510 crore (up 4.7% YoY) [Page 4]. Ratio = 1.2x."
     assert rag.strip_growth_arithmetic(txt) == txt
+
+def test_formula_closed_before_equals_is_removed():
+    ans = "The YoY growth is ((73,188 - 65,799) / 65,799 * 100) = 11.2%. Profit growth is ((13,934 - 12,131) / 12,131 * 100) = 14.9%."
+    out = rag.strip_growth_arithmetic(ans)
+    assert out == "The YoY growth is 11.2%. Profit growth is 14.9%."
+
+
+def test_tamil_ex_treasury_pat_not_labelled_pretax():
+    payload = {
+        "filing_id": "hdfc_bank_q2_fy27",
+        "language_code": "ta-IN",
+        "flags": [{
+            "title": "லாபத்திற்கு முந்தைய வரி (கஜார் வர்த்தக ஆதாயங்கள் தவிர) YoY மந்தம்",
+            "severity": "watch",
+            "metric": "₹18,930 கோடி லாபத்திற்கு முந்தைய வரி (கஜார் வர்த்தக ஆதாயங்கள் தவிர)",
+            "detail": "கஜார் வர்த்தக ஆதாயங்கள் தவிர்த்து லாபத்திற்கு முந்தைய வரி YoY 12.6% ஆக உயர்ந்து ₹18,930 கோடி ஆக உள்ளது [Page 4].",
+            "page": 4,
+        }],
+        "spoken_summary": "சோதனை.",
+        "model": "sarvam-105b",
+    }
+    blob = _blob(rag.refine_red_flags_payload(payload))
+    assert "கஜார்" not in blob
+    assert "லாபத்திற்கு முந்தைய வரி" not in blob
+    assert "வரிக்குப் பிந்தைய லாபம்" in blob
