@@ -20,25 +20,11 @@ Bhav is a vernacular research terminal for Indian equities. Ask hard numeric que
 
 Built for the **Sarvam AI Year-End Hackathon (Dec 25–30, 2026)** by Aaryan Manawat.
 
-> **2027 Money Resolution — *"Never buy a stock without checking the actual filing first."*** (*Read the filing before you buy.*) Built for Sarvam's **New Year Resolution (Money)** and **Open Initiative** tracks — Bhav turns 300-page BSE/NSE releases into a 60-second pre-buy discipline check in your own Indian language, backed by clickable PDF page citations and zero-hallucination guardrails.
+The problem is simple: investors get stock tips on WhatsApp and social media, but checking those claims means digging through long, mostly English company filings. Bhav lets you pick a language, search a company or upload a filing, and ask a question by voice or text. It answers with links to the exact PDF pages, reads the answer aloud, and can compare companies or check a tip.
 
-### New in v12.6 — Indic polish and honest retrieval trace
-- **Cleaner Indic scorecards:** "excl." / "incl." are expanded to "excluding" / "including" before Mayura, so Hindi, Tamil, and Odia growth lines no longer split into broken sentences, and unmatched doubled closing parentheses such as "(+9.7% YoY))" are removed.
-- **Devanagari Hindi red flags:** the cached Hindi HDFC Bank red flags are rewritten in Devanagari with the same figures and page citations, and live Hindi red-flag prompts ask for Devanagari instead of romanized Hinglish.
-- **Odia metric labels:** decimal commas and bare translation markers no longer make a correct Odia translation fail the number checks, and a short HDFC metric left in English is shown with a native-script label copied from the verified English numbers. The invented-number guard is unchanged.
-- **Hindi Check a Tip:** a parent PAT growth verdict that cites standalone PAT growth of 4.7% YoY [Page 4] also states the verified standalone PAT of ₹ 19,510 करोड़.
-- **Honest trace:** "Token Factory Embeddings" appears in the pipeline trace only when embeddinggemma-2 similarity actually reranked retrieved chunks, never on the lexical BM25 fallback.
+**Contents:** [What Bhav does](#what-bhav-does) · [Sarvam AI products used](#sarvam-ai-products-used-11-integrated) · [Run locally or with Docker](#quickstart) · [Known limits](#known-limits--measured-benchmarks) · [Release notes](#release-notes)
 
-### New in v12.5 — 11-language-first research workspace
-- **11-language-first Stranger Test rebuild:** the landing page opens with a native-script picker for all 11 languages (English + 10 Indian languages, including Odia `od-IN`). The whole UI — landing, workspace, Before You Buy scorecard, citations, and mobile labels — switches instantly on the client, and a question typed in an Indic script is answered in that script.
-- **Zero-English-flip Indic audio:** 60-second Hindi and other Indic audio briefs stay in the native script end to end, with Latin/Hinglish finance phrases rewritten before **Bulbul TTS** speaks them.
-- **Deterministic numerical-direction verification on Red Flags:** when a red flag says a figure moved "to X from Y" (or "from Y to X"), Bhav checks the direction against the cited page, corrects a reversed verb, and drops the verified stamp if the direction cannot be confirmed.
-- **Unified 5,738 NSE + BSE search:** one header search covers company names, NSE symbols, and 6-digit BSE codes, with instant Nifty 50 filings on focus and fuzzy matches while typing. Live stocks show the canonical company name, and quarterly results PDFs are preferred over transcripts.
-- **Live Upstox NSE/BSE quotes:** the price strip labels `Live NSE (Upstox)` / `Live BSE (Upstox)` during market hours and shows the dated last close otherwise.
-- **Mobile and iPad polish:** Escape closes the voice panel and restores focus, tap targets are at least 44px, Compare shows a localized swipe hint with a sticky first column, Malayalam and Tamil fit a 390px screen, and Back to Research restores the previous scroll position.
-
-### Also in v11.1 — Live Any-Stock BSE/Screener Concall Translator
-- **Any NSE/BSE stock, zero API keys:** Enter any NSE/BSE symbol (e.g., `TCS`, `INFY`, `ZOMATO` → `ETERNAL`, `HDFCBANK`, `RELIANCE`, `BAJFINANCE`) in the **Concall** tab to fetch the latest real **Earnings Call Transcript PDF** from BSE India's public announcements API (`AttachLive` with automatic `AttachHis` fallback, plus public Screener.in fallback), extract clean management commentary with PyMuPDF, translate side-by-side into **10 Indian languages** via **Sarvam Translate**, synthesize key management takeaways via **Sarvam 105B**, and play 1-click spoken takeaways via **Bulbul v3** — with a direct link to open the original BSE PDF.
+> **2027 Money Resolution — *"Never buy a stock without checking the actual filing first."*** (*Read the filing before you buy.*) Built for Sarvam's **Save More Money** and **Open Initiative** tracks — Bhav turns 300-page BSE/NSE releases into a 60-second pre-buy discipline check in your own Indian language, backed by clickable PDF page citations and guardrails that check figures against the cited pages.
 
 ## 60-Second Judge Quickstart
 
@@ -93,16 +79,18 @@ Each product does a job a retail investor actually has. None of them is a hidden
 | # | Sarvam Product | What the investor gets | Exact Code Location |
 | :---: | --- | --- | --- |
 | 1 | **Document Intelligence** (Sarvam Vision) | Multi-column PDF tables & page-indexed Markdown | [`backend/ingest.py`](backend/ingest.py) (`ingest_pdf`) & [`backend/sarvam_client.py`](backend/sarvam_client.py) (`parse_document_vision`) |
-| 2 | **Sarvam-M (105B)** | Grounded Ask, Claim Check, Money Check Scorecard, Compare, Red Flags, Audio Brief | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`chat_completion`) & [`backend/rag.py`](backend/rag.py) (`answer_question`, `verify_claim_against_filing`, `generate_money_check_scorecard`, `compare_filings`) |
-| 3 | **Saaras STT** | Ask by speaking in Hinglish or 10 Indian languages | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`speech_to_text`) & [`backend/main.py`](backend/main.py) (`/api/transcribe`, `/api/voice-ask`) |
+| 2 | **Sarvam-105B** (`sarvam-105b`) | Grounded Ask, Claim Check, Money Check Scorecard, Compare, Red Flags, Audio Brief | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`chat_completion`) & [`backend/rag.py`](backend/rag.py) (`answer_question`, `verify_claim_against_filing`, `generate_money_check_scorecard`, `compare_filings`) |
+| 3 | **Saaras STT** (`saaras:v4`) | Ask by speaking in Hinglish or 10 Indian languages | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`speech_to_text`) & [`backend/main.py`](backend/main.py) (`/api/transcribe`, `/api/voice-ask`) |
 | 4 | **Dictate** | Formatted financial dictation (FY27, EBITDA, GNPA) you review before Ask | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`dictate_audio`) & [`backend/main.py`](backend/main.py) (`/api/transcribe?mode=dictate`) |
-| 5 | **Bulbul TTS** | Spoken answers & 60-second briefs in 10 Indian languages + English | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`text_to_speech`) & [`backend/main.py`](backend/main.py) (`/api/audio-brief`, `/api/ask`) |
-| 6 | **Mayura Translate** | 1-click translation of any answer or brief while preserving page citations | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`translate_text`) & [`backend/main.py`](backend/main.py) (`/api/translate`) |
-| 7 | **Token Factory (Gemma 4 Vision)** (`gemma4` + `embeddinggemma-2`) | Multimodal visual chart/table reading on rendered PDF pages + hybrid semantic retrieval | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`analyze_page_visual`, `embed_documents`) & [`backend/main.py`](backend/main.py) (`/api/page-visual`) |
-| 8 | **Prism** (Sarvam Prism) | Reliability, earnings tone, and risk-level verification badge on every Money Check & Claim Check | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`prism_classify`) & [`backend/rag.py`](backend/rag.py) (`score_filing_prism`) |
-| 9 | **Content Studio** | Dubs the 60-second spoken brief into another Indian language with subtitles | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`dub_audio`) & [`backend/main.py`](backend/main.py) (`POST /api/dub`, status via `GET /api/dub/{job_id}`) |
-| 10 | **Cowork** (Sarvam Cowork Managed Agents) | Structured **Deep Research Memo** (thesis, highlights, bull/bear risks, watchpoints) | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`run_cowork_research_memo`) & [`backend/main.py`](backend/main.py) (`/api/cowork-memo`) |
+| 5 | **Bulbul TTS** (`bulbul:v3`) | Spoken answers & 60-second briefs in 10 Indian languages + English | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`text_to_speech`) & [`backend/main.py`](backend/main.py) (`/api/audio-brief`, `/api/ask`) |
+| 6 | **Mayura Translate** (`mayura:v1`) | 1-click translation of any answer or brief while preserving page citations | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`translate_text`) & [`backend/main.py`](backend/main.py) (`/api/translate`) |
+| 7 | **Token Factory (Gemma 4 Vision)** (`gemma4` + `embeddinggemma-2`) | Multimodal visual chart/table reading on rendered PDF pages + hybrid semantic retrieval | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`token_factory_analyze_page_image`, `embed_documents`) & [`backend/main.py`](backend/main.py) (`/api/page-visual`) |
+| 8 | **Prism** (Sarvam Prism) | Reliability, earnings tone, and risk-level verification badge on every Money Check & Claim Check | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`create_decision`) & [`backend/rag.py`](backend/rag.py) (`score_filing_prism`) |
+| 9 | **Content Studio** | Dubs the 60-second spoken brief into another Indian language with subtitles | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`create_dubbing_job`, `upload_dubbing_media`, `start_dubbing_job`, `get_dubbing_status`) & [`backend/main.py`](backend/main.py) (`POST /api/dub`, status via `GET /api/dub/{job_id}`) |
+| 10 | **Cowork** (Sarvam Cowork Managed Agents) | Structured **Deep Research Memo** (thesis, highlights, bull/bear risks, watchpoints) | [`backend/sarvam_client.py`](backend/sarvam_client.py) (`run_cowork_memo`) & [`backend/main.py`](backend/main.py) (`/api/cowork-memo`) |
 | 11 | **Samvaad Voice Agents** | Live spoken **Talk to Bhav** earnings call grounded in the 5 Q2 FY27 filings | [`backend/main.py`](backend/main.py) (`/api/voice-agent/config`, `/api/sarvam/`) & [`frontend/app.js`](frontend/app.js) (`initVoiceAgent`) |
+
+Sarvam's Transliteration API also converts Latin-script words into the selected Indian script before Bulbul speaks. Bundled filings reuse previously parsed Sarvam Vision indexes from disk; new PDFs use Sarvam Vision when a key is configured, with PyMuPDF as a fallback.
 
 ## 10 Indian Languages (+ English — 11 Total)
 
@@ -241,6 +229,15 @@ Evaluated across 108 pages of official Q2 FY27 Nifty 50 filings (**HDFC Bank**, 
 
 ### Local
 
+Prerequisites: Python 3.12 (the version used by the Dockerfile), Git, `poppler-utils`, and `ffmpeg`. On Debian or Ubuntu, install the system packages with:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y poppler-utils ffmpeg
+```
+
+Then set up and start the app:
+
 ```bash
 git clone https://github.com/bawsi99/bharat-stock-copilot.git
 cd bharat-stock-copilot
@@ -256,7 +253,19 @@ uvicorn backend.main:app --reload --port 8000
 # Open http://localhost:8000
 ```
 
-Install `poppler-utils` for cited PDF page rendering (`pdftoppm`) and `ffmpeg` for browser WebM/OGG voice-to-WAV normalization.
+`poppler-utils` renders cited PDF pages with `pdftoppm`, and `ffmpeg` converts browser voice recordings to WAV. The backend loads `.env` automatically. Never commit your real `.env` file.
+
+### Configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `SARVAM_API_KEY` | Enables live Sarvam calls. Optional for browsing the UI and curated cached demo answers. |
+| `SARVAM_CHAT_MODEL`, `SARVAM_STT_MODEL`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` | Optional model and speaker overrides. Defaults are `sarvam-105b`, `saaras:v4`, `bulbul:v3`, and `shubh`. |
+| `SARVAM_VOICE_AGENT_API_KEY`, `SARVAM_VOICE_AGENT_APP_ID`, `SARVAM_VOICE_AGENT_ORG_ID`, `SARVAM_VOICE_AGENT_WORKSPACE_ID` | Optional credentials and IDs for your own Sarvam Voice Agent, needed for live **Talk to Bhav** calls. |
+| `UPSTOX_ACCESS_TOKEN` | Optional Upstox market quotes. |
+| `KITE_API_KEY`, `KITE_ACCESS_TOKEN` | Optional Zerodha Kite market quotes. |
+
+Without market-data credentials, Bhav falls back to Yahoo Finance for quotes. Keep all credentials in your local environment or `.env`; don't commit them.
 
 ### Docker
 
@@ -264,6 +273,9 @@ Install `poppler-utils` for cited PDF page rendering (`pdftoppm`) and `ffmpeg` f
 docker build -t bhav .
 docker run --rm -p 7860:7860 -e SARVAM_API_KEY="$SARVAM_API_KEY" bhav
 # Open http://localhost:7860
+
+# Or pass all the variables from your local .env:
+docker run --rm -p 7860:7860 --env-file .env bhav
 ```
 
 ### Tests and benchmarks
@@ -284,3 +296,23 @@ docs/screenshots/  UI screenshots used in this README
 evals/          Benchmark datasets and latest benchmark reports
 tests/          Offline pytest suite
 ```
+
+## Release notes
+
+### New in v12.6 — Indic polish and honest retrieval trace
+- **Cleaner Indic scorecards:** "excl." / "incl." are expanded to "excluding" / "including" before Mayura, so Hindi, Tamil, and Odia growth lines no longer split into broken sentences, and unmatched doubled closing parentheses such as "(+9.7% YoY))" are removed.
+- **Devanagari Hindi red flags:** the cached Hindi HDFC Bank red flags are rewritten in Devanagari with the same figures and page citations, and live Hindi red-flag prompts ask for Devanagari instead of romanized Hinglish.
+- **Odia metric labels:** decimal commas and bare translation markers no longer make a correct Odia translation fail the number checks, and a short HDFC metric left in English is shown with a native-script label copied from the verified English numbers. The invented-number guard is unchanged.
+- **Hindi Check a Tip:** a parent PAT growth verdict that cites standalone PAT growth of 4.7% YoY [Page 4] also states the verified standalone PAT of ₹ 19,510 करोड़.
+- **Honest trace:** "Token Factory Embeddings" appears in the pipeline trace only when embeddinggemma-2 similarity actually reranked retrieved chunks, never on the lexical BM25 fallback.
+
+### New in v12.5 — 11-language-first research workspace
+- **11-language-first Stranger Test rebuild:** the landing page opens with a native-script picker for all 11 languages (English + 10 Indian languages, including Odia `od-IN`). The whole UI — landing, workspace, Before You Buy scorecard, citations, and mobile labels — switches instantly on the client, and a question typed in an Indic script is answered in that script.
+- **Zero-English-flip Indic audio:** 60-second Hindi and other Indic audio briefs stay in the native script end to end, with Latin/Hinglish finance phrases rewritten before **Bulbul TTS** speaks them.
+- **Deterministic numerical-direction verification on Red Flags:** when a red flag says a figure moved "to X from Y" (or "from Y to X"), Bhav checks the direction against the cited page, corrects a reversed verb, and drops the verified stamp if the direction cannot be confirmed.
+- **Unified 5,738 NSE + BSE search:** one header search covers company names, NSE symbols, and 6-digit BSE codes, with instant Nifty 50 filings on focus and fuzzy matches while typing. Live stocks show the canonical company name, and quarterly results PDFs are preferred over transcripts.
+- **Live Upstox NSE/BSE quotes:** the price strip labels `Live NSE (Upstox)` / `Live BSE (Upstox)` during market hours and shows the dated last close otherwise.
+- **Mobile and iPad polish:** Escape closes the voice panel and restores focus, tap targets are at least 44px, Compare shows a localized swipe hint with a sticky first column, Malayalam and Tamil fit a 390px screen, and Back to Research restores the previous scroll position.
+
+### Also in v11.1 — Live Any-Stock BSE/Screener Concall Translator
+- **Any NSE/BSE stock, no key needed from the user:** Enter any NSE/BSE symbol (e.g., `TCS`, `INFY`, `ZOMATO` → `ETERNAL`, `HDFCBANK`, `RELIANCE`, `BAJFINANCE`) in the **Concall** tab to fetch the latest real **Earnings Call Transcript PDF** from BSE India's public announcements API (`AttachLive` with automatic `AttachHis` fallback, plus public Screener.in fallback), extract clean management commentary with PyMuPDF, translate side-by-side into **10 Indian languages** via **Sarvam Translate**, synthesize key management takeaways via **Sarvam 105B**, and play 1-click spoken takeaways via **Bulbul v3** — with a direct link to open the original BSE PDF.
