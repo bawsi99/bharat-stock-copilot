@@ -34,7 +34,7 @@ client = TestClient(app)
 
 ROMAN_HINGLISH = ("mein", "uchhal", "badhkar", "girawat", "ke muqable", "ho gaye", "filing mein")
 CLEAN_HI = "प्रावधान Q1 FY27 के ₹ 30.6 bn से Q2 FY27 में 16.8% बढ़कर ₹ 35.7 bn हुए हैं [Page 4]."
-CLEAN_TA = "கடன் ஒதுக்கீடு Q2 FY27-ல் 16.8% QoQ உயர்ந்தது [Page 4]."
+CLEAN_TA = "கடன் இழப்பு ஒதுக்கீடு Q2 FY27-ல் 16.8% QoQ உயர்ந்தது [Page 4]."
 HINGLISH_SAMPLES = (
     "HDFC Bank ke Q2 FY27 filing mein provisions badhe hain.",
     "Provisions mein sharp QoQ uchhal",
@@ -129,10 +129,10 @@ def test_red_flag_prompt_requires_native_script_and_current_quarter() -> None:
             captured.append(messages)
             return SimpleNamespace(content=json.dumps({
                 "flags": [{
-                    "title": "கடன் ஒதுக்கீடு உயர்வு",
+                    "title": "கடன் இழப்பு ஒதுக்கீடு உயர்வு",
                     "severity": "medium",
-                    "metric": "கடன் ஒதுக்கீடு +16.8% QoQ",
-                    "detail": "கடன் ஒதுக்கீடு 16.8% QoQ உயர்ந்தது [Page 4].",
+                    "metric": "கடன் இழப்பு ஒதுக்கீடு +16.8% QoQ",
+                    "detail": "கடன் இழப்பு ஒதுக்கீடு 16.8% QoQ உயர்ந்தது [Page 4].",
                     "page": 4,
                 }],
                 "spoken_summary": "கடன் ஒதுக்கீட்டில் மிதமான உயர்வு உள்ளது.",
@@ -141,7 +141,7 @@ def test_red_flag_prompt_requires_native_script_and_current_quarter() -> None:
     asyncio.run(scan_red_flags(_index("hdfc_bank_q2_fy27"), language_code="ta-IN", client=_Stub()))
     system = captured[0][0]["content"]
     assert "Tamil" in system
-    assert "கடன் ஒதுக்கீடு" in system and "விதிமுறைகள்" in system
+    assert "கடன் இழப்பு ஒதுக்கீடு" in system and "விதிமுறைகள்" in system
     assert "லாப வரம்பு" in system and "வட்டி விளிம்பு" in system and "வரம்பு" in system
     assert "Sep'20" in system and "proforma" in system.lower()
 
@@ -155,13 +155,13 @@ def test_red_flag_prompt_requires_native_script_and_current_quarter() -> None:
 # --- 2. Tamil glossary ----------------------------------------------------------------
 
 def test_tamil_provisions_and_margin_glossary() -> None:
-    assert TAMIL_FINANCIAL_GLOSSARY["provisions"] == "கடன் ஒதுக்கீடு"
+    assert TAMIL_FINANCIAL_GLOSSARY["provisions"] == "கடன் இழப்பு ஒதுக்கீடு"
     assert TAMIL_FINANCIAL_GLOSSARY["margin"] == "லாப வரம்பு"
     assert TAMIL_FINANCIAL_GLOSSARY["net interest margin"] == "வட்டி விளிம்பு"
 
     provisions = repair_indic_financial_semantics("விதிமுறைகள் அதிகரித்தன", "ta-IN", "provisions rose 16.8% QoQ")
     assert "விதிமுறைகள்" not in provisions
-    assert "கடன் ஒதுக்கீடு" in provisions
+    assert "கடன் இழப்பு ஒதுக்கீடு" in provisions
 
     profit_margin = repair_indic_financial_semantics("வரம்பு குறைந்தது", "ta-IN", "operating margin eased")
     assert profit_margin == "லாப வரம்பு குறைந்தது"
@@ -195,7 +195,7 @@ def test_tamil_red_flag_payload_repairs_bad_glossary_words() -> None:
     out = refine_red_flags_payload(payload)
     blob = json.dumps(out, ensure_ascii=False)
     assert "விதிமுறைகள்" not in blob
-    assert "கடன் ஒதுக்கீடு" in blob
+    assert "கடன் இழப்பு ஒதுக்கீடு" in blob
     assert "வட்டி விளிம்பு" in blob
 
 

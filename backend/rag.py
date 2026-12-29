@@ -3176,7 +3176,7 @@ _CURRENT_COMPARE_RE = re.compile(
     r"\b(?:qoq|yoy|q-o-q|y-o-y|quarter[- ]on[- ]quarter|year[- ]on[- ]year)\b",
     re.IGNORECASE,
 )
-_MODEST_HDFC_PROVISION_RE = re.compile(r"\bprovisions?\b|प्रावधान|கடன் ஒதுக்கீடு", re.IGNORECASE)
+_MODEST_HDFC_PROVISION_RE = re.compile(r"\bprovisions?\b|प्रावधान|கடன்\s+(?:இழப்பு\s+)?ஒதுக்கீடு", re.IGNORECASE)
 _MODEST_HDFC_WATCH_RE = re.compile(
     r"\bNIM\b|net interest margin|non[- ]interest|other income|operating expense|"
     r"शुद्ध ब्याज|गैर-ब्याज|परिचालन व्यय|வட்டி விளிம்பு|லாப வரம்பு",
@@ -3430,7 +3430,7 @@ async def scan_red_flags(
             )
             if (language_code or "").lower() == "ta-in":
                 script_rule += (
-                    " Tamil financial glossary: loan-loss provisions = கடன் ஒதுக்கீடு "
+                    " Tamil financial glossary: loan-loss provisions = கடன் இழப்பு ஒதுக்கீடு "
                     "(NEVER விதிமுறைகள், which means rules); "
                     "profit margin = லாப வரம்பு; net interest margin / NIM = வட்டி விளிம்பு; "
                     "a generic margin may be மார்ஜின். NEVER translate margin as வரம்பு (that means limit)."
@@ -4742,16 +4742,52 @@ _INDIC_SEMANTIC_REPAIRS: list[tuple[str, re.Pattern[str], str, re.Pattern[str] |
      "ઓછું Gross NPA (ખરાબ લોન)", _LOW_GNPA_SOURCE_RE),
     # Odia: "headline" -> "per head".
     ("od-IN", re.compile(r"ମୁଣ୍ଡ\s*ପିଛା\s*"), "ରିପୋର୍ଟ ହୋଇଥିବା ", _HEADLINE_SOURCE_RE),
+    # Gap 4: Tamil watch-out mistranslated "Reported PAT" as "பட்ஜெட்டில் அறிவிக்கப்பட்ட பிஏடி" (in the budget).
+    ("ta-IN", re.compile(r"பட்ஜெட்டில்\s+அறிவிக்கப்பட்ட"), "அறிக்கை செய்யப்பட்ட", None),
+    ("ta-IN", re.compile(r"பட்ஜெட்டில்"), "அறிக்கை செய்யப்பட்ட", None),
+    # Gap 4: Odia margins detail & watch-out English leaks.
+    ("od-IN", re.compile(r"\bNet\s+interest\s+margin\b", re.IGNORECASE), "ନିଟ୍ ସୁଧ ମାର୍ଜିନ୍", None),
+    ("od-IN", re.compile(r"\bdeposit\s+costs?\s+(?:stayed|remained)\s+firm\b", re.IGNORECASE), "ଜମା ଖର୍ଚ୍ଚ ସ୍ଥିର ରହିଥିଲା", None),
+    ("od-IN", re.compile(r"\bdeposit\s+cost\s+firm\b", re.IGNORECASE), "ଜମା ଖର୍ଚ୍ଚ ସ୍ଥିର", None),
+    ("od-IN", re.compile(r"\bNIM\s+ପ୍ରବାହ\b", re.IGNORECASE), "ନିଟ୍ ସୁଧ ମାର୍ଜିନ୍ ଚାପ", None),
 ]
+
+_INDIC_COMMA_AND: dict[str, str] = {
+    "hi-IN": ", और ",
+    "mr-IN": ", आणि ",
+    "bn-IN": ", এবং ",
+    "gu-IN": ", અને ",
+    "ta-IN": ", மேலும் ",
+    "te-IN": ", మరియు ",
+    "kn-IN": ", ಮತ್ತು ",
+    "ml-IN": ", കൂടാതെ ",
+    "pa-IN": ", ਅਤੇ ",
+    "od-IN": ", ଏବଂ ",
+}
+_TA_BN_ONLY_RE = re.compile(
+    r"(₹\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:bn|billion|பில்லியன்)(?![A-Za-z\u0B80-\u0BFF])",
+    re.IGNORECASE,
+)
+
+
+def normalize_tamil_billion_units(text: str) -> str:
+    """Convert non-USD ₹ bn / billion amounts in Tamil text to Indian crore (கோடி)."""
+    if not text or not _TA_BN_ONLY_RE.search(text):
+        return text
+    def _ta_bn(m: re.Match[str]) -> str:
+        if _USD_BEFORE_RE.search(text[: m.start()]):
+            return m.group(0)
+        return "₹" + _bn_to_crore(m.group(2)) + " கோடி"
+    return _TA_BN_ONLY_RE.sub(_ta_bn, text)
 
 
 # P0.3: Tamil financial glossary. Mayura renders "provisions" as "விதிமுறைகள்" (rules)
 # and "margin" as "வரம்பு" (limit). Loan-loss provisions and profit/interest margin
 # must never use those words.
 TAMIL_FINANCIAL_GLOSSARY: dict[str, str] = {
-    "provisions": "கடன் ஒதுக்கீடு",
-    "provision": "கடன் ஒதுக்கீடு",
-    "loan-loss provisions": "கடன் ஒதுக்கீடு",
+    "provisions": "கடன் இழப்பு ஒதுக்கீடு",
+    "provision": "கடன் இழப்பு ஒதுக்கீடு",
+    "loan-loss provisions": "கடன் இழப்பு ஒதுக்கீடு",
     "margin": "லாப வரம்பு",
     "profit margin": "லாப வரம்பு",
     "operating margin": "லாப வரம்பு",
@@ -4770,9 +4806,13 @@ _TA_INTEREST_CTX_RE = re.compile(
 
 def apply_tamil_financial_glossary(text: str, source: str = "") -> str:
     """Replace Tamil mistranslations of provisions and margin. Idempotent."""
-    if not text or ("விதிமுறை" not in text and "வரம்பு" not in text):
+    if not text:
         return text
     out = _TA_PROVISION_BAD_RE.sub(TAMIL_FINANCIAL_GLOSSARY["provisions"], text)
+    # Upgrade "கடன் ஒதுக்கீடு" (loan allocation) -> "கடன் இழப்பு ஒதுக்கீடு" (loan-loss provisions)
+    out = re.sub(r"கடன்\s+ஒதுக்கீடு", TAMIL_FINANCIAL_GLOSSARY["provisions"], out)
+    if "வரம்பு" not in out:
+        return out
     src = source or ""
 
     def _margin(match: re.Match[str]) -> str:
@@ -4808,10 +4848,14 @@ def repair_indic_financial_semantics(text: str, language_code: str, source: str 
             if lang == "od-IN" and _PER_CAPITA_SOURCE_RE.search(src):
                 continue
         out = pat.sub(repl, out)
+    conj = _INDIC_COMMA_AND.get(language_code)
+    if conj and ", and " in out.lower():
+        out = re.sub(r"[.।]?\s*,\s+and\s+", conj, out, flags=re.IGNORECASE)
     if language_code == "ta-IN":
         glossed = apply_tamil_financial_glossary(out, src)
         if glossed != out:
             out = glossed
+        out = normalize_tamil_billion_units(out)
     if out != text:
         out = re.sub(r"[ \t]{2,}", " ", out)
         out = re.sub(r"\s+([।.])", r"\1", out)
@@ -4928,7 +4972,12 @@ async def _translate_scorecard_by_clauses(
     any_ok = False
     for i, part in enumerate(parts):
         if i % 2 == 1:
-            rendered.append(part)
+            if re.match(r"^,\s+and\s+$", part, re.IGNORECASE):
+                if rendered:
+                    rendered[-1] = re.sub(r"[.।]+\s*$", "", rendered[-1])
+                rendered.append(_INDIC_COMMA_AND.get(lang, part))
+            else:
+                rendered.append(part)
             continue
         piece = part.strip()
         if not piece:
@@ -9502,14 +9551,37 @@ def _page_has_plain_figure(page_text: str, fig: str) -> bool:
 
 
 def correct_red_flag_pages(payload: dict[str, Any], page_texts: dict[int, str] | None) -> dict[str, Any]:
-    """Move a red flag's citation to the page that actually prints its figures.
+    """Sync red flag page fields with explicit [Page N] citations and move wrong-page citations.
 
-    ICICI Hindi cited the RBI agricultural provision of ₹1,283 crore on Page 1, but that
-    provision is printed on Page 2. A flag is only moved when its cited page prints none of
-    its distinctive figures and exactly one other page (or the earliest page) prints them.
+    First, if a flag's detail explicitly cites [Page N] while its integer 'page' field disagrees
+    (e.g. provisions flag with page=3 while detail cites [Page 4]), sync 'page' to N.
+    Then, when page_texts is available, move any citation whose page prints none of its figures.
     """
-    if not isinstance(payload, dict) or not isinstance(payload.get("flags"), list) or not page_texts:
+    if not isinstance(payload, dict) or not isinstance(payload.get("flags"), list):
         return payload
+    out = dict(payload)
+    synced_flags = []
+    synced_any = False
+    for flag in payload["flags"]:
+        if not isinstance(flag, dict):
+            synced_flags.append(flag)
+            continue
+        f = dict(flag)
+        detail = str(f.get("detail") or "")
+        inline_pgs = _extract_cited_pages(detail)
+        cur_pg = _parse_int_page(f.get("page"))
+        if inline_pgs and (cur_pg is None or cur_pg not in inline_pgs):
+            f["page"] = inline_pgs[0]
+            synced_any = True
+        synced_flags.append(f)
+    out["flags"] = synced_flags
+    if not page_texts:
+        if synced_any:
+            g = dict(out.get("grounding") or {})
+            g["citation_page_corrected"] = True
+            out["grounding"] = g
+        return out
+    payload = out
     out = dict(payload)
     new_flags = []
     moved = False
@@ -9549,7 +9621,7 @@ def correct_red_flag_pages(payload: dict[str, Any], page_texts: dict[int, str] |
             moved = True
         new_flags.append(f)
     out["flags"] = new_flags
-    if moved:
+    if moved or synced_any:
         g = dict(out.get("grounding") or {})
         g["citation_page_corrected"] = True
         out["grounding"] = g
