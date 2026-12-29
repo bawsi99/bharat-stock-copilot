@@ -5841,7 +5841,29 @@ def polish_claim_verdict_clarity(payload: dict[str, Any], language_code: str = "
         for key in ("headline", "explanation", "actual_filing_fact"):
             if isinstance(payload.get(key), str):
                 payload[key] = localize_gujarati_financial_terms(payload[key], lang)
+    elif lang == "hi-IN":
+        for key in ("headline", "explanation", "actual_filing_fact", "spoken_summary"):
+            if isinstance(payload.get(key), str):
+                payload[key] = localize_hindi_claim_terms(payload[key], lang)
     return payload
+
+
+def localize_hindi_claim_terms(text: str, language_code: str = "hi-IN") -> str:
+    """Replace common English leaks in Hindi Check-a-Tip headlines and explanations."""
+    if not text or (language_code or "").lower() != "hi-in":
+        return text
+    out = str(text)
+    out = re.sub(r"\bWhatsApp\s+forward\b", "व्हाट्सएप फॉरवर्ड", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bWhatsApp\b", "व्हाट्सएप", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bHDFC\s+Bank\b", "एचडीएफसी बैंक", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bPAT\s+YoY\b", "शुद्ध लाभ सालाना", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bPAT\b", "शुद्ध लाभ", out)
+    out = re.sub(r"\bYoY\b", "सालाना", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bQoQ\b", "तिमाही", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bStandalone\b", "स्टैंडअलोन", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bConsolidated\b", "समेकित", out, flags=re.IGNORECASE)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return sanitize_hindi_wording(out, "hi-IN").strip()
 
 
 _CLAIM_KPI_RE = re.compile(

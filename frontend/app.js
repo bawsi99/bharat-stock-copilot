@@ -5717,7 +5717,14 @@
   function livingProofTextLooksLocalized(text, lang) {
     if (!text) return false;
     if (!lang || lang === "en-IN") return true;
-    return /[^\u0000-\u007F]/.test(text);
+    if (!/[^\u0000-\u007F]/.test(text)) return false;
+    const stripped = String(text).replace(/\[Page\s+\d+\]/gi, " ");
+    if (/\b(?:WhatsApp|forward|PAT|YoY|QoQ|NII|NIM|EBITDA|GNPA|NPA|Cr|bn|billion|crore|standalone|consolidated|claim|false|true)\b/i.test(stripped)) {
+      return false;
+    }
+    const latinWords = stripped.match(/[A-Za-z]{2,}/g) || [];
+    if (latinWords.length >= 2) return false;
+    return true;
   }
 
   function renderLivingProofQuote(q) {
